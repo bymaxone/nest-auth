@@ -4,7 +4,11 @@
  */
 
 import { PENDING_DELETION_STATUS_MARKER } from '../constants/pending-deletion'
-import { assertAccountDeletionOptions, resolveAccountDeletion } from './account-deletion-options'
+import {
+  assertAccountDeletionOptions,
+  assertSchedulingPort,
+  resolveAccountDeletion
+} from './account-deletion-options'
 import type { ResolvedOptions } from './resolved-options'
 
 describe('resolveAccountDeletion', () => {
@@ -28,8 +32,6 @@ describe('resolveAccountDeletion', () => {
   )
 })
 
-const NO_SCHEDULING = /does not schedule deletions; accountDeletion\.graceDays accepts only 0/
-
 describe('assertAccountDeletionOptions', () => {
   const resolved = (over: {
     graceDays?: number
@@ -52,15 +54,11 @@ describe('assertAccountDeletionOptions', () => {
     ).not.toThrow()
   })
 
-  // No component reads the grace period, so a value above zero would delete at once while the host
-  // believes it schedules; the check runs after the others, which keep their own messages.
-  it('refuses any grace period above zero, whatever else is configured', () => {
-    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 7 }), on)).toThrow(
-      NO_SCHEDULING
-    )
-    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 90, oauth: {} }), on)).toThrow(
-      NO_SCHEDULING
-    )
+  it('accepts a grace period when everything it needs is configured', () => {
+    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 7 }), on)).not.toThrow()
+    expect(() =>
+      assertAccountDeletionOptions(resolved({ graceDays: 90, oauth: {} }), on)
+    ).not.toThrow()
   })
 
   it('refuses a grace period without controllers.accountDeletion', () => {
@@ -103,16 +101,25 @@ describe('assertAccountDeletionOptions', () => {
     )
   })
 
+  it('accepts OAuth with a grace period while password reset is on', () => {
+    expect(() =>
+      assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), {
+        ...on,
+        passwordReset: true
+      })
+    ).not.toThrow()
+  })
+
   it('asks no password reset of a host without OAuth', () => {
     expect(() =>
       assertAccountDeletionOptions(resolved({ graceDays: 7 }), { ...on, passwordReset: false })
-    ).toThrow(NO_SCHEDULING)
+    ).not.toThrow()
   })
 
   it('reads an omitted passwordReset flag as mounted, as the module does', () => {
     expect(() =>
       assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), { accountDeletion: true })
-    ).toThrow(NO_SCHEDULING)
+    ).not.toThrow()
   })
 
   it('refuses a grace period when the accountDeletion flag is omitted', () => {
@@ -120,10 +127,41 @@ describe('assertAccountDeletionOptions', () => {
       /requires controllers\.accountDeletion/
     )
   })
+})
 
-  it('passes OAuth with a grace period while password reset is on to the last check', () => {
-    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), on)).toThrow(
-      NO_SCHEDULING
+describe('assertSchedulingPort', () => {
+  const METHODS = ['scheduleDeletion', 'cancelScheduledDeletion', 'beginDeletion'] as const
+  const full = () => Object.fromEntries(METHODS.map((name) => [name, jest.fn()]))
+
+  it('asks nothing of a repository when the deletion is immediate', () => {
+    expect(() => assertSchedulingPort({} as never, 0)).not.toThrow()
+  })
+
+  it('accepts a repository that implements all three', () => {
+    expect(() => assertSchedulingPort(full() as never, 7)).not.toThrow()
+  })
+
+  it.each(METHODS)('names %s when it is the one missing', (missing) => {
+    const repo: Record<string, unknown> = full()
+    delete repo[missing]
+
+    expect(() => assertSchedulingPort(repo as never, 7)).toThrow(
+      `[BymaxAuthModule] accountDeletion.graceDays above 0 requires the user repository to implement ${missing}.`
     )
+  })
+
+  it('names every method that is missing, in the order the port declares them', () => {
+    expect(() => assertSchedulingPort({} as never, 30)).toThrow(
+      '[BymaxAuthModule] accountDeletion.graceDays above 0 requires the user repository to implement ' +
+        'scheduleDeletion, cancelScheduledDeletion, and beginDeletion.'
+    )
+  })
+
+  // The service calls each one as `repo.method?.()`, so a value that is not callable would boot and
+  // then skip the write.
+  it.each([[null], [1], ['scheduleDeletion'], [{}]])('refuses %p as an implementation', (value) => {
+    const repo = { ...full(), beginDeletion: value }
+
+    expect(() => assertSchedulingPort(repo as never, 7)).toThrow(/implement beginDeletion\./)
   })
 })

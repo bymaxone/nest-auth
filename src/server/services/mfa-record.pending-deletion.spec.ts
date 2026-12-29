@@ -26,3 +26,29 @@ describe('MfaRecordService.loadAccount and a scheduled deletion', () => {
     })
   })
 })
+
+describe('MfaRecordService.loadForDeletionProof', () => {
+  const scheduled = {
+    id: 'u1',
+    tenantId: 't1',
+    status: 'BANNED',
+    deletionScheduledAt: new Date('2030-01-01T00:00:00.000Z')
+  }
+
+  it('reads an account that is scheduled for deletion and banned', async () => {
+    const repo = { findById: jest.fn().mockResolvedValue(scheduled) }
+    const service = new MfaRecordService(OPTIONS, repo as never, null, {} as never)
+
+    await expect(service.loadForDeletionProof('u1', 't1')).resolves.toEqual(scheduled)
+    expect(repo.findById).toHaveBeenCalledWith({ id: 'u1', tenantId: 't1' })
+  })
+
+  it('refuses an account that does not exist', async () => {
+    const repo = { findById: jest.fn().mockResolvedValue(null) }
+    const service = new MfaRecordService(OPTIONS, repo as never, null, {} as never)
+
+    await expect(service.loadForDeletionProof('u1', 't1')).rejects.toMatchObject({
+      response: { error: { code: 'auth.token_invalid' } }
+    })
+  })
+})

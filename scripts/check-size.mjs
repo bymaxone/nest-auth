@@ -368,9 +368,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // subpath inject the repository.
 // It also carries the second-factor event records: `record-account-event`, the one module that entered the bundle,
 // and its four call sites.
-// The server line includes the second session revocation after the row's removal, the invitation withdrawal of
-// both deletion paths, the comments that state where that withdrawal runs, and the lockout verdict settled
-// together with the count in both logins,
+// The server line holds the measured entry plus 30 B of headroom. It includes the second session
+// revocation after the row's removal, the invitation withdrawal of both deletion paths, the comments that
+// state where that withdrawal runs, and the lockout verdict settled together with the count in both logins,
 // the second-factor flows, the e-mail change, the password change and the re-authentication prompt. It also
 // carries the Google sign-in options that take ID-token audiences without redirect credentials: the options
 // check, the redirect-credentials helper and the capability read, and the refusal of a credential
@@ -697,13 +697,14 @@ async function errorClassProblems() {
  * clients must hold none of the others' strings, so it is that string that proves a factory was
  * dropped. The MFA route is no marker: `createAuthClient` reads `AUTH_MFA_ROUTES.challenge`, which
  * keeps the whole object, so the key of a method only `createMfaClient` returns stands in for it.
- * The invitation route carries its quotes: unquoted it is a substring of the workspace route
+ * The account route is no marker either: the refresh-skip list in the shared constants names `account/delete/cancel`, so
+ * the key of the method only `createAccountClient` returns stands in for it. The invitation route carries its quotes: unquoted it is a substring of the workspace route
  * `workspaces/:workspaceId/invitations/revoke`.
  */
 const CLIENT_MARKERS = {
   createMfaClient: 'regenerateRecoveryCodes',
   createSessionsClient: 'sessions/:id',
-  createAccountClient: 'account/delete',
+  createAccountClient: 'cancelAccountDeletion',
   createInvitationClient: '"invitations/revoke"',
   createWorkspaceClient: 'listWorkspaces',
   createPlatformAuthClient: 'No platform session to refresh'

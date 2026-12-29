@@ -5,9 +5,13 @@
  * @layer Service
  */
 
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Optional } from '@nestjs/common'
 
-import { GUARDED_MEMBERSHIP_REPOSITORY, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import {
+  BYMAX_AUTH_OPTIONS,
+  GUARDED_MEMBERSHIP_REPOSITORY,
+  GUARDED_USER_REPOSITORY
+} from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -22,6 +26,7 @@ import type {
   MembershipWithWorkspace,
   RemovedMembership
 } from '../interfaces/membership-repository.interface'
+import type { IUserRepository } from '../interfaces/user-repository.interface'
 import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
 import type { AuthWorkspace, WorkspaceRef } from '../interfaces/workspace-repository.interface'
 import { mapBounded } from '../utils/bounded-all'
@@ -134,7 +139,11 @@ export class MembershipService {
     @Inject(GUARDED_MEMBERSHIP_REPOSITORY) private readonly memberships: IMembershipRepository,
     @Inject(WorkspaceAccessService) private readonly access: WorkspaceAccessService,
     @Inject(WorkspaceEventsService) private readonly events: WorkspaceEventsService,
-    @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions
+    @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions,
+    // Read to refuse a hand-over to an account whose deletion is scheduled; without it that check is skipped.
+    @Inject(GUARDED_USER_REPOSITORY)
+    @Optional()
+    private readonly users: IUserRepository | null = null
   ) {
     if (options.workspaces === undefined) {
       throw new Error('[BymaxAuthModule] MembershipService needs workspaces.enabled.')
@@ -508,7 +517,8 @@ export class MembershipService {
    *
    * @param ref - The workspace.
    * @param toUserId - The member who would become an owner.
-   * @throws {AuthException} `auth.validation` naming `userId` for a member who is absent or not active.
+   * @throws {AuthException} `auth.validation` naming `userId` for a member who is absent or not
+   *   active, or whose account is scheduled for deletion.
    */
   async assertTransferTarget(ref: WorkspaceRef, toUserId: string): Promise<void> {
     const target = ownMembership(
@@ -517,6 +527,24 @@ export class MembershipService {
       toUserId
     )
     if (target?.status !== 'active') throw invalid('userId', 'userId must be an active member')
+    await pinned(this.assertNotPendingDeletion(ref, toUserId))
+  }
+
+  /**
+   * Refuses a hand-over to an account whose deletion is scheduled: the account is about to leave,
+   * and it would be left holding a workspace nobody can sign in to run.
+   *
+   * @param ref - The workspace.
+   * @param toUserId - The member who would become an owner.
+   * @throws {AuthException} `auth.validation` naming `userId`.
+   */
+  private async assertNotPendingDeletion(ref: WorkspaceRef, toUserId: string): Promise<void> {
+    if (this.users === null) return
+    const row = await pinned(this.users.findById({ id: toUserId, tenantId: ref.tenantId }))
+    const due = row?.deletionScheduledAt
+    if (due !== undefined && due !== null) {
+      throw invalid('userId', 'userId cannot receive the ownership of this workspace')
+    }
   }
 
   /**

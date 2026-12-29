@@ -197,11 +197,13 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
   ],
   '403 auth.insufficient_role': ['POST /invitations/revoke'],
   '400 auth.mfa_not_enabled': [
+    'POST /account/delete/cancel',
     'POST /mfa/challenge',
     'POST /platform/mfa/challenge',
     'POST /platform/mfa/disable'
   ],
   '401 auth.token_invalid': [
+    'POST /account/delete/cancel',
     'POST /mfa/challenge',
     'POST /platform/mfa/challenge',
     'POST /platform/refresh'

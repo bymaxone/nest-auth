@@ -134,6 +134,34 @@ describe('createAccountClient', () => {
     ])
   })
 
+  it('returns the due date when the deletion waits (202)', async () => {
+    const { client } = build(() =>
+      Response.json({ deleteAfter: '2030-01-08T00:00:00.000Z' }, { status: 202 })
+    )
+    await expect(client.deleteAccount({ password: 'pw' })).resolves.toEqual({
+      deleteAfter: '2030-01-08T00:00:00.000Z'
+    })
+  })
+
+  it('returns nothing when the deletion happened at once (204)', async () => {
+    const { client } = build()
+    await expect(client.deleteAccount({ password: 'pw' })).resolves.toBeUndefined()
+  })
+
+  it('withdraws a scheduled deletion with the proof, and no session', async () => {
+    const { client, sent } = build()
+    await expect(
+      client.cancelAccountDeletion({ email: 'a@b.co', password: 'pw', mfaCode: '123456' })
+    ).resolves.toBeUndefined()
+    expect(sent).toEqual([
+      {
+        url: `${BASE}/auth/account/delete/cancel`,
+        method: 'POST',
+        body: { email: 'a@b.co', password: 'pw', mfaCode: '123456' }
+      }
+    ])
+  })
+
   it('sends the named workspace resolutions with the deletion', async () => {
     const { client, sent } = build()
     await client.deleteAccount({

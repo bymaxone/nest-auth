@@ -1,6 +1,6 @@
 /**
- * @fileoverview Booting the module with `accountDeletion.graceDays`: above zero is refused, zero
- * and an unset option boot.
+ * @fileoverview Booting the module with `accountDeletion.graceDays`: zero and an unset option boot,
+ * and a value above zero boots only on a repository that implements the three scheduling methods.
  *
  * @layer Test
  */
@@ -18,7 +18,10 @@ const BASE: BymaxAuthModuleOptions = {
 }
 
 /** Compiles and initialises the module with the deletion route on and the given grace period. */
-async function boot(accountDeletion: unknown) {
+async function boot(
+  accountDeletion: unknown,
+  repository: Record<string, jest.Mock> = { findById: jest.fn(), delete: jest.fn() }
+) {
   const module = await Test.createTestingModule({
     imports: [
       BymaxAuthModule.registerAsync({
@@ -32,7 +35,7 @@ async function boot(accountDeletion: unknown) {
           },
           {
             provide: BYMAX_AUTH_USER_REPOSITORY,
-            useValue: { findById: jest.fn(), delete: jest.fn() }
+            useValue: repository
           }
         ]
       })
@@ -42,10 +45,27 @@ async function boot(accountDeletion: unknown) {
 }
 
 describe('BymaxAuthModule: accountDeletion.graceDays at boot', () => {
-  // Scenario: no component reads the grace period. Expected: a value above zero is refused instead
-  // of deleting at once behind an accepted option.
-  it.each([1, 30, 90])('refuses %s days', async (graceDays) => {
-    await expect(boot({ graceDays })).rejects.toThrow(/does not schedule deletions/)
+  const SCHEDULING = {
+    scheduleDeletion: jest.fn(),
+    cancelScheduledDeletion: jest.fn(),
+    beginDeletion: jest.fn()
+  }
+
+  // Scenario: the deletion route is on with a grace period and the repository cannot schedule.
+  // Expected: the boot stops there, not at a user's first request.
+  it.each([1, 30, 90])(
+    'refuses %s days on a repository that cannot schedule',
+    async (graceDays) => {
+      await expect(boot({ graceDays })).rejects.toThrow(
+        /requires the user repository to implement scheduleDeletion, cancelScheduledDeletion, and beginDeletion/
+      )
+    }
+  )
+
+  it.each([1, 30, 90])('boots with %s days on a repository that schedules', async (graceDays) => {
+    await expect(
+      boot({ graceDays }, { findById: jest.fn(), delete: jest.fn(), ...SCHEDULING })
+    ).resolves.toBeDefined()
   })
 
   // Scenario: the group written as a number or as text, by a host in JavaScript or through a cast.

@@ -384,6 +384,23 @@ export class MfaRecordService {
   }
 
   /**
+   * Reads a dashboard account for the proof that withdraws a scheduled deletion, without the
+   * status check {@link loadAccount} makes: the account being asked is pending deletion, which
+   * that check refuses, and a ban neither stops a withdrawal nor is lifted by it.
+   *
+   * @param userId - The account.
+   * @param tenantId - The tenant the account belongs to.
+   * @returns The account record, whatever its status.
+   * @throws `TOKEN_INVALID` if the user is not found.
+   */
+  async loadForDeletionProof(userId: string, tenantId: string): Promise<AuthUser> {
+    assertDashboardTenant(tenantId)
+    const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
+    if (!user) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    return checked(user)
+  }
+
+  /**
    * Fetches a user from the correct repository based on the MFA context, and refuses one whose
    * account is blocked.
    *

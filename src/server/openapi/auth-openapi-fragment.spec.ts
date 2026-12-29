@@ -94,6 +94,13 @@ const OAUTH_SECURITY = {
   'OAuthController.token': PUBLIC
 }
 
+/** Cancelling a scheduled deletion takes no session: the holder proves the account in the body. */
+const ACCOUNT_DELETION_SECURITY = {
+  'AccountDeletionController.deleteAccount': ACCESS,
+  'AccountDeletionController.readStatus': ACCESS,
+  'AccountDeletionController.cancelDeletion': PUBLIC
+}
+
 describe('buildAuthOpenApiFragment', () => {
   // Verifies the fragment self-describes its contract revision. A fragment crossing a package
   // boundary is data, and only the value travelling at runtime can say which shape it is.
@@ -289,8 +296,7 @@ describe('buildAuthOpenApiFragment', () => {
       'CapabilitiesController.describe': PUBLIC,
       'EmailChangeController.confirmChange': PUBLIC,
       'EmailChangePendingController.read': ACCESS,
-      'AccountDeletionController.deleteAccount': ACCESS,
-      'AccountDeletionController.readStatus': ACCESS,
+      ...ACCOUNT_DELETION_SECURITY,
       'ProfileController.update': ACCESS,
       ...OAUTH_SECURITY
     })

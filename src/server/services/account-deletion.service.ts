@@ -14,21 +14,33 @@ import type {
   WorkspaceResolution
 } from '../../shared/types/account-deletion.types'
 import {
+  BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
+import { assertSchedulingPort } from '../config/account-deletion-options'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import { otpRecordSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type {
+  HookContext,
+  IAuthHooks,
+  SessionsRevokedEvent
+} from '../interfaces/auth-hooks.interface'
+import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
-import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
-import { logEvent, logStore } from '../observability/log-event'
+import type {
+  AuthUser,
+  IUserRepository,
+  TenantScopedUserRef
+} from '../interfaces/user-repository.interface'
+import { logDelivery, logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { sendWithLocale } from '../utils/email-locale'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { runDetached } from '../utils/run-detached'
@@ -44,6 +56,20 @@ import { MfaService } from './mfa.service'
 import { OtpService } from './otp.service'
 import { ReauthenticationService } from './reauthentication.service'
 import { WorkspaceService } from './workspace.service'
+
+/** What a scheduled deletion answers: when the account falls due. */
+export interface AccountDeletionSchedule {
+  /** The instant the deletion becomes final unless it is cancelled first. */
+  deleteAfter: Date
+}
+
+/** Why {@link AccountDeletionService.finalizeDue} did or did not delete. */
+export type FinalizeDueResult = 'deleted' | 'not_found' | 'not_scheduled' | 'not_due' | 'blocked'
+
+/** What {@link AccountDeletionService.cancel} did: it cleared a scheduled date, or found none. */
+export type CancelDeletionResult = 'cancelled' | 'not_scheduled'
+
+const DAY_MS = 86_400_000
 
 /** The caller, from the verified access token: never from the body. */
 export type AccountDeletionCaller = Pick<DashboardJwtPayload, 'sub' | 'tenantId' | 'sid'>
@@ -97,11 +123,16 @@ export class AccountDeletionService implements OnModuleInit {
     @Optional() @Inject(AuthEventsRecorder) private readonly events?: AuthEventsRecorder,
     // Registered only with `controllers.invitations`, so only a process that mounts it withdraws; an invitation
     // held on the same Redis index by another instance or service is not seen from a process without it.
-    @Optional() @Inject(InvitationService) private readonly invitations?: InvitationService
+    @Optional() @Inject(InvitationService) private readonly invitations?: InvitationService,
+    // Last, like the parameters before it. Sends the notice of a scheduled deletion; omitted, none is sent.
+    @Optional()
+    @Inject(BYMAX_AUTH_EMAIL_PROVIDER)
+    private readonly emailProvider?: IEmailProvider
   ) {}
 
   /**
-   * Refuses to boot when the route is enabled but the repository cannot delete.
+   * Refuses to boot when the route is enabled but the repository cannot delete, or cannot hold a
+   * scheduled deletion while the grace period is above zero.
    *
    * This service is registered only when `controllers.accountDeletion` is on, so its presence is
    * the route being enabled; failing here rather than at a user's first request is what keeps a
@@ -109,7 +140,9 @@ export class AccountDeletionService implements OnModuleInit {
    *
    * @throws When the configured {@link IUserRepository} has no callable `delete`: absent, `null`,
    *   or any value that is not a function. A value that is merely not `undefined` would boot, and
-   *   the optional call at the deletion step would then skip the removal and report success.
+   *   the optional call at the deletion step would then skip the removal and report success. Also
+   *   when `accountDeletion.graceDays` is above zero and any of `scheduleDeletion`,
+   *   `cancelScheduledDeletion` and `beginDeletion` is missing.
    */
   onModuleInit(): void {
     if (typeof this.userRepo.delete !== 'function') {
@@ -118,6 +151,7 @@ export class AccountDeletionService implements OnModuleInit {
           'repository implements no delete.'
       )
     }
+    assertSchedulingPort(this.userRepo, this.options.accountDeletion.graceDays)
   }
 
   /**
@@ -131,22 +165,30 @@ export class AccountDeletionService implements OnModuleInit {
    *   entry for a workspace that no longer blocks is skipped, so the same list can be sent again
    *   after a failure.
    * @throws {AuthException} `auth.validation` for a list that contradicts itself or a receiver who
-   *   is not an active member, `auth.insufficient_workspace_role` for a delete the owner role may
-   *   not perform, `auth.token_invalid` when the account no longer exists,
-   *   `auth.invalid_credentials`, `auth.account_locked` or `auth.reauthentication_required` when
-   *   the re-proof fails, `auth.forbidden` when `beforeAccountDeletion` refuses, and
-   *   `auth.last_owner` while the account is the only owner of a workspace.
+   *   is not an active member or whose account is itself scheduled for deletion,
+   *   `auth.insufficient_workspace_role` for a delete the owner role may not perform or when the
+   *   caller's role changed before the write, `auth.token_invalid` when the account no longer
+   *   exists, `auth.invalid_credentials`, `auth.account_locked` or
+   *   `auth.reauthentication_required` when the re-proof fails, `auth.forbidden` when
+   *   `beforeAccountDeletion` refuses, and `auth.last_owner` while the account is the only owner of
+   *   a workspace. A `delete` entry for a workspace that is not active answers
+   *   `auth.workspace_suspended` before anything is written. Once the entries are applied,
+   *   `auth.workspace_not_found` answers a workspace that is gone or whose owner the caller no
+   *   longer is, `auth.workspace_pending_deletion` one scheduled for deletion in the meantime, and
+   *   `auth.workspace_status_conflict` one suspended in the meantime.
    */
   async deleteAccount(
     caller: AccountDeletionCaller,
     password: string | undefined,
     context: HookContext,
     resolutions?: readonly WorkspaceResolution[]
-  ): Promise<void> {
+  ): Promise<AccountDeletionSchedule | undefined> {
     assertResolutionsConsistent(caller.sub, resolutions)
     const ref = { id: caller.sub, tenantId: caller.tenantId }
     const user = await pinned(this.userRepo.findById(ref))
     if (user === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    const waits = this.graceDays > 0
+    if (waits) assertDeletionColumns(user)
     await pinned(
       this.reauthentication.assertReauthenticated(
         'dashboard',
@@ -160,22 +202,280 @@ export class AccountDeletionService implements OnModuleInit {
     const applyResolutions = await pinned(this.planResolutions(caller, resolutions))
     await pinned(this.assertAllowed(user, context))
     await pinned(applyResolutions(context))
+    if (waits) return checked(await pinned(this.schedule(user, ref.tenantId, context)))
+    await pinned(this.removeAccount(user, ref.tenantId, context))
+    return undefined
+  }
 
-    await pinned(this.memberships?.removeAllForUser(ref.tenantId, user.id, user.id, context))
+  /**
+   * The end of every deletion, whichever way it began: the memberships, every session, the
+   * library's records, the row, the second revocation and the cached status, then the news.
+   * `deleteAccount` runs it at once and {@link finalizeDue} once the grace period is over.
+   */
+  private async removeAccount(
+    user: AuthUser,
+    tenantId: string,
+    context: HookContext
+  ): Promise<void> {
+    await pinned(this.memberships?.removeAllForUser(tenantId, user.id, user.id, context))
     await pinned(
       revokeEverySession(this.redis, this.hooks, this.logger, {
         userId: user.id,
-        tenantId: ref.tenantId,
+        tenantId,
         plane: 'dashboard',
         reason: 'account_deleted'
       })
     )
-    await pinned(this.dropLibraryRecords(user, ref.tenantId))
-    await pinned(this.userRepo.delete?.({ id: user.id, tenantId: ref.tenantId }))
-    await pinned(this.revokeAfterRemoval(user.id, ref.tenantId))
-    await pinned(this.dropCachedStatus(user.id, ref.tenantId))
+    await pinned(this.dropLibraryRecords(user, tenantId))
+    await pinned(this.userRepo.delete?.({ id: user.id, tenantId }))
+    await pinned(this.revokeAgain(user.id, tenantId, 'account_deleted'))
+    await pinned(this.dropCachedStatus(user.id, tenantId))
 
-    await pinned(this.announce(user, ref.tenantId, context))
+    await pinned(this.announce(user, tenantId, context))
+  }
+
+  /** The grace period in days; a host that never set one deletes at once, as it always did. */
+  private get graceDays(): number {
+    return (
+      (this.options.accountDeletion as Partial<ResolvedOptions['accountDeletion']> | undefined)
+        ?.graceDays ?? 0
+    )
+  }
+
+  /**
+   * Schedules the deletion of an account whose caller has proved who they are and whom the host
+   * allowed. Every session ends first, so a failure there leaves nothing scheduled. The date is then
+   * written, and a second revocation and the cache drop follow, each best effort.
+   *
+   * @returns The due date: the one just written, or the stored one when the request ran twice.
+   * @throws {AuthException} `auth.last_owner` while the account solely owns a workspace,
+   *   `auth.account_state_conflict` when the row's status moved or a cancel won the race, and
+   *   `auth.token_invalid` when the account is gone.
+   */
+  private async schedule(
+    user: AuthUser,
+    tenantId: string,
+    context: HookContext
+  ): Promise<AccountDeletionSchedule> {
+    await pinned(this.assertNoSoleOwnedWorkspace(tenantId, user.id))
+    await pinned(this.revokeFirst(user.id, tenantId))
+    const deleteAfter = new Date(Date.now() + this.graceDays * DAY_MS)
+    const outcome = await pinned(
+      (this.userRepo.scheduleDeletion ?? missingPort('scheduleDeletion')).call(this.userRepo, {
+        id: user.id,
+        tenantId,
+        deleteAfter,
+        expectedStatus: user.status
+      })
+    )
+    switch (outcome) {
+      case 'scheduled':
+        await pinned(this.afterScheduling(user, tenantId, deleteAfter, context))
+        return checked({ deleteAfter })
+      case 'already_scheduled':
+        return checked({ deleteAfter: await pinned(this.storedDate(user.id, tenantId)) })
+      case 'status_changed':
+        throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+      default:
+        throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    }
+  }
+
+  /** The date the row holds now, for a request that found the deletion already scheduled. */
+  private async storedDate(userId: string, tenantId: string): Promise<Date> {
+    const current = await pinned(this.userRepo.findById({ id: userId, tenantId }))
+    const stored = current?.deletionScheduledAt
+    if (stored === null || stored === undefined) {
+      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+    }
+    return checked(stored)
+  }
+
+  /** What follows a written due date: the cache and a second revocation, then the news. */
+  private async afterScheduling(
+    user: AuthUser,
+    tenantId: string,
+    deleteAfter: Date,
+    context: HookContext
+  ): Promise<void> {
+    await pinned(this.dropCachedStatus(user.id, tenantId))
+    await pinned(this.revokeAgain(user.id, tenantId, 'all_sessions_revoked'))
+    this.notifyScheduled(user, tenantId, deleteAfter)
+    const after = this.hooks?.onAccountDeletionScheduled?.bind(this.hooks)
+    if (after !== undefined) {
+      const account = { id: user.id, tenantId, email: user.email, deleteAfter }
+      runDetached(this.logger, () => after(account, context), 'onAccountDeletionScheduled')
+    }
+    await pinned(this.settleEvent('account_deletion_scheduled', user.id, tenantId, context))
+  }
+
+  /** Mails the account the due date. Not awaited: the date is already written. */
+  private notifyScheduled(user: AuthUser, tenantId: string, deleteAfter: Date): void {
+    const provider = this.emailProvider
+    if (provider?.sendAccountDeletionScheduledNotification === undefined) return
+    void (async (): Promise<void> => {
+      try {
+        await pinned(
+          sendWithLocale(this.userRepo, { id: user.id, tenantId }, (...locale) =>
+            provider.sendAccountDeletionScheduledNotification?.(
+              tenantId,
+              user.email,
+              deleteAfter,
+              ...locale
+            )
+          )
+        )
+      } catch (err: unknown) {
+        logDelivery(this.logger, 'accountDeletionScheduled', err)
+      }
+    })()
+  }
+
+  /** Records one account event as the caller's own. */
+  private async settleEvent(
+    type: 'account_deletion_scheduled' | 'account_deletion_cancelled',
+    userId: string,
+    tenantId: string,
+    context: HookContext
+  ): Promise<void> {
+    await pinned(
+      this.events?.settle({
+        type,
+        plane: 'dashboard',
+        tenantId,
+        userId,
+        ip: context.ip,
+        userAgent: context.userAgent
+      })
+    )
+  }
+
+  /** Ends every session of the account and advances its token epoch, for a scheduling or a cancel. */
+  private async revokeFirst(userId: string, tenantId: string): Promise<void> {
+    await pinned(
+      revokeEverySession(this.redis, this.hooks, this.logger, {
+        userId,
+        tenantId,
+        plane: 'dashboard',
+        reason: 'all_sessions_revoked'
+      })
+    )
+  }
+
+  /**
+   * Refuses the account while it solely owns a workspace nothing resolved, as a deletion that
+   * removes the memberships would.
+   *
+   * @throws {AuthException} `auth.last_owner` with the blocking workspaces.
+   */
+  private async assertNoSoleOwnedWorkspace(tenantId: string, userId: string): Promise<void> {
+    const scan = await pinned(this.memberships?.soleOwnedBlocking(tenantId, userId))
+    if (scan === undefined) return
+    const more = scan.rows.length > MAX_PAGE_SIZE || !scan.complete
+    if (scan.rows.length > 0 || more) throw lastOwner(scan.rows.slice(0, MAX_PAGE_SIZE), more)
+  }
+
+  /**
+   * Withdraws a scheduled deletion on the account's behalf. It asks for no proof: a caller that
+   * already holds one (the cancel route) or that is the host's own back office calls it.
+   *
+   * Only a scheduled account is touched. Its sessions end first, because the date is what kept it
+   * signed out, then the date is cleared and the cached status dropped. The row's `status` is never
+   * written by a schedule or by this, so a ban applied meanwhile stays. What a cancel cannot give
+   * back: the sessions it ended, and any workspace transfer or deletion the schedule applied.
+   *
+   * @param ref - The account.
+   * @param context - Request metadata for the hook; a job's has none, so a minimal one is used. A
+   *   `context.actor` reaches `onAccountDeletionCancelled`, but the recorded event does not carry it.
+   * @returns `cancelled`, or `not_scheduled` when there was nothing to cancel, for any reason.
+   * @throws {AuthException} `auth.account_state_conflict` once the final deletion has begun.
+   */
+  async cancel(ref: TenantScopedUserRef, context?: HookContext): Promise<CancelDeletionResult> {
+    const user = await pinned(this.userRepo.findById(ref))
+    if (!isSet(user?.deletionScheduledAt)) return 'not_scheduled'
+    if (isSet(user.deletionStartedAt)) {
+      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+    }
+    await pinned(this.revokeFirst(user.id, ref.tenantId))
+    const outcome = await pinned(
+      (this.userRepo.cancelScheduledDeletion ?? missingPort('cancelScheduledDeletion')).call(
+        this.userRepo,
+        { id: user.id, tenantId: ref.tenantId }
+      )
+    )
+    if (outcome === 'in_progress') throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+    if (outcome !== 'cancelled') return 'not_scheduled'
+    await pinned(this.dropCachedStatus(user.id, ref.tenantId))
+    await pinned(this.announceCancelled(user, ref.tenantId, context ?? systemContext(user)))
+    return 'cancelled'
+  }
+
+  /** Tells the host and the event log that a deletion was withdrawn. */
+  private async announceCancelled(
+    user: AuthUser,
+    tenantId: string,
+    context: HookContext
+  ): Promise<void> {
+    const after = this.hooks?.onAccountDeletionCancelled?.bind(this.hooks)
+    if (after !== undefined) {
+      const account = { id: user.id, tenantId, email: user.email }
+      runDetached(this.logger, () => after(account, context), 'onAccountDeletionCancelled')
+    }
+    await pinned(this.settleEvent('account_deletion_cancelled', user.id, tenantId, context))
+  }
+
+  /**
+   * Deletes an account whose grace period is over. A host job calls it for each due account it finds.
+   *
+   * It claims the account with `beginDeletion` before touching anything, so a cancel that arrives
+   * later is refused rather than answered as done; a cancel that got there first wins and nothing is
+   * removed. The rest is the same end a deletion at once takes. `beforeAccountDeletion` does not run
+   * again: it was asked when the deletion was scheduled. The row's `status` plays no part, so a ban
+   * does not hold a due deletion back.
+   *
+   * A retry is safe: a claimed account resumes, and every step after the claim can run again. An
+   * account that still solely owns a workspace answers `blocked`, before or after the claim. After it,
+   * the account can no longer be cancelled, and the deletion finishes on a retry once the host gives
+   * that workspace another owner.
+   *
+   * Known limit: if `delete` commits and the call then throws or the process stops, the retry finds
+   * no row and answers `not_found`, so the second revocation and `afterAccountDeletion` do not run.
+   *
+   * @param ref - The account.
+   * @param context - Request metadata for the hooks; a job's has none, so a minimal one is used. A
+   *   `context.actor` reaches `afterAccountDeletion`, but the recorded event does not carry it.
+   * @returns `deleted`, or why nothing was deleted.
+   */
+  async finalizeDue(ref: TenantScopedUserRef, context?: HookContext): Promise<FinalizeDueResult> {
+    const user = await pinned(this.userRepo.findById(ref))
+    if (user === null) return 'not_found'
+    const due = user.deletionScheduledAt
+    if (!isSet(due)) return 'not_scheduled'
+    if (due.getTime() > Date.now()) return 'not_due'
+    if (await pinned(this.ownsAlone(ref))) return 'blocked'
+    const claim = await pinned(
+      (this.userRepo.beginDeletion ?? missingPort('beginDeletion')).call(this.userRepo, {
+        ...ref,
+        expectedDeletionScheduledAt: due
+      })
+    )
+    if (claim === 'not_found') return 'not_found'
+    if (claim !== 'begun' && claim !== 'already_begun') return 'not_scheduled'
+    try {
+      await pinned(this.removeAccount(user, ref.tenantId, context ?? systemContext(user)))
+    } catch (err: unknown) {
+      if (err instanceof AuthException && errorCode(err) === AUTH_ERROR_CODES.LAST_OWNER) {
+        return 'blocked'
+      }
+      throw err
+    }
+    return 'deleted'
+  }
+
+  /** Whether the account solely owns a workspace that nothing has resolved. */
+  private async ownsAlone(ref: TenantScopedUserRef): Promise<boolean> {
+    const scan = await pinned(this.memberships?.soleOwnedBlocking(ref.tenantId, ref.id))
+    return scan !== undefined && (scan.rows.length > 0 || !scan.complete)
   }
 
   /**
@@ -202,19 +502,27 @@ export class AccountDeletionService implements OnModuleInit {
   }
 
   /**
-   * Reads what a deletion would meet, for the account's own session: whether one is pending and
-   * which workspaces the account solely owns, so a screen shows what blocks it before the user tries.
+   * Reads what a deletion would meet, for the account's own session: whether one is scheduled, when
+   * it falls due, and which workspaces the account solely owns, so a screen shows what blocks it
+   * before the user tries.
    *
-   * Changes nothing and asks for no re-proof. No scheduled state exists yet, so the answer is
-   * always `none` with no date and a grace period of `0`.
+   * Changes nothing and asks for no re-proof.
    *
    * @param caller - The session's account.
    * @returns The status, with at most 100 blocking workspaces.
    */
   async readStatus(caller: AccountDeletionCaller): Promise<AccountDeletionStatus> {
+    const ref = { id: caller.sub, tenantId: caller.tenantId }
+    const user = await pinned(this.userRepo.findById(ref))
     const scan = await pinned(this.memberships?.soleOwnedBlocking(caller.tenantId, caller.sub))
+    const due = user?.deletionScheduledAt
     const blockingWorkspaces = (scan?.rows ?? []).slice(0, MAX_PAGE_SIZE)
-    return checked({ status: 'none', deleteAfter: null, graceDays: 0, blockingWorkspaces })
+    return checked({
+      status: isSet(due) ? 'scheduled' : 'none',
+      deleteAfter: isSet(due) ? due.toISOString() : null,
+      graceDays: this.graceDays,
+      blockingWorkspaces
+    })
   }
 
   /** Asks the host's `beforeAccountDeletion`; a refusal or a throw stops the deletion. */
@@ -314,18 +622,23 @@ export class AccountDeletionService implements OnModuleInit {
   }
 
   /**
-   * Ends every session once more after the row is gone: a sign-in that finished between the first
-   * revocation and the removal holds a live access token of an account that no longer exists.
-   * Best effort, since the account is already deleted.
+   * Ends every session once more, best effort, after the row is gone or the due date is written: a
+   * sign-in that finished between the first revocation and that write holds a live access token of
+   * an account that may no longer act. A thrown error would report a failure for work that already
+   * succeeded, so it only logs.
    */
-  private async revokeAfterRemoval(userId: string, tenantId: string): Promise<void> {
+  private async revokeAgain(
+    userId: string,
+    tenantId: string,
+    reason: SessionsRevokedEvent['reason']
+  ): Promise<void> {
     try {
       await pinned(
         revokeEverySession(this.redis, this.hooks, this.logger, {
           userId,
           tenantId,
           plane: 'dashboard',
-          reason: 'account_deleted'
+          reason
         })
       )
     } catch (err: unknown) {
@@ -382,6 +695,53 @@ async function judgeEntry(
   // Only an active workspace can be scheduled; refusing here keeps the write from failing
   // part-way through the entries.
   if (status !== 'active') throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+}
+
+/**
+ * Refuses a call whose repository method is absent. The boot check requires the three methods only
+ * while `graceDays` is above 0, so rows scheduled earlier can outlive a host that lowered it to 0
+ * and dropped them; a clear error beats a result that reads as "nothing to do".
+ */
+function missingPort(name: string): never {
+  throw new Error(
+    `The user repository has no ${name}, which a scheduled account deletion needs: ` +
+      'implement it, or clear the scheduled rows before lowering accountDeletion.graceDays to 0.'
+  )
+}
+
+/** The stable code an {@link AuthException} carries in its body. */
+function errorCode(err: AuthException): unknown {
+  return (err.getResponse() as { error?: { code?: unknown } }).error?.code
+}
+
+/** Whether a nullable date column holds a date; a column an adapter leaves out holds none. */
+function isSet(value: Date | null | undefined): value is Date {
+  return value !== null && value !== undefined
+}
+
+/**
+ * Refuses a row that was read without the deletion columns, before anything is written: a due
+ * date written beside a row the library cannot read it from would never be honoured.
+ */
+function assertDeletionColumns(user: AuthUser): void {
+  if (user.deletionScheduledAt === undefined || user.deletionStartedAt === undefined) {
+    throw new Error(
+      'The user repository returned a row without deletionScheduledAt and deletionStartedAt, ' +
+        'which accountDeletion.graceDays above 0 needs: return null for a row with no schedule.'
+    )
+  }
+}
+
+/** A hook context for a deletion no request made, such as a host job's. */
+function systemContext(user: AuthUser): HookContext {
+  return {
+    plane: 'dashboard',
+    userId: user.id,
+    tenantId: user.tenantId,
+    ip: '',
+    userAgent: '',
+    sanitizedHeaders: {}
+  }
 }
 
 const NOTHING = async (): Promise<void> => undefined

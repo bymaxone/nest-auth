@@ -217,6 +217,44 @@ export class MfaChallengeService {
     )
   }
 
+  /**
+   * Proves a dashboard account holds its second factor, without issuing a session: the check a
+   * sign-in challenge makes, spending the same attempt counter, so a caller gets no guesses beyond
+   * the sign-in's. A TOTP code is claimed against replay and a recovery code is spent.
+   *
+   * @param userId - The account.
+   * @param tenantId - The tenant the account belongs to.
+   * @param code - A six-digit TOTP code or a recovery code.
+   * @param mfa - The resolved MFA configuration.
+   * @throws {@link AuthException} `ACCOUNT_LOCKED` at the ceiling, `MFA_NOT_ENABLED` when the
+   *   account has no factor, `MFA_INVALID_CODE` on a wrong code.
+   */
+  async proveDashboardCode(
+    userId: string,
+    tenantId: string,
+    code: string,
+    mfa: MfaConfig
+  ): Promise<void> {
+    const context = 'dashboard'
+    const scope: ChallengeScope = { userId, context, tenantId, epoch: 0 }
+    await pinned(this.assertNotLocked(scope))
+    const user = await pinned(this.records.loadForDeletionProof(userId, tenantId))
+    if (!user.mfaEnabled || !user.mfaSecret) {
+      throw new AuthException(AUTH_ERROR_CODES.MFA_NOT_ENABLED)
+    }
+    const opened = decryptWithRotation(user.mfaSecret, mfa)
+    const { verdict, spentDigest } = await pinned(
+      this.checkCode(user, scope, opened.secret, code, mfa)
+    )
+    if (verdict === 'locked') this.refuseLocked(scope)
+    // No `mfa_challenge_failed` record: this proves a deletion, it is not a sign-in challenge.
+    if (verdict === 'wrong') {
+      logEvent(this.logger, 'AUTH_MFA_CODE_INVALID', { plane: context, flow: 'challenge' })
+      throw new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)
+    }
+    await pinned(this.settleRecovery(scope, opened, spentDigest, mfa))
+  }
+
   /** The claims prove the sign-in, so its record follows them and precedes the session. */
   private async recordCompleted(
     scope: ChallengeScope,

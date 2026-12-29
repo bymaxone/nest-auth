@@ -68,6 +68,8 @@ const HOOK_NAMES = Object.keys({
   onWorkspaceEvent: true,
   beforeAccountDeletion: true,
   afterAccountDeletion: true,
+  onAccountDeletionScheduled: true,
+  onAccountDeletionCancelled: true,
   onEmailChangeLifecycle: true,
   onAdminAction: true
 } satisfies Record<keyof IAuthHooks, true>)
