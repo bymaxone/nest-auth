@@ -68,7 +68,7 @@ export interface DeletionKit {
   cancelAnswer: (ref: TenantScopedUserRef) => Promise<CancelScheduledDeletionOutcome>
   /** The answer of `beginDeletion`, or the skip. */
   beginAnswer: (ref: TenantScopedUserRef, at: Date) => Promise<BeginUserDeletionOutcome>
-  /** What the row holds now. The case fails when the row is gone. */
+  /** What the row holds. The case fails when the row is gone. */
   stamp: (ref: TenantScopedUserRef) => Promise<DeletionStamp>
   /** Fails when the row is not what `before` says: nothing a refused call did may be visible. */
   expectUnchanged: (ref: TenantScopedUserRef, before: DeletionStamp, what: string) => Promise<void>
