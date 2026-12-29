@@ -34,7 +34,8 @@ function serviceOf(): AuthCapabilitiesService {
       workspaceAudit: false,
       accountDeletion: false,
       profile: false,
-      capabilities: true
+      capabilities: true,
+      tenantProbe: true
     }
   )
 }

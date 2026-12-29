@@ -27,6 +27,7 @@ import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
 import { levelOf, tenantOf, workspaceOf } from '../utils/api-key-owner'
 import { applyFunction, freezeObject, hasOwn } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
+import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
 import { assertRootIsStandard, rethrowRefusal } from '../utils/object-prototype-guard'
 import { attachedApiKey } from '../utils/request-attachments'
 import { runDetached } from '../utils/run-detached'
@@ -112,7 +113,7 @@ export class ApiKeyGuard implements CanActivate {
     }
 
     const { key } = verdict
-    if (!(await pinned(this.belongsToRequestTenant(request, key)))) {
+    if (!(await pinned(this.ownedHere(request, base, key)))) {
       return await pinned(this.refuse(request, base, 'tenant_mismatch', key))
     }
     if (!this.holdsDeclared(key, declared)) {
@@ -131,14 +132,40 @@ export class ApiKeyGuard implements CanActivate {
   }
 
   /**
+   * {@link belongsToRequestTenant}, with the audit a refusal gets: when the resolver reports an outage
+   * the request ends as a `denied` event with reason `store_error`, naming the key, before the 503
+   * is thrown, as for an outage of the key lookup.
+   */
+  private async ownedHere(
+    request: ApiKeyRequest,
+    base: {
+      method: string
+      route: string
+      requiredScopes: readonly string[]
+      anyOfScopes: readonly string[]
+    },
+    key: AuthApiKey
+  ): Promise<boolean> {
+    try {
+      return await pinned(this.belongsToRequestTenant(request, key))
+    } catch (err: unknown) {
+      logStore(this.logger, 'AUTH_STORE_FAILED', 'api_key_tenant', err)
+      await pinned(this.audit(request, { ...base, outcome: 'denied', reason: 'store_error' }, key))
+      throw err
+    }
+  }
+
+  /**
    * Whether the request is in the tenant that owns the key.
    *
    * Only a tenant-owned key is checked, and only when the host configured a `tenantIdResolver`:
    * the tenant of a request is whatever that function says, as for the password and OAuth flows.
    * A resolver that throws or answers anything but a string leaves the tenant unknown, and an
    * unknown tenant is a mismatch, so a faulty resolver cannot admit what it could not place. The
-   * fault is logged without its text, and the caller gets the answer any invalid key gets. It runs
-   * before the scope check, so a key under the wrong tenant learns nothing about its scopes.
+   * fault is logged without its text and the caller gets the answer any invalid key gets. The one
+   * exception is `auth.tenant_registry_unavailable` and `auth.service_unavailable`: the registry or
+   * Redis could not answer, which is a 503 the caller can retry, so it is rethrown as it is. The
+   * check runs before the scope check, so a key under the wrong tenant learns nothing about its scopes.
    */
   private async belongsToRequestTenant(request: ApiKeyRequest, key: AuthApiKey): Promise<boolean> {
     const owner = tenantOf(key)
@@ -146,7 +173,9 @@ export class ApiKeyGuard implements CanActivate {
     if (owner === null || tenantIdResolver === undefined) return true
     try {
       return (await pinned(tenantIdResolver(request))) === owner
-    } catch {
+    } catch (error: unknown) {
+      // An outage of the registry or of Redis is a 503 the caller can retry, not a key to call invalid.
+      if (isRegistryUnavailable(error) || isServiceUnavailable(error)) throw error
       logEvent(this.logger, 'AUTH_API_KEY_REFUSED', { reason: 'tenant_resolver_failed' })
       return false
     }

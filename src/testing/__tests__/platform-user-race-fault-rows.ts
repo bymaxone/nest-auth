@@ -111,6 +111,27 @@ const wholeListReversed: Fault = (good) => ({
   }
 })
 
+/** A list that repeats the first row of every page of the two-row reads of the query `staff`. */
+const staffPagesRepeatARow: Fault = (good) => ({
+  list: async (params) => {
+    const page = await good.list?.(params)
+    if (page === undefined) throw new Error('the good store has no list')
+    const repeats = params?.query === 'staff' && params.limit === 2
+    return repeats ? { ...page, items: [...page.items, ...page.items.slice(0, 1)] } : page
+  }
+})
+
+/** A list that answers one row a page for the two-row reads of the query `staff`, whatever the limit. */
+const staffPagesNarrowed: Fault = (good) => ({
+  list: async (params) => {
+    const page = await good.list?.(
+      params?.query === 'staff' && params.limit === 2 ? { ...params, limit: 1 } : params
+    )
+    if (page === undefined) throw new Error('the good store has no list')
+    return page
+  }
+})
+
 const SPELLING =
   'of concurrent creates for one address in different letter cases exactly one must be stored'
 const CREATE = 'write.create-concurrent-spellings'
@@ -163,6 +184,23 @@ export const raceFaultRows: readonly FaultRow[] = [
     (p, s) => p.query === undefined && s === 'ACTIVE'
   ),
   ...filteredLeaks('read.list-safe-when-filtered', (p, s) => p.query === 'staff' && s === 'ACTIVE'),
+  ...filteredLeaks(
+    'read.list-safe-when-filtered',
+    (p) => p.query === 'staff' && p.limit !== undefined && p.limit > 1
+  ),
+  ...filteredLeaks('read.list-safe-when-filtered', (_p, s) => s.includes('SUSPENDED')),
+  {
+    name: 'read.list-safe-when-filtered',
+    why: 'a page of a filtered read repeats a row',
+    message: 'a filtered read must return the accounts that match, one page at a time',
+    fault: staffPagesRepeatARow
+  },
+  {
+    name: 'read.list-safe-when-filtered',
+    why: 'a filtered read answers more pages than the limit calls for, with every row once',
+    message: 'a filtered read must return the accounts that match, one page at a time',
+    fault: staffPagesNarrowed
+  },
   {
     name: 'write.concurrent.one-account-demoted-twice',
     why: 'the first write is the one that loses',

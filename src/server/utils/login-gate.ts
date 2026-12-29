@@ -9,7 +9,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
 import type { AuthUser } from '../interfaces/user-repository.interface'
-import { assertNotBlocked } from './assert-not-blocked'
+import { assertAccountUsable } from './assert-not-blocked'
 import type { LoginFailureReporter } from './login-failure'
 import { pinned } from './settle'
 
@@ -30,7 +30,7 @@ export async function assertMayLogin(
   const refuse = (reason: 'account_blocked' | 'email_not_verified'): Promise<void> =>
     pinned(failures.emit({ email, tenantId, userId: user.id, reason }, context))
   try {
-    assertNotBlocked(user.status, options.blockedStatuses)
+    assertAccountUsable(user, options.blockedStatuses)
   } catch (err: unknown) {
     await pinned(refuse('account_blocked'))
     throw err

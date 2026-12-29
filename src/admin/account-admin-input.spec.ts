@@ -114,3 +114,23 @@ describe('text', () => {
     expect(text('tenant-1')).toBe('tenant-1')
   })
 })
+
+/** A list whose entry is missing, not undefined: `map` skips such an entry, so the check never sees it. */
+function withHole(...entries: string[]): string[] {
+  const list: string[] = new Array(entries.length + 1)
+  entries.forEach((entry, index) => {
+    list[index] = entry
+  })
+  return list
+}
+
+describe('a list with a hole', () => {
+  // Scenario: a list whose last entry is a hole. Expected: it is refused like any malformed entry.
+  it.each([
+    ['statuses', () => readListFilters({ statuses: withHole('active') }, HIERARCHY)],
+    ['roles', () => readListFilters({ roles: withHole('OWNER') }, HIERARCHY)],
+    ['tenantIds', () => readTenantIds(withHole('t1'))]
+  ])('refuses %s', (_name, read) => {
+    expect(codeOf(read)).toBe(AUTH_ERROR_CODES.VALIDATION)
+  })
+})

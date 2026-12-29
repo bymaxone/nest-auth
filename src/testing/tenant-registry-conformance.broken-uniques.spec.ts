@@ -226,6 +226,21 @@ describe('a registry that echoes a value it did not give up', () => {
   })
 })
 
+describe('a registry that stores an instant to the second', () => {
+  const whole = (value: Date | null | undefined): Date | null | undefined =>
+    value instanceof Date ? new Date(Math.floor(value.getTime() / 1000) * 1000) : value
+
+  it.each(['suspendedAt', 'deletionScheduledFor'] as const)('cuts %s', async (key) => {
+    const base = sound()
+    const failed = await failuresOf({
+      ...base,
+      update: (id, version, patch) =>
+        base.update(id, version, key in patch ? { ...patch, [key]: whole(patch[key]) } : patch)
+    })
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
+  })
+})
+
 describe('a registry that reserves the domains of a create that is then rejected', () => {
   /** Holds each domain before the later ones are checked, and hands out a row for a held domain. */
   function reserving(visible: boolean): Required<ITenantRegistry> {
@@ -290,6 +305,36 @@ describe('a registry whose status filter does not hold on every page', () => {
         params.cursor === undefined || params.status === undefined
           ? await base.list(params)
           : await base.list({ limit: params.limit, cursor: params.cursor })
+    })
+    expect(failed['list.filter.status-pages']).toBe(
+      'the status filter must apply to every page, not only the first'
+    )
+  })
+
+  it('drops the filter from the third page on', async () => {
+    const base = sound()
+    let reads = 0
+    const failed = await failuresOf({
+      ...base,
+      list: async (params) => {
+        reads += 1
+        const { status: _dropped, ...unfiltered } = params
+        return reads % 3 === 0 ? await base.list(unfiltered) : await base.list(params)
+      }
+    })
+    expect(failed['list.filter.status-pages']).toBe(
+      'the status filter must apply to every page, not only the first'
+    )
+  })
+
+  it('applies the filter for one status only', async () => {
+    const base = sound()
+    const failed = await failuresOf({
+      ...base,
+      list: async (params) => {
+        const { status: _dropped, ...unfiltered } = params
+        return await base.list(params.status === 'suspended' ? unfiltered : params)
+      }
     })
     expect(failed['list.filter.status-pages']).toBe(
       'the status filter must apply to every page, not only the first'

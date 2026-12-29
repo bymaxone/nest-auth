@@ -125,6 +125,19 @@ describe('AuthObservabilityInterceptor — logins', () => {
 
   // Scenario: an end that is not one of the counted outcomes (an unverified address, a plain error).
   // Expected: nothing is counted and the error passes through.
+  // Scenario: a dashboard login refused because the account's deletion is scheduled. Expected: counted
+  // as `blocked`, like every other refusal of an account that may not act.
+  it('counts an account pending deletion as blocked on the dashboard plane', async () => {
+    const { interceptor, tally } = build()
+    const failure = refused(AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION)
+
+    await expect(throwing(interceptor, handlerFor('login', 'dashboard'), failure)).rejects.toBe(
+      failure
+    )
+
+    expect(tally.snapshot().logins.dashboard.blocked).toBe(1)
+  })
+
   it.each([
     { name: 'an unverified address', failure: refused(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED) },
     { name: 'a plain error', failure: new Error('boom') },

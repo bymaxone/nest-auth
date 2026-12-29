@@ -18,18 +18,22 @@ import {
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
+import { resolveEvents } from '../config/events-options'
+import type { ResolvedOptions } from '../config/resolved-options'
 import { encrypt } from '../crypto/aes-gcm'
 import { generateHotp, generateTotpSecret } from '../crypto/totp'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import type { IAuthEventRepository } from '../interfaces/auth-event-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { AuthEventsRecorder } from './auth-events.recorder'
+import { AuthEventsRecorder, type AuthEventInput } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { MFA_COLLABORATORS } from './__tests__/mfa-collaborators'
 import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -169,7 +173,7 @@ describe('MfaService — the factor changes record events', () => {
         { provide: TokenManagerService, useValue: { readEpoch: jest.fn().mockResolvedValue(0) } },
         {
           provide: BruteForceService,
-          useValue: { isLockedOut: jest.fn(), recordFailure: jest.fn(), resetFailures: jest.fn() }
+          useValue: { isLockedOut: jest.fn(), ...settleMocks(), resetFailures: jest.fn() }
         },
         { provide: PasswordService, useValue: { hash: jest.fn(), compare: jest.fn() } },
         { provide: SessionService, useValue: { createSession: jest.fn() } },
@@ -339,6 +343,34 @@ describe('MfaService — the factor changes record events', () => {
     expect(mockHooks.afterMfaDisabled).toHaveBeenCalledTimes(1)
   })
 
+  // Scenario: an administrator's reset, through the real recorder. Expected: the stored record keeps
+  // the address as `unknown` and the agent empty, since no request carries either.
+  it('stores the reset with the address unknown and an empty agent', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    const port: IAuthEventRepository = {
+      append,
+      list: jest.fn(),
+      countByReason: jest.fn(),
+      countByIp: jest.fn(),
+      purge: jest.fn()
+    }
+    const recorder = new AuthEventsRecorder(port, {
+      events: resolveEvents({ enabled: true, mode: 'required' })
+    } as ResolvedOptions)
+    settle.mockImplementation((input: AuthEventInput) => recorder.settle(input))
+    storeAccount('dashboard', true, totp().stored)
+
+    await service.resetMfa('user-1', 'dashboard', 'tenant-1')
+
+    expect(append).toHaveBeenCalledTimes(1)
+    expect(append.mock.calls[0]?.[0]).toMatchObject({
+      type: 'mfa_reset',
+      userId: 'user-1',
+      ip: 'unknown',
+      userAgent: ''
+    })
+  })
+
   // Scenario: a reset of an account with no factor. Expected: nothing changed, so nothing is recorded.
   it('records nothing when a reset finds no factor', async () => {
     storeAccount('dashboard', false, totp().stored)
@@ -394,24 +426,50 @@ describe('MfaService — the factor changes record events', () => {
     }
   )
 
-  // Scenario: the append is refused in required mode. Expected: the closing sweep still runs, so no
+  // Scenario: the append is refused in required mode. Expected: both session sweeps have run, so no
   // session survives the removed factor, and the caller gets service_unavailable.
-  it.each(REMOVALS)('sweeps the sessions after a refused %s append', async (removal) => {
-    const { code, stored } = totp()
-    storeAccount('dashboard', true, stored)
-    settle.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
+  it.each(REMOVALS)(
+    'completes both session sweeps when the %s append is refused',
+    async (removal) => {
+      const { code, stored } = totp()
+      storeAccount('dashboard', true, stored)
+      settle.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
 
-    const refused =
-      removal === 'disable'
-        ? service.disable('user-1', code, 'ip', 'ua', 'dashboard', 'tenant-1')
-        : service.resetMfa('user-1', 'dashboard', 'tenant-1')
-    const error = await refusalOf(refused)
+      const refused =
+        removal === 'disable'
+          ? service.disable('user-1', code, 'ip', 'ua', 'dashboard', 'tenant-1')
+          : service.resetMfa('user-1', 'dashboard', 'tenant-1')
+      const error = await refusalOf(refused)
 
-    expect(error.getResponse()).toMatchObject({
-      error: expect.objectContaining({ code: AUTH_ERROR_CODES.SERVICE_UNAVAILABLE })
-    })
-    expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(2)
-  })
+      expect(error.getResponse()).toMatchObject({
+        error: expect.objectContaining({ code: AUTH_ERROR_CODES.SERVICE_UNAVAILABLE })
+      })
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  // Scenario: required mode and an append that never settles, on each plane. Expected: the closing
+  // sweep has already run while the append is pending, so ending sessions never waits for the log.
+  it.each(PLANES.flatMap((plane) => REMOVALS.map((removal) => [plane, removal] as const)))(
+    'ends the sessions without waiting for the %s %s append',
+    async (plane, removal) => {
+      const who = WHO[plane]
+      const { code, stored } = totp()
+      storeAccount(plane, true, stored)
+      settle.mockReturnValue(new Promise<void>(() => undefined))
+
+      // The call stays pending on the append; it is observed through its effects.
+      void (removal === 'disable'
+        ? service.disable(who.id, code, 'ip', 'ua', plane, who.tenantId)
+        : service.resetMfa(who.id, plane, who.tenantId))
+      for (let turn = 0; turn < 5; turn += 1) {
+        await new Promise((resolve) => setImmediate(resolve))
+      }
+
+      expect(settle).toHaveBeenCalledTimes(1)
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(2)
+    }
+  )
 
   // Scenario: another call clears the factor between this call's read and its transition.
   // Expected: this call changed nothing, so it records nothing and fires no hook.

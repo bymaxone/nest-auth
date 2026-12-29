@@ -33,10 +33,11 @@ import {
   readIndexValue,
   storeEmailChange
 } from '../redis/email-change.script'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
+import { settleReproof } from '../utils/lockout-verdict'
 import { normalizeEmail } from '../utils/normalize-email'
 import { recordAccountEvent, recordAfter } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
@@ -219,7 +220,7 @@ export class EmailChangeService implements OnModuleInit {
     this.assertStillBound(context, user)
     // Standing is re-read too: a token minted before a suspension must not move the recovery
     // address (where a password reset goes) of an account that has since been blocked.
-    assertNotBlocked(user.status, this.options.blockedStatuses)
+    assertAccountUsable(user, this.options.blockedStatuses)
     // Re-checked here and not only at request time: the two are separated by the whole TTL,
     // and whoever registers the address in between would otherwise lose it to this change.
     await pinned(this.assertAddressIsFree(user, context.newEmail))
@@ -262,19 +263,19 @@ export class EmailChangeService implements OnModuleInit {
     // Namespaced by flow so it cannot lock the owner out of `login`, and by tenant-scoped subject
     // so two tenants' user `1` keep two budgets.
     const bfIdentifier = reproofCounterId('email-change', userId, tenantId, this.options.hmacKey)
-    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
+    const verdict = await pinned(
+      settleReproof(this.bruteForce, bfIdentifier, () =>
+        this.passwordService.compare(currentPassword, passwordHash)
+      )
+    )
+    if (verdict === 'locked') {
       logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'email_change' })
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
     }
-
-    const ok = await pinned(this.passwordService.compare(currentPassword, passwordHash))
-    if (!ok) {
-      await pinned(this.bruteForce.recordFailure(bfIdentifier))
+    if (verdict === 'wrong') {
       logEvent(this.logger, 'AUTH_PASSWORD_REJECTED', { flow: 'email_change' })
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
-
-    await pinned(this.bruteForce.resetFailures(bfIdentifier))
   }
 
   /**

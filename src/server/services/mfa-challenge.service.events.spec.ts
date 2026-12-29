@@ -31,6 +31,7 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -77,8 +78,8 @@ const mockTokenManager = {
 }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  resetFailures: jest.fn(),
+  ...settleMocks()
 }
 const mockOptions = {
   jwt: { secret: JWT_SECRET },
@@ -121,7 +122,7 @@ describe('MfaService.challenge — the login and failure records', () => {
     mockRedis.setIfAbsent.mockResolvedValue(true)
     mockRedis.setnx.mockResolvedValue(true)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockTokenManager.consumeMfaTempToken.mockResolvedValue(true)
     settleEvent.mockResolvedValue(undefined)
     mockTokenManager.issueTokens.mockResolvedValue({ rawRefreshToken: 'r', accessToken: 'a' })
@@ -252,7 +253,7 @@ describe('MfaService.challenge — the login and failure records', () => {
     const error = await refusalOf(service.challenge('temp.jwt', '000000', 'ip', 'ua'))
 
     expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
-    expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+    expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
     expect(logged).toHaveBeenCalledWith(expect.objectContaining({ event: 'AUTH_MFA_CODE_INVALID' }))
     expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
   })

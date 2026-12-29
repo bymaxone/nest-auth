@@ -19,6 +19,9 @@ import { readOwnOrClass } from '../utils/own-or-class'
 /** The shape of a key list the compiler checks is complete: every key of `T` and no other. */
 type Keys<T> = Record<keyof T, true>
 
+/** Every key of any member of a union, where `keyof` alone would give only the keys all members share. */
+type KeysOfUnion<T> = T extends unknown ? keyof T : never
+
 /** A group of the options, without the `undefined` an optional group carries. */
 type Group<K extends keyof BymaxAuthModuleOptions> = NonNullable<BymaxAuthModuleOptions[K]>
 
@@ -42,6 +45,8 @@ const TOP_KEYS = {
   invitations: true,
   apiKeys: true,
   events: true,
+  accountDeletion: true,
+  tenants: true,
   roles: true,
   blockedStatuses: true,
   redisNamespace: true,
@@ -133,7 +138,8 @@ const GROUP_KEYS = {
     workspaceInvitations: true,
     accountDeletion: true,
     profile: true,
-    capabilities: true
+    capabilities: true,
+    tenantProbe: true
   } satisfies Keys<Group<'controllers'>>,
   rateLimit: {
     enabled: true,
@@ -171,6 +177,15 @@ const GROUP_KEYS = {
     timeoutMs: true,
     retentionDays: true
   } satisfies Keys<Group<'events'>>,
+  accountDeletion: {
+    graceDays: true
+  } satisfies Keys<Group<'accountDeletion'>>,
+  tenants: {
+    mode: true,
+    reservedLabels: true,
+    cacheTtlSeconds: true,
+    minDeletionDelayDays: true
+  } satisfies Keys<Group<'tenants'>>,
   workspaces: {
     enabled: true,
     roles: true,
@@ -202,7 +217,8 @@ const KEPT_GROUP_KEYS = {
     google: true,
     apple: true,
     idTokenMaxAgeSeconds: true,
-    idTokenNonce: true
+    idTokenNonce: true,
+    centralCallback: true
   } satisfies Keys<Group<'oauth'>>,
   roles: { hierarchy: true, platformHierarchy: true } satisfies Keys<Group<'roles'>>
 }
@@ -214,7 +230,16 @@ const OAUTH_GOOGLE_KEYS = {
   callbackUrl: true,
   scope: true,
   idTokenAudiences: true
-} satisfies Keys<NonNullable<Group<'oauth'>['google']>>
+} satisfies Record<KeysOfUnion<NonNullable<Group<'oauth'>['google']>>, true>
+
+/** The keys of `oauth.centralCallback`, read the same way as those of `oauth.google`. */
+const OAUTH_CENTRAL_KEYS = {
+  enabled: true,
+  allowedHosts: true,
+  isAllowedHost: true,
+  handoffTtlSeconds: true,
+  handoffPath: true
+} satisfies Keys<NonNullable<Group<'oauth'>['centralCallback']>>
 
 /** The keys of `oauth.apple`, read the same way as those of `oauth.google`. */
 const OAUTH_APPLE_KEYS = { audiences: true } satisfies Keys<NonNullable<Group<'oauth'>['apple']>>
@@ -327,6 +352,10 @@ export function dropUnset(options: BymaxAuthModuleOptions): BymaxAuthModuleOptio
     const google = readOwnOrClass(oauth, 'google')
     if (isObjectGroup(google)) {
       Reflect.set(oauth, 'google', readKeptKeys(google, Object.keys(OAUTH_GOOGLE_KEYS)))
+    }
+    const central = readOwnOrClass(oauth, 'centralCallback')
+    if (isObjectGroup(central)) {
+      Reflect.set(oauth, 'centralCallback', readKeptKeys(central, Object.keys(OAUTH_CENTRAL_KEYS)))
     }
     const apple = readOwnOrClass(oauth, 'apple')
     if (isObjectGroup(apple)) {

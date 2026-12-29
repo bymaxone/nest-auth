@@ -16,7 +16,13 @@ import type { AdminUserSummary } from './account-admin.types'
 /** A row before its lockout is known. */
 export type UnlockedRow = Omit<AdminUserSummary, 'lockout'>
 
-function fault(cause?: unknown): AuthException {
+/**
+ * The error for an answer the host's repository got wrong.
+ *
+ * @param cause - What was wrong, kept as the error's cause and never in its message.
+ * @returns `auth.internal`.
+ */
+export function fault(cause?: unknown): AuthException {
   return new AuthException(AUTH_ERROR_CODES.INTERNAL, undefined, { cause })
 }
 
@@ -40,8 +46,9 @@ function instant(value: unknown): string | null {
 }
 
 /**
- * Says whether a row names a tenant other than the one asked for. A row that names none is not another tenant's:
- * `readRow` refuses it.
+ * Says whether a row names a tenant other than the one asked for. A row that names none is not another tenant's,
+ * so a caller that does not pass the row on to a reader that requires the tenant asks
+ * {@link isOfAnotherTenantStrict} instead.
  *
  * @param item - The row, as the host's repository answered it.
  * @param tenantId - The tenant the read was scoped to.
@@ -55,6 +62,26 @@ export function isOfAnotherTenant(item: unknown, tenantId: string): boolean {
   } catch (error) {
     throw fault(error)
   }
+}
+
+/**
+ * Says whether a row names a tenant other than the one asked for, for a caller that does not pass the row on to a
+ * reader that requires the tenant. A row that names no tenant is the host's fault, not another tenant's.
+ *
+ * @param item - The row, as the host's repository answered it.
+ * @param tenantId - The tenant the read was scoped to.
+ * @returns `true` when the row's `tenantId` is a string other than `tenantId`.
+ * @throws AuthException `auth.internal` when the row's `tenantId` is not a string or reading it throws.
+ */
+export function isOfAnotherTenantStrict(item: unknown, tenantId: string): boolean {
+  let owner: unknown
+  try {
+    owner = (item as Record<string, unknown>).tenantId
+  } catch (error) {
+    throw fault(error)
+  }
+  if (typeof owner !== 'string') throw fault()
+  return owner !== tenantId
 }
 
 /**
@@ -98,7 +125,14 @@ export function readRow(
   }
 }
 
-function count(value: unknown): number {
+/**
+ * Reads a count: a safe non-negative integer.
+ *
+ * @param value - What the host answered.
+ * @returns The number.
+ * @throws {@link AuthException} `auth.internal` for anything else.
+ */
+export function count(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw fault()
   return value
 }

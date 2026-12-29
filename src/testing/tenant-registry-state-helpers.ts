@@ -188,17 +188,6 @@ export function fullPatch(kit: TenantKit): Required<TenantPatch> {
   }
 }
 
-/** The free values a patch names, minus the domains it was given from a holder. */
-export function freeOf(
-  patch: Pick<Required<TenantPatch>, 'hostLabel' | 'domains'>,
-  held: readonly string[]
-): { labels: (string | null)[]; domains: string[] } {
-  return {
-    labels: [patch.hostLabel],
-    domains: patch.domains.filter((domain) => !held.includes(domain))
-  }
-}
-
 /** The last `createdAt` a case handed out, so each arrangement that needs the newest rows gets later ones. */
 let lastCreatedAt = 0
 

@@ -35,6 +35,7 @@ import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 const REQUEST = {
   ip: '1.2.3.4',
@@ -66,8 +67,7 @@ const mockSessions = { resolveLiveSession: jest.fn(), revokeAllExceptCurrent: je
 const mockOtp = { verify: jest.fn() }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  ...settleMocks()
 }
 
 /** A recorder over `append` in the given mode. */
@@ -268,7 +268,7 @@ describe('PasswordResetService account events', () => {
       mockUserRepo.findById.mockResolvedValue({ ...ACCOUNT, passwordHash: 'scrypt:stored' })
       mockPasswords.compare.mockResolvedValue(true)
       mockBruteForce.isLockedOut.mockResolvedValue(false)
-      mockBruteForce.resetFailures.mockResolvedValue(undefined)
+      settleDefaults(mockBruteForce)
       mockSessions.resolveLiveSession.mockResolvedValue('kept-hash')
       mockSessions.revokeAllExceptCurrent.mockResolvedValue(undefined)
     })
@@ -319,7 +319,6 @@ describe('PasswordResetService account events', () => {
       const append = accepting()
       const service = await buildService('token', recorderOver(append, 'required'))
       mockPasswords.compare.mockResolvedValue(false)
-      mockBruteForce.recordFailure.mockResolvedValue(false)
 
       const caught = await failureOf(service.changePassword('u1', 'tenant1', dto, 'raw-refresh'))
 

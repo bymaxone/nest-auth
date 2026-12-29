@@ -68,6 +68,8 @@ const HOOK_NAMES = Object.keys({
   onWorkspaceEvent: true,
   beforeAccountDeletion: true,
   afterAccountDeletion: true,
+  onAccountDeletionScheduled: true,
+  onAccountDeletionCancelled: true,
   onEmailChangeLifecycle: true,
   onAdminAction: true
 } satisfies Record<keyof IAuthHooks, true>)
@@ -81,6 +83,7 @@ const EMAIL_METHOD_NAMES = Object.keys({
   sendEmailChangeVerification: true,
   sendEmailChangedNotification: true,
   sendEmailChangeCancelledNotification: true,
+  sendAccountDeletionScheduledNotification: true,
   sendMfaEnabledNotification: true,
   sendMfaDisabledNotification: true,
   sendNewSessionAlert: true,

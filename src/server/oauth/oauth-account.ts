@@ -3,8 +3,8 @@
  * a token's address may link to, create an account, and link an identity to one; and the form of
  * the address they all look it up by.
  *
- * Each takes what it reads and logs through, so `OAuthService` keeps the order of the flow and these
- * keep the rules of the store.
+ * Each takes what it reads and logs through, so `oauth-sign-in.ts` keeps the order of the flow and
+ * these keep the rules of the store.
  *
  * @layer OAuth
  */
@@ -16,7 +16,7 @@ import { AuthException } from '../errors/auth-exception'
 import type { OAuthProfile } from '../interfaces/oauth-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { normalizeEmail } from '../utils/normalize-email'
 import { checked, pinned } from '../utils/settle'
 
@@ -154,7 +154,7 @@ export async function linkAccount(
   }
   // The status gate that follows the account resolution runs once the link is written, and a link
   // is a standing hold on the account: a blocked one is refused here, before `linkOAuth` writes it.
-  assertNotBlocked(existingAuthUser.status, blockedStatuses)
+  assertAccountUsable(existingAuthUser, blockedStatuses)
   // An account has one provider slot and a link overwrites it: one holding another identity is
   // refused, so it is never moved to a new subject. An empty slot (absent, null or '') holds none.
   const { oauthProvider: held, oauthProviderId: heldId } = existingAuthUser
@@ -204,7 +204,7 @@ export function assertMaySignIn(
     readonly emailVerification: { readonly required: boolean }
   }
 ): void {
-  assertNotBlocked(authUser.status, options.blockedStatuses)
+  assertAccountUsable(authUser, options.blockedStatuses)
   if (options.emailVerification.required && !authUser.emailVerified) {
     throw new AuthException(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED)
   }

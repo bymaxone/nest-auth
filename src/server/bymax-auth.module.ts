@@ -1,8 +1,7 @@
 /**
  * @fileoverview Root NestJS dynamic module for `@bymax-one/nest-auth`.
  *
- * Exposes `BymaxAuthModule.forRoot()` and `BymaxAuthModule.registerAsync()`
- * as the sole entry points for library configuration.
+ * Exposes `BymaxAuthModule.registerAsync()` as the sole entry point for library configuration.
  *
  * @layer Module
  */
@@ -22,13 +21,12 @@ import {
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_REDIS_CLIENT,
-  BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
 import { AuthCapabilityContributor } from './capabilities/auth-capability.contributor'
-import { assertApiKeyProvider, assertEventProvider } from './config/feature-providers'
+import { assertFeatureProviders } from './config/feature-providers'
 import { withHiddenConstructor } from './config/no-inherited-keys'
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
@@ -49,6 +47,7 @@ import { PlatformAuthController } from './controllers/platform-auth.controller'
 import { PlatformMfaController } from './controllers/platform-mfa.controller'
 import { ProfileController } from './controllers/profile.controller'
 import { SessionController } from './controllers/session.controller'
+import { TenantProbeController } from './controllers/tenant-probe.controller'
 import { WorkspaceAuditController } from './controllers/workspace-audit.controller'
 import { WorkspaceInvitationController } from './controllers/workspace-invitation.controller'
 import { WorkspaceController } from './controllers/workspace.controller'
@@ -61,19 +60,17 @@ import { RequestEncodingGuard } from './guards/request-encoding.guard'
 import { RolesGuard } from './guards/roles.guard'
 import { TrustedOriginGuard } from './guards/trusted-origin.guard'
 import { UserStatusGuard } from './guards/user-status.guard'
-import { NoOpAuthHooks } from './hooks/no-op-auth.hooks'
 import { NoStoreInterceptor } from './interceptors/no-store.interceptor'
 import type { AuthModuleAsyncOptions } from './interfaces/auth-module-options.interface'
+import { fallbackProvidersOf, hasProviderToken, userPortExports } from './module-providers'
 import { OAuthController } from './oauth/oauth.controller'
-import { oauthOptionFactories } from './oauth/oauth.module'
+import { oauthRegisteredProviders } from './oauth/oauth.module'
 import { OAuthService } from './oauth/oauth.service'
 import { OBSERVABILITY_EXPORTS, OBSERVABILITY_PROVIDERS } from './observability/providers'
 import type { RegisteredControllers } from './openapi/auth-openapi-fragment'
 import { AuthOpenApiContributor } from './openapi/auth-openapi.contributor'
 import { PLATFORM_PROVIDERS } from './platform-providers'
 import { withOptionalRoutes } from './profile-wiring'
-import { CommonPasswordChecker } from './providers/common-password-checker.provider'
-import { NoOpEmailProvider } from './providers/no-op-email.provider'
 import { RATE_LIMIT_PROVIDERS } from './rate-limit/auth-rate-limit-marker.service'
 import { AuthRedisService } from './redis/auth-redis.service'
 import { RedisReadinessService } from './redis/redis-readiness.service'
@@ -100,59 +97,23 @@ import { PasswordResetService } from './services/password-reset.service'
 import { PasswordService } from './services/password.service'
 import { ReauthenticationService } from './services/reauthentication.service'
 import { SessionService } from './services/session.service'
+import { TenantGateService } from './services/tenant-gate.service'
 import { TokenDeliveryService } from './services/token-delivery.service'
 import { TokenManagerService } from './services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from './services/workspace-invitation-accept.service'
 import { WorkspaceInvitationService } from './services/workspace-invitation.service'
 import { WorkspaceInvitationStore } from './services/workspace-invitation.store'
 import { WsTicketService } from './services/ws-ticket.service'
-import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './utils/admin-capabilities'
+import { ADMIN_CAPABILITIES } from './utils/admin-capabilities'
 import { jwtModuleOptions } from './utils/dependency-options'
 import { hostHasKey, readHostOptions, callFactory, withGuardedViews } from './utils/host-read'
 import { assertRootIsStandardAtBoot } from './utils/object-prototype-guard'
 import { checked, pinned } from './utils/settle'
-import { workspaceProvidersOf } from './workspace-providers'
+import { workspacePortExports, workspaceProvidersOf } from './workspace-providers'
 
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Whether an injection token is already declared in a providers array, which decides the NoOp
- * fallbacks. Only object-form providers carry a `provide` token; class shorthand ones are skipped.
- */
-function hasProviderToken(providers: Provider[], token: symbol): boolean {
-  return providers.some((p) => {
-    if (typeof p === 'function') return false
-    return 'provide' in p && p.provide === token
-  })
-}
-
-/**
- * The user ports the module exports: the host's repository always, the account directory and the
- * platform user repository the `admin` subpath reads only when the host supplied them, and that
- * subpath's drop of pending codes.
- *
- * @param providers - The host's `extraProviders`.
- * @returns The tokens to export.
- */
-function userPortExports(providers: Provider[]): symbol[] {
-  return [
-    BYMAX_AUTH_USER_REPOSITORY,
-    ...ADMIN_CAPABILITY_TOKENS,
-    ...[BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, BYMAX_AUTH_PLATFORM_USER_REPOSITORY].filter((token) =>
-      hasProviderToken(providers, token)
-    )
-  ]
-}
-
-/**
- * The fallback binding of `token` to `useClass`, or nothing when the host already supplied that
- * token in `have`.
- */
-function fallback(have: Provider[], token: symbol, useClass: Type<object>): Provider[] {
-  return hasProviderToken(have, token) ? [] : [{ provide: token, useClass }]
-}
 
 /**
  * Whether the hooks the host registers plainly lack `onApiKeyRequest`.
@@ -214,6 +175,7 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   WorkspaceAuditController,
   AccountDeletionController,
   CapabilitiesController,
+  TenantProbeController,
   ProfileController
 ]
 
@@ -272,6 +234,9 @@ const CONTRIBUTORS = [AuthOpenApiContributor, AuthCapabilityContributor]
  */
 /** What the invitation system registers: the service and the guard that holds its routes to `invitations.requiredRole`. */
 const INVITATION_PROVIDERS: Provider[] = [InvitationService, InvitationRoleGuard]
+
+/** What the optional subpaths read: the tally and probe of observability, and the gate the administrative subpath overwrites. */
+const SUBPATH_EXPORTS = [...OBSERVABILITY_EXPORTS, TenantGateService]
 
 @Module({})
 export class BymaxAuthModule {
@@ -453,8 +418,7 @@ export class BymaxAuthModule {
           )
         }
 
-        assertApiKeyProvider(resolved, includeApiKeys)
-        assertEventProvider(resolved, includeEvents)
+        assertFeatureProviders(resolved, includeApiKeys, includeEvents, controllerFlags)
 
         // Cross-validate: workspaces are registered by their two repository providers and
         // configured by `workspaces.enabled`; the flag and the providers must agree.
@@ -505,16 +469,7 @@ export class BymaxAuthModule {
       ? [WorkspaceInvitationStore, WorkspaceInvitationService, WorkspaceInvitationAcceptService]
       : []
 
-    // Fallback providers — each registered only when the consumer has not supplied that token.
-    const emailProviders = fallback(extraProviders, BYMAX_AUTH_EMAIL_PROVIDER, NoOpEmailProvider)
-    // The breach checker approves every password, so the credential path never reaches the
-    // network unless the consumer wires a real checker (e.g. HibpBreachChecker).
-    const breachCheckerProviders = fallback(
-      extraProviders,
-      BYMAX_AUTH_BREACH_CHECKER,
-      CommonPasswordChecker
-    )
-    const hooksProviders = fallback(extraProviders, BYMAX_AUTH_HOOKS, NoOpAuthHooks)
+    const fallbackProviders = fallbackProvidersOf(extraProviders)
 
     // ---------------------------------------------------------------------------
     // Controllers and provider arrays — built from the feature flags above.
@@ -532,7 +487,8 @@ export class BymaxAuthModule {
       ...(includeWorkspaceController ? [WorkspaceController] : []),
       ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
       ...(includeAudit ? [WorkspaceAuditController] : []),
-      ...(controllerFlags.capabilities === true ? [CapabilitiesController] : [])
+      ...(controllerFlags.capabilities === true ? [CapabilitiesController] : []),
+      ...(controllerFlags.tenantProbe === true ? [TenantProbeController] : [])
     ]
 
     // MfaService and MfaRequiredGuard are only registered when MFA is enabled so
@@ -556,8 +512,8 @@ export class BymaxAuthModule {
 
     // OAuth providers — the plugins and the ID-token verifiers are built lazily from
     // BYMAX_AUTH_OPTIONS, so they run after the resolved options are available. OAuthService
-    // is registered as a class provider alongside them.
-    const oauthProviders: Provider[] = includeOAuth ? [...oauthOptionFactories(), OAuthService] : []
+    // is registered as a class provider alongside them, with the flow its controller delegates to.
+    const oauthProviders: Provider[] = includeOAuth ? oauthRegisteredProviders() : []
 
     const invitationProviders: Provider[] = includeInvitations ? INVITATION_PROVIDERS : []
 
@@ -614,19 +570,19 @@ export class BymaxAuthModule {
             workspaceAudit: includeAudit,
             accountDeletion: controllerFlags.accountDeletion === true,
             profile: controllerFlags.profile === true,
-            capabilities: controllerFlags.capabilities === true
+            capabilities: controllerFlags.capabilities === true,
+            tenantProbe: controllerFlags.tenantProbe === true
           } satisfies RegisteredControllers
         },
         ...CONTRIBUTORS,
         AuthCapabilitiesService,
         // Fallback NoOp providers (skipped if consumer already supplied them).
-        ...emailProviders,
-        ...breachCheckerProviders,
-        ...hooksProviders,
+        ...fallbackProviders,
         ...ADMIN_CAPABILITIES,
         // AuthRedisService is registered directly (not via AuthRedisModule) so that the client and
         // the options provided via extraProviders are visible in the same module scope.
         AuthRedisService,
+        TenantGateService,
         RedisReadinessService,
         AuthRevocationService,
         AccountStatusService,
@@ -698,8 +654,8 @@ export class BymaxAuthModule {
         SessionService,
         // The same value `GET capabilities` answers, for a host that serves it on its own path.
         AuthCapabilitiesService,
-        // Read by the optional observability subpath.
-        ...OBSERVABILITY_EXPORTS,
+        // Read by the optional observability and administrative subpaths.
+        ...SUBPATH_EXPORTS,
         // Export ReauthenticationService so a host module can guard its own destructive routes
         // with the same password check and lockout counter the library uses.
         ReauthenticationService,
@@ -780,7 +736,7 @@ export class BymaxAuthModule {
         ...workspaceProviders,
         // The invitation service is public surface too: a platform bootstrap invitation has no
         // route, so the host's own admin code issues and withdraws it through this service.
-        ...(includeWorkspaceInvitations ? [WorkspaceInvitationService] : []),
+        ...workspacePortExports(includeWorkspaces, includeWorkspaceInvitations),
         // WsTicketService also stands on its own as public surface: single-use ticket
         // handshakes are the credential a realtime transport is meant to use, and a consumer
         // cannot mint one without injecting this service.

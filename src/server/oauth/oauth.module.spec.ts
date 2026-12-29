@@ -23,8 +23,10 @@ import {
   buildOAuthIdTokenVerifiers,
   buildOAuthPlugins,
   OAuthModule,
-  oauthOptionFactories
+  oauthOptionFactories,
+  oauthRegisteredProviders
 } from './oauth.module'
+import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAuthService } from './oauth.service'
 
 // ---------------------------------------------------------------------------
@@ -32,9 +34,10 @@ import { OAuthService } from './oauth.service'
 // ---------------------------------------------------------------------------
 
 type GoogleConfig = {
-  clientId: string
-  clientSecret: string
-  callbackUrl: string
+  clientId?: string
+  clientSecret?: string
+  callbackUrl?: string
+  idTokenAudiences?: string[]
   scope?: string[]
 }
 
@@ -69,6 +72,12 @@ describe('buildOAuthPlugins', () => {
     expect(plugins).toHaveLength(1)
     expect(plugins[0]).toBeInstanceOf(GoogleOAuthPlugin)
     expect((plugins[0] as GoogleOAuthPlugin).name).toBe('google')
+  })
+
+  // Verifies that the redirect plugin is not registered when Google is configured by audiences alone,
+  // so GET oauth/google answers as for a provider that is not configured.
+  it('should return no plugin when oauth.google has audiences and no redirect credentials', () => {
+    expect(buildOAuthPlugins(makeOptions({ idTokenAudiences: ['ios-client'] }))).toEqual([])
   })
 
   // Verifies that a custom scope array from oauth.google.scope is forwarded to the plugin.
@@ -184,6 +193,17 @@ describe('oauthOptionFactories', () => {
   })
 })
 
+describe('oauthRegisteredProviders', () => {
+  // Scenario: what registerAsync() registers for OAuth. Expected: the factories, then the service and its flow.
+  it('lists the option factories, the service and the flow', () => {
+    expect(oauthRegisteredProviders()).toEqual([
+      ...oauthOptionFactories(),
+      OAuthService,
+      OAuthCallbackFlow
+    ])
+  })
+})
+
 // ---------------------------------------------------------------------------
 // OAuthModule.getOAuthProviders
 // ---------------------------------------------------------------------------
@@ -192,10 +212,10 @@ describe('OAuthModule.getOAuthProviders', () => {
   // Verifies the providers returned: the OAUTH_PLUGINS value provider, OAuthService and the guarded view of the
   // host's user repository that OAuthService injects. Any deviation would cause injection errors when a parent
   // module spreads them or when the module is registered on its own.
-  it('should return the OAUTH_PLUGINS value provider, OAuthService and the guarded user repository', () => {
+  it('should return the OAUTH_PLUGINS value provider, OAuthService, its flow and the guarded user repository', () => {
     const providers = OAuthModule.getOAuthProviders(makeOptions())
 
-    expect(providers).toHaveLength(4)
+    expect(providers).toHaveLength(5)
 
     // First element must be the OAUTH_PLUGINS value provider.
     const first = providers[0] as { provide: symbol; useValue: unknown }
@@ -208,10 +228,13 @@ describe('OAuthModule.getOAuthProviders', () => {
     // Third element must be the OAuthService class (constructor shorthand).
     expect(providers[2]).toBe(OAuthService)
 
-    // Fourth element must build the guarded view from the host's own repository token.
-    const fourth = providers[3] as { provide: symbol; inject: symbol[] }
-    expect(fourth.provide).toBe(GUARDED_USER_REPOSITORY)
-    expect(fourth.inject).toEqual([BYMAX_AUTH_USER_REPOSITORY])
+    // Fourth element is the flow the controller delegates to.
+    expect(providers[3]).toBe(OAuthCallbackFlow)
+
+    // Fifth element must build the guarded view from the host's own repository token.
+    const fifth = providers[4] as { provide: symbol; inject: symbol[] }
+    expect(fifth.provide).toBe(GUARDED_USER_REPOSITORY)
+    expect(fifth.inject).toEqual([BYMAX_AUTH_USER_REPOSITORY])
   })
 
   // Verifies that the OAUTH_PLUGINS.useValue contains a GoogleOAuthPlugin when google is configured,

@@ -113,7 +113,7 @@ export function readAdministratorPage(
       throw fault()
     }
     return {
-      items: (items as unknown[]).map((item) => readAdministrator(item, policy)),
+      items: Array.from(items as unknown[], (item) => readAdministrator(item, policy)),
       nextCursor: nextCursor ?? null
     }
   } catch (error) {

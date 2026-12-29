@@ -74,7 +74,7 @@ export const AUTH_SECURITY_SCHEMES = {
 } as const
 
 /**
- * The delivery setting, as `BymaxAuthModule.forRoot` accepts it.
+ * The delivery setting, as the options `BymaxAuthModule.registerAsync()` resolves accept it.
  *
  * Aliased from the option rather than restated as a literal union, so a mode added there reaches
  * every derivation below it without anyone remembering to widen a second copy.
@@ -123,6 +123,7 @@ export interface RegisteredControllers {
   accountDeletion: boolean
   profile: boolean
   capabilities: boolean
+  tenantProbe: boolean
 }
 
 /** One OpenAPI object, copied into the document and never interpreted. */
@@ -304,7 +305,9 @@ export const OPERATIONS: Readonly<
   },
   accountDeletion: {
     'AccountDeletionController.deleteAccount': 'access',
-    'AccountDeletionController.readStatus': 'access'
+    'AccountDeletionController.readStatus': 'access',
+    // Public: a scheduled account holds no session; the call proves the account itself.
+    'AccountDeletionController.cancelDeletion': 'none'
   },
   profile: {
     'ProfileController.update': 'access'
@@ -312,9 +315,14 @@ export const OPERATIONS: Readonly<
   capabilities: {
     'CapabilitiesController.describe': 'none'
   },
+  tenantProbe: {
+    'TenantProbeController.probe': 'none'
+  },
   oauth: {
     'OAuthController.initiate': 'none',
     'OAuthController.callback': 'none',
+    // The one-time code in the query and the state cookie of the browser that started the flow are the credential.
+    'OAuthController.handoff': 'none',
     // Issues the nonce of a sign-in that has no session yet; the provider and the optional tenant are the whole input.
     'OAuthController.nonce': 'none',
     // The provider's ID token in the body is the credential; the caller has no session yet.

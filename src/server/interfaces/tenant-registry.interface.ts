@@ -32,7 +32,10 @@ export interface AuthTenant {
   readonly status: TenantStatus
   /** When the tenant was registered. */
   readonly createdAt: Date
-  /** When the tenant was last suspended, `null` when it never was. */
+  /**
+   * When the tenant was suspended: `null` unless it is suspended, or pending deletion after being
+   * suspended. Resuming clears it, and cancelling a deletion relies on that.
+   */
   readonly suspendedAt: Date | null
   /** When a scheduled deletion becomes due. Set exactly when `status` is `'pending_deletion'`. */
   readonly deletionScheduledFor: Date | null
@@ -47,7 +50,8 @@ export type NewAuthTenant = Omit<AuthTenant, 'version'>
 
 /**
  * The fields `update` may change. A key that is absent is left alone; `id` is immutable and has no key.
- * A registry stores the status fields as given; the caller decides them together.
+ * A registry stores the status fields as given; the caller decides them together. Instants keep their
+ * milliseconds: a value read back is the one written.
  */
 export interface TenantPatch {
   /** The new display name. */
@@ -104,8 +108,8 @@ export type TenantUpdateFailure = 'not_found' | 'stale'
  * The three lookups are required. `create` and `update` are optional for a registry another system
  * writes; a caller must refuse an operator write when they are absent. `list` and `countByStatus` are
  * optional for the same reason. A row a call returns is the caller's own: changing it does not change the
- * stored one. The returned row is a mutable copy, never a frozen one; the conformance kit checks this on
- * a registry that implements `create`. A lookup answers `null` for any text that matches no tenant, text
+ * stored one. The returned row is a mutable copy, never a frozen one; the conformance kit checks this through
+ * the lookups, and through the writes of a registry that implements `create`. A lookup answers `null` for any text that matches no tenant, text
  * that is not a valid label, host name or id included, and does not throw for it.
  */
 export interface ITenantRegistry {

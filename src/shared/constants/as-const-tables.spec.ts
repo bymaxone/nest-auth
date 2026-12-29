@@ -26,9 +26,10 @@ describe('the cookie constants', () => {
 })
 
 describe('AUTH_ACCOUNT_ROUTES', () => {
-  it('holds the two account routes', () => {
+  it('holds the three account routes', () => {
     expect(AUTH_ACCOUNT_ROUTES).toStrictEqual({
       delete: 'account/delete',
+      cancelDeletion: 'account/delete/cancel',
       status: 'account/deletion'
     })
   })
@@ -49,7 +50,9 @@ describe('buildAuthRefreshSkipSuffixes', () => {
       '/auth/password/resend-otp',
       '/auth/mfa/challenge',
       '/auth/invitations/accept',
+      '/auth/oauth/handoff',
       '/auth/email/change/confirm',
+      '/auth/account/delete/cancel',
       '/auth/platform/login',
       '/auth/platform/refresh',
       '/auth/platform/logout',
@@ -80,7 +83,9 @@ describe('buildAuthRefreshSkipSuffixes', () => {
       '/api/v1/auth/password/resend-otp',
       '/api/v1/auth/mfa/challenge',
       '/api/v1/auth/invitations/accept',
+      '/api/v1/auth/oauth/handoff',
       '/api/v1/auth/email/change/confirm',
+      '/api/v1/auth/account/delete/cancel',
       '/api/v1/auth/platform/login',
       '/api/v1/auth/platform/refresh',
       '/api/v1/auth/platform/logout',

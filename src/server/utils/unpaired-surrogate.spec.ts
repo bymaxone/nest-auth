@@ -76,7 +76,9 @@ describe('the tenant a request resolves to', () => {
   const field = [{ field: 'tenantId', message: 'tenantId must not contain an unpaired surrogate' }]
 
   it.each([HIGH, LOW])('refuses %j from the body', async (value) => {
-    const refused = await resolveTenantId(value, req).catch((error: unknown) => error)
+    const refused = await resolveTenantId(value, req, undefined, null).catch(
+      (error: unknown) => error
+    )
 
     expect(detailsOf(refused)).toEqual(field)
     expect((refused as AuthException).getResponse()).toMatchObject({
@@ -85,7 +87,7 @@ describe('the tenant a request resolves to', () => {
   })
 
   it.each([HIGH, LOW])('refuses %j from a resolver, which no DTO rule ever sees', async (value) => {
-    const refused = await resolveTenantId(undefined, req, () => value).catch(
+    const refused = await resolveTenantId(undefined, req, () => value, null).catch(
       (error: unknown) => error
     )
 
@@ -93,8 +95,10 @@ describe('the tenant a request resolves to', () => {
   })
 
   it('accepts the replacement character from either source', async () => {
-    await expect(resolveTenantId(REPLACEMENT, req)).resolves.toBe(REPLACEMENT)
-    await expect(resolveTenantId(undefined, req, () => REPLACEMENT)).resolves.toBe(REPLACEMENT)
+    await expect(resolveTenantId(REPLACEMENT, req, undefined, null)).resolves.toBe(REPLACEMENT)
+    await expect(resolveTenantId(undefined, req, () => REPLACEMENT, null)).resolves.toBe(
+      REPLACEMENT
+    )
   })
 })
 

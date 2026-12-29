@@ -27,12 +27,14 @@ import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 import type { WsTicketPlane, WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
 import { WS_TICKET_TTL_SECONDS } from '../interfaces/ws-ticket.interface'
-import { logEvent } from '../observability/log-event'
+import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { isServiceUnavailable } from '../redis/redis-outage'
 import { readStampedEpoch } from '../utils'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
 import type { HandshakeLike } from '../utils/handshake-request'
+import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
 import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { wsTicketPlane } from '../utils/ws-ticket-snapshot'
@@ -98,7 +100,7 @@ export class WsTicketService {
       this.userRepo.findById({ id: payload.sub, tenantId: payload.tenantId })
     )
     if (!user) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-    assertNotBlocked(user.status, this.options.blockedStatuses)
+    assertAccountUsable(user, this.options.blockedStatuses)
 
     const sid = sessionId(payload.sid)
     const snapshot: WsTicketSnapshot = {
@@ -269,7 +271,9 @@ export class WsTicketService {
    *   expected one or the request's, or none where one is required, is of another plane than the one
    *   asked for, or its account is gone — deliberately
    *   indistinguishable to the caller — and the `auth.*` code of the status when the account is
-   *   blocked.
+   *   blocked. Under `enforceTenantBinding` also `auth.tenant_registry_unavailable` or
+   *   `auth.service_unavailable` (503) when the resolver cannot answer; the ticket is spent before
+   *   that check, so the same ticket answers `auth.token_invalid` afterwards and the client needs a new one.
    */
   async redeem(
     ticket: string,
@@ -331,7 +335,8 @@ export class WsTicketService {
    * @param expectedTenant - Whether the caller passed `expectedTenantId`, which `redeem` has
    *   already held the snapshot to.
    * @throws {@link AuthException} `auth.token_invalid` when the request resolves to another
-   *   tenant or to none.
+   *   tenant or to none; `auth.tenant_registry_unavailable` or `auth.service_unavailable` (503)
+   *   when the resolver cannot answer, with the ticket already spent.
    */
   private async assertBound(
     tenantId: string,
@@ -342,7 +347,11 @@ export class WsTicketService {
       try {
         await pinned(assertTenantBinding(this.options, request, tenantId))
       } catch (error) {
-        logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })
+        // An outage is a store event, not a refusal of the binding. The ticket is already spent by
+        // then, so the caller needs a new one before it tries again.
+        if (isRegistryUnavailable(error) || isServiceUnavailable(error))
+          logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
+        else logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })
         throw error
       }
       return
@@ -405,7 +414,7 @@ export class WsTicketService {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
     try {
-      assertNotBlocked(user.status, this.options.blockedStatuses)
+      assertAccountUsable(user, this.options.blockedStatuses)
     } catch (error) {
       logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'account_blocked' })
       throw error

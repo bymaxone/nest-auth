@@ -7,6 +7,13 @@
 
 import type { ActingMember } from './acting-member.interface'
 import type { WorkspaceAuditEvent } from './workspace-audit.interface'
+import type {
+  CountWorkspacesParams,
+  ListWorkspacesAcrossTenantsParams,
+  ListWorkspacesParams,
+  WorkspaceCounts,
+  WorkspaceDirectoryPage
+} from './workspace-directory.interface'
 
 /**
  * Names a workspace. BOTH halves are always required: a workspace id is unique only inside its
@@ -24,8 +31,11 @@ export interface WorkspaceRef {
  * Where a workspace is in its life. Only `'active'` grants access: any other value reads as "not a
  * member" to every caller, so a workspace nobody can reach and one that does not exist look alike.
  *
- * - `'pending_deletion'`: scheduled for removal; only the owner can restore it, within the grace.
- * - `'suspended'`: held by the host (a billing or abuse decision); the library never sets it. A host
+ * - `'pending_deletion'`: scheduled for removal. Among members only an owner can restore it, and an operator
+ *   can too (`WorkspaceAdminService.restoreWorkspace`), both within the grace period, including after the
+ *   owner's membership was removed.
+ * - `'suspended'`: held by the host (a billing or abuse decision). The library sets it only for an operator,
+ *   through `WorkspaceAdminService.suspendWorkspace`, which ends the cached access itself. A host
  *   that changes a workspace's status outside the library MUST call
  *   `WorkspaceAccessService.invalidateWorkspace`: until it does, a warm membership cache keeps
  *   admitting members for up to `membershipCacheTtlSeconds`, and with a TTL of `0` there is no window.
@@ -193,4 +203,48 @@ export interface IWorkspaceRepository {
    *   for any refusal.
    */
   updateStatus(params: UpdateWorkspaceStatusParams): Promise<UpdateWorkspaceStatusResult>
+
+  /**
+   * The workspaces of one tenant, each with its member count and owners. Optional. Rows of another tenant must
+   * never be returned.
+   *
+   * The order must be total: newest first, then workspace id ascending. Two workspaces of one tenant created at the same
+   * instant must keep the same relative order on every page, or a page boundary between them drops or repeats one.
+   *
+   * @param params - The tenant, the filters, the owner role and the page. A cursor may hold at most 4096
+   *   characters, and so must the `nextCursor` the adapter returns: the service hands it out and then refuses it
+   *   as input when it is longer.
+   * @returns One page, with the cursor of the next or `null` on the last.
+   */
+  list?(params: ListWorkspacesParams): Promise<WorkspaceDirectoryPage>
+
+  /**
+   * The workspaces of one tenant by state. Optional, as {@link list}.
+   *
+   * @param params - The tenant.
+   * @returns The total and the count of every state, `0` where none.
+   */
+  count?(params: CountWorkspacesParams): Promise<WorkspaceCounts>
+
+  /**
+   * The workspaces of every tenant, or of the tenants named. Optional, and kept apart from {@link list} so
+   * a caller that drops a tenant from its input cannot widen a tenant-scoped read into every tenant.
+   *
+   * The order must be total, tenant included: newest first, then workspace id ascending, then tenant. Two tenants may hold
+   * a workspace of the same id created at the same instant, and a key of instant and id alone drops one of them at a
+   * page boundary.
+   *
+   * @param params - The filters, the owner role, the tenants and the page. A cursor may hold at most 4096
+   *   characters, and so must the `nextCursor` the adapter returns: the service hands it out and then refuses it
+   *   as input when it is longer.
+   * @returns One page, rows of any tenant asked for.
+   */
+  listAcrossTenants?(params: ListWorkspacesAcrossTenantsParams): Promise<WorkspaceDirectoryPage>
+
+  /**
+   * The workspaces of every tenant by state, with the number of tenants that have any. Optional.
+   *
+   * @returns The total, the count of every state and how many tenants hold a workspace.
+   */
+  countAcrossTenants?(): Promise<WorkspaceCounts & { tenants: number }>
 }

@@ -21,7 +21,8 @@ import {
   AuthMetricsTally,
   LOGIN_OUTCOMES,
   MFA_OUTCOMES,
-  REFRESH_OUTCOMES
+  REFRESH_OUTCOMES,
+  TENANT_REFUSAL_REASONS
 } from '@bymax-one/nest-auth'
 import type { AuthPlane } from '@bymax-one/nest-auth'
 
@@ -106,6 +107,17 @@ export class AuthMetrics implements MetricsContributor {
       collect(): void {
         this.reset()
         this.inc(tally.snapshot().lockouts)
+      }
+    })
+    new Counter({
+      name: 'bymax_auth_tenant_refusals_total',
+      help: 'Tenant lookups the gate refused, or in observe mode would refuse, by reason.',
+      labelNames: ['reason'],
+      registers: [registry],
+      collect(): void {
+        this.reset()
+        const counts = tally.snapshot().tenantRefusals
+        for (const reason of TENANT_REFUSAL_REASONS) this.inc({ reason }, counts[reason])
       }
     })
   }

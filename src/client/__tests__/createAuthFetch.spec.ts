@@ -1187,7 +1187,7 @@ describe('createAuthFetch — timeout and abort', () => {
     })
 
     const controller = new AbortController()
-    const authFetch = createAuthFetch({ timeout: 5000 })
+    const authFetch = createAuthFetch({ timeout: 30_000 })
     const promise = authFetch('/api/slow', { signal: controller.signal })
 
     controller.abort()
@@ -1233,7 +1233,7 @@ describe('createAuthFetch — timeout and abort', () => {
     const controller = new AbortController()
     controller.abort() // pre-abort BEFORE the call
 
-    const authFetch = createAuthFetch({ timeout: 5000 })
+    const authFetch = createAuthFetch({ timeout: 30_000 })
     await expect(authFetch('/api/slow', { signal: controller.signal })).rejects.toThrow('Aborted')
   })
 

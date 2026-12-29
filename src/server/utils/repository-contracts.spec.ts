@@ -126,6 +126,22 @@ describe('an answer is read for what its method promises and for nothing else', 
     expect(counter.reads).toBe(0)
   })
 
+  // Scenario: a host page of a workspace's memberships holds a `null` element. Expected: auth.internal from the guard,
+  // so `MembershipService.listMembers` never reads the element. Why: the workspace administration relies on it.
+  it('refuses a page of memberships that holds a null element', async () => {
+    const guarded = guardRepository(
+      { listForWorkspace: async (): Promise<unknown> => ({ items: [null], nextCursor: null }) },
+      MEMBERSHIP_REPOSITORY_CONTRACT
+    )
+
+    const failure = await guarded.listForWorkspace().catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(AuthException)
+    expect((failure as AuthException).getResponse()).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.INTERNAL }
+    })
+  })
+
   // Scenario: an API key record with relations that throw until loaded (`status`, `workspace`, `owner`). Expected:
   // the lookup, the creation and the list answer, and no relation is asked. Why: the API key contract has none of
   // these names.

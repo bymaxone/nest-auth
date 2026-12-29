@@ -55,18 +55,39 @@ const status = async (run: Promise<unknown>): Promise<number> =>
     (e: unknown) => (e as { getStatus(): number }).getStatus()
   )
 
+/**
+ * Drives `run` on fake timers and checks the rule "one wait of `timeoutMs`, not two in a row":
+ * nothing has settled one millisecond before the deadline, the answer is 503 at the deadline, and
+ * no timer is left pending. Two waits in sequence would still be pending at `timeoutMs`.
+ */
+const answersAtTheDeadline = async (run: Promise<unknown>, timeoutMs: number): Promise<void> => {
+  let answer: number | undefined
+  void status(run).then((code) => {
+    answer = code
+  })
+  await jest.advanceTimersByTimeAsync(timeoutMs - 1)
+  expect(answer).toBeUndefined()
+  await jest.advanceTimersByTimeAsync(1)
+  expect(answer).toBe(503)
+  expect(jest.getTimerCount()).toBe(0)
+}
+
 describe('events.mode required', () => {
   beforeEach(() => {
     for (const level of ['log', 'warn', 'error'] as const)
       jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
   })
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
 
   // Scenario: a refused login whose append fails. Expected: onLoginFailed fires first, then 503.
   it('fires onLoginFailed before the 503', async () => {
     const hooks = { onLoginFailed: jest.fn(), onLockout: jest.fn() }
     const bruteForce = {
-      recordFailure: jest.fn().mockResolvedValue(undefined),
+      settleFailure: jest.fn().mockResolvedValue({ crossed: false, locked: false }),
+      settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
       isLockedOut: jest.fn().mockResolvedValue(false)
     }
     const reporter = new LoginFailureReporter(
@@ -86,7 +107,8 @@ describe('events.mode required', () => {
     function crossing(append: jest.Mock, timeoutMs?: number) {
       const hooks = { onLoginFailed: jest.fn(), onLockout: jest.fn() }
       const bruteForce = {
-        recordFailure: jest.fn().mockResolvedValue(true),
+        settleFailure: jest.fn().mockResolvedValue({ crossed: true, locked: false }),
+        settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
         isLockedOut: jest.fn().mockResolvedValue(true),
         getRemainingLockoutSeconds: jest.fn().mockResolvedValue(60)
       }
@@ -106,7 +128,7 @@ describe('events.mode required', () => {
       const append = failing()
       const { hooks, bruteForce, record } = crossing(append)
       expect(await status(record())).toBe(503)
-      expect(bruteForce.recordFailure).toHaveBeenCalledTimes(1)
+      expect(bruteForce.settleFailure).toHaveBeenCalledTimes(1)
       expect([hooks.onLoginFailed.mock.calls.length, hooks.onLockout.mock.calls.length]).toEqual([
         1, 1
       ])
@@ -114,13 +136,10 @@ describe('events.mode required', () => {
     })
 
     it('answers in about one timeoutMs when the store never answers', async () => {
+      jest.useFakeTimers()
       const append = hanging()
       const { hooks, record } = crossing(append, 150)
-      const began = Date.now()
-      expect(await status(record())).toBe(503)
-      const waited = Date.now() - began
-      expect(waited).toBeGreaterThanOrEqual(140)
-      expect(waited).toBeLessThan(260)
+      await answersAtTheDeadline(record(), 150)
       expect(hooks.onLockout).toHaveBeenCalledTimes(1)
       expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
     })
@@ -164,7 +183,8 @@ describe('events.mode required', () => {
         { readEpoch: jest.fn().mockResolvedValue(0), issuePlatformTokens: issue } as never,
         {
           isLockedOut: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(crossed),
-          recordFailure: jest.fn().mockResolvedValue(crossed),
+          settleFailure: jest.fn().mockResolvedValue({ crossed: crossed, locked: false }),
+          settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
           resetFailures: jest.fn().mockResolvedValue(undefined),
           getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30)
         } as never,
@@ -197,12 +217,9 @@ describe('events.mode required', () => {
     })
 
     it('answers in about one timeoutMs when the store never answers', async () => {
+      jest.useFakeTimers()
       const append = hanging()
-      const began = Date.now()
-      expect(await status(login(build(true, false, append, 150, true).service))).toBe(503)
-      const waited = Date.now() - began
-      expect(waited).toBeGreaterThanOrEqual(140)
-      expect(waited).toBeLessThan(260)
+      await answersAtTheDeadline(login(build(true, false, append, 150, true).service), 150)
       expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
     })
 

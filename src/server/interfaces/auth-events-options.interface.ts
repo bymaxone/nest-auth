@@ -28,8 +28,11 @@ export interface AuthEventsOptions {
    *   their event last, so the `503` answers an action that is already done: the account and
    *   session of a registration exist, the sessions of a logout and of a reuse are revoked, and
    *   a removed account is gone (the audit of an administrator's removal closes `succeeded`,
-   *   and a retry answers `404 auth.user_not_found`). A store outage is an
-   *   outage of every action that records an event.
+   *   and a retry answers `404 auth.user_not_found`). Enabling, disabling and an administrator's
+   *   reset of the second factor store theirs last as well: the factor has already changed and
+   *   its sessions are ended before the `503`. A wrong code at the MFA challenge answers
+   *   `503 auth.service_unavailable` in place of `auth.mfa_invalid_code`, with the failure already
+   *   counted. A store outage is an outage of every action that records an event.
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
    *   event of an action that was answered `503`.
    *
@@ -58,7 +61,8 @@ export interface AuthEventsOptions {
    * volume leaves out successful `login` events. Never empty. Default: every type.
    *
    * The library records `login`, `oauth_login`, `login_failed`, `lockout`, `logout`, `register`,
-   * `refresh_token_reuse` and `account_deleted`. Every other name of the vocabulary is accepted
+   * `refresh_token_reuse`, `account_deleted`, `mfa_enabled`, `mfa_disabled`, `mfa_reset` and
+   * `mfa_challenge_failed`. Every other name of the vocabulary is accepted
    * and records nothing, so `types: ['password_changed']` yields an empty log without an error.
    */
   types?: readonly AuthEventType[]

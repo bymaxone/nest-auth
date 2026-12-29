@@ -68,11 +68,12 @@ let otp: { invalidate: jest.Mock }
 let mfa: { discardSetup: jest.Mock } | undefined
 let memberships: { removeAllForUser: jest.Mock } | undefined
 let events: { settle: jest.Mock }
+let invitations: { withdrawInvitationFor: jest.Mock }
 let hooks: IAuthHooks | null
 
-function build(): AccountDeletionService {
+function build(accountDeletion = { graceDays: 0 }): AccountDeletionService {
   return new AccountDeletionService(
-    { hmacKey: HMAC_KEY } as never,
+    { hmacKey: HMAC_KEY, accountDeletion } as never,
     userRepo as never,
     redis as never,
     reauthentication as never,
@@ -82,7 +83,8 @@ function build(): AccountDeletionService {
     memberships as never,
     mfa as never,
     undefined,
-    events as never
+    events as never,
+    invitations as never
   )
 }
 
@@ -126,6 +128,7 @@ describe('AccountDeletionService', () => {
     }
     mfa = { discardSetup: step('discardSetup') }
     events = { settle: step('settle') }
+    invitations = { withdrawInvitationFor: step('withdrawInvitationFor', false) }
     memberships = { removeAllForUser: step('removeAllForUser', []) }
     hooks = {
       beforeAccountDeletion: jest.fn(() => {
@@ -170,6 +173,23 @@ describe('AccountDeletionService', () => {
     it('boots when the repository implements delete', () => {
       expect(() => build().onModuleInit()).not.toThrow()
     })
+
+    it('asks for the scheduling methods only when the grace period is above zero', () => {
+      expect(() => build({ graceDays: 0 }).onModuleInit()).not.toThrow()
+      expect(() => build({ graceDays: 7 }).onModuleInit()).toThrow(
+        /requires the user repository to implement scheduleDeletion, cancelScheduledDeletion, and beginDeletion/
+      )
+    })
+
+    it('boots with a grace period when the repository schedules', () => {
+      Object.assign(userRepo, {
+        scheduleDeletion: jest.fn(),
+        cancelScheduledDeletion: jest.fn(),
+        beginDeletion: jest.fn()
+      })
+
+      expect(() => build({ graceDays: 7 }).onModuleInit()).not.toThrow()
+    })
   })
 
   describe('deleteAccount', () => {
@@ -185,11 +205,39 @@ describe('AccountDeletionService', () => {
         'discardSetup user-1 tenant-1',
         `invalidateOtp email_verification ${ADDRESS}`,
         `invalidateOtp password_reset ${ADDRESS}`,
+        'withdrawInvitationFor',
         'invalidate',
         'delete',
+        'revokeSessionsAndBumpEpoch',
         'invalidate',
         'settle'
       ])
+    })
+
+    // The second sweep follows the row's removal and must name the same account and tenant as the first.
+    it('ends the sessions of the same account and tenant before and after the row goes', async () => {
+      await build().deleteAccount(CALLER, 'right', CONTEXT)
+
+      expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(2)
+      expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenNthCalledWith(
+        1,
+        'user-1',
+        'tenant-1',
+        'dashboard'
+      )
+      expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenNthCalledWith(
+        2,
+        'user-1',
+        'tenant-1',
+        'dashboard'
+      )
+    })
+
+    // The invitation of a tenant is keyed by tenant and address, so the account's removal names both.
+    it('withdraws the tenant invitation addressed to the account', async () => {
+      await build().deleteAccount(CALLER, 'right', CONTEXT)
+
+      expect(invitations.withdrawInvitationFor).toHaveBeenCalledWith('tenant-1', USER.email)
     })
 
     // The one-time codes are issued under the lower-cased address; a stored address with capitals
@@ -239,6 +287,22 @@ describe('AccountDeletionService', () => {
       expect(first).toHaveLength(2)
       expect(second).toHaveLength(2)
       expect(first.filter((key) => second.includes(key))).toEqual([])
+    })
+
+    // A sign-in between the first revocation and the removal holds a live token; the second revocation
+    // ends it, and a failure of it cannot undo a removal that already happened.
+    it('completes and logs when the sessions cannot be ended once the row is gone', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+      redis.revokeSessionsAndBumpEpoch
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('redis down'))
+
+      await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).resolves.toBeUndefined()
+      await flush()
+
+      expect(eventsReceived(errorSpy)).toContain('AUTH_STORE_FAILED')
+      expect(hooks?.afterAccountDeletion).toHaveBeenCalled()
     })
 
     // A status read between the first invalidation and the row's removal fills the cache again.
@@ -431,6 +495,16 @@ describe('AccountDeletionService', () => {
 
       await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(failure)
       expect(otp.invalidate).not.toHaveBeenCalled()
+      expect(userRepo.delete).not.toHaveBeenCalled()
+    })
+
+    // A withdrawal that fails leaves the row, like any other record, so a retry withdraws it and finishes.
+    it('raises a failed invitation withdrawal and keeps the row', async () => {
+      const failure = new Error('invitation store down')
+      invitations.withdrawInvitationFor.mockRejectedValueOnce(failure)
+
+      await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(failure)
+      expect(accountStatus.invalidate).toHaveBeenCalledTimes(1)
       expect(userRepo.delete).not.toHaveBeenCalled()
     })
 

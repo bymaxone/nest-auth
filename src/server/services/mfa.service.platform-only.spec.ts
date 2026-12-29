@@ -31,6 +31,7 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -98,7 +99,7 @@ const mockTokenManager = {
 }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn()
 }
 const mockPasswordService = { hash: jest.fn(), compare: jest.fn() }
@@ -126,7 +127,8 @@ const mockOptions = {
 /** Every collaborator through which a challenge could spend something. */
 const SIDE_EFFECTS: ReadonlyArray<[string, jest.Mock]> = [
   ['brute-force check', mockBruteForce.isLockedOut],
-  ['brute-force failure', mockBruteForce.recordFailure],
+  ['brute-force failure', mockBruteForce.settleFailure],
+  ['brute-force success', mockBruteForce.settleSuccess],
   ['brute-force reset', mockBruteForce.resetFailures],
   ['dashboard user read', mockUserRepo.findById],
   ['platform user read', mockPlatformUserRepo.findById],
@@ -155,7 +157,7 @@ describe('MfaService.challengePlatformOnly', () => {
     mockRedis.setIfAbsent.mockResolvedValue(true)
     mockRedis.setnx.mockResolvedValue(true)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockBruteForce.resetFailures.mockResolvedValue(undefined)
     mockTokenManager.consumeMfaTempToken.mockResolvedValue(true)
     mockPlatformUserRepo.updateLastLogin.mockResolvedValue(undefined)
@@ -308,5 +310,14 @@ describe('MfaService.challengePlatformOnly', () => {
     ).rejects.toMatchObject({
       response: { error: { code: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID } }
     })
+  })
+  // Scenario: a flow that opens no session asks for the proof. Expected: the sign-in challenge's
+  // own check runs for that account, under the configured MFA options.
+  it('should hand a proof request to the sign-in challenge flow', async () => {
+    const prove = jest.spyOn(challengeFlow, 'proveDashboardCode').mockResolvedValue(undefined)
+
+    await service.proveCode('user-1', 'tenant-1', '123456')
+
+    expect(prove).toHaveBeenCalledWith('user-1', 'tenant-1', '123456', mockOptions.mfa)
   })
 })

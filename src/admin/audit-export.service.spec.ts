@@ -426,8 +426,8 @@ describe('AuthAuditExportService', () => {
       const { rows } = await drain(service.exportTenantAudit({ tenantId: 't1', actor: MEMBER }))
 
       expect(rows.map((r) => r.workspaceName)).toEqual(['Acme'])
-      expect(() => service.exportTenantAudit({ tenantId: 't2', actor: MEMBER })).toThrow(
-        AuthException
+      expect(thrownCode(() => service.exportTenantAudit({ tenantId: 't2', actor: MEMBER }))).toBe(
+        AUTH_ERROR_CODES.FORBIDDEN
       )
     })
 

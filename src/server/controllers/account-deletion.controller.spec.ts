@@ -17,11 +17,13 @@ import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { UserStatusGuard } from '../guards/user-status.guard'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
+import { AccountDeletionCancelService } from '../services/account-deletion-cancel.service'
 import { AccountDeletionService } from '../services/account-deletion.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 
 const mockService = { deleteAccount: jest.fn(), readStatus: jest.fn() }
 const mockTokenDelivery = { clearAuthSession: jest.fn() }
+const mockCancel = { cancel: jest.fn() }
 
 const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' } as DashboardJwtPayload
 
@@ -44,6 +46,7 @@ describe('AccountDeletionController', () => {
       controllers: [AccountDeletionController],
       providers: [
         { provide: AccountDeletionService, useValue: mockService },
+        { provide: AccountDeletionCancelService, useValue: mockCancel },
         { provide: TokenDeliveryService, useValue: mockTokenDelivery }
       ]
     })
@@ -113,6 +116,33 @@ describe('AccountDeletionController', () => {
     ).resolves.toBeUndefined()
 
     expect(mockTokenDelivery.clearAuthSession).toHaveBeenCalledWith(RESPONSE, REQUEST)
+  })
+
+  // Scenario: the deletion waits out a grace period. Expected: HTTP 202 and the due date as an ISO
+  // string, and the cookies are still cleared because every session ended.
+  it('answers 202 with the due date when the deletion is scheduled', async () => {
+    const deleteAfter = new Date('2030-01-08T00:00:00.000Z')
+    mockService.deleteAccount.mockResolvedValue({ deleteAfter })
+    const status = jest.fn()
+    const res: Response = { status } as never
+
+    await expect(
+      controller.deleteAccount({ password: 'right' }, CALLER, REQUEST, res)
+    ).resolves.toEqual({ deleteAfter: '2030-01-08T00:00:00.000Z' })
+
+    expect(status).toHaveBeenCalledWith(202)
+    expect(mockTokenDelivery.clearAuthSession).toHaveBeenCalledWith(res, REQUEST)
+  })
+
+  // Scenario: the cancel route. Expected: the body and the request go to the cancel service as
+  // they are; the route reads no token.
+  it('hands the cancel proof and the request to the cancel service', async () => {
+    mockCancel.cancel.mockResolvedValue(undefined)
+    const dto = { email: 'a@b.co', password: 'pw', tenantId: 'tenant-1' }
+
+    await expect(controller.cancelDeletion(dto, REQUEST)).resolves.toBeUndefined()
+
+    expect(mockCancel.cancel).toHaveBeenCalledWith(dto, REQUEST)
   })
 
   // A refused deletion leaves the account and its session in place, so the cookies stay too.

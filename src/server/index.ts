@@ -112,8 +112,10 @@ export type {
   BeforeAccountDeletionResult,
   BeforeRegisterResult,
   BeforeWorkspaceCreateResult,
+  CancelledDeletionAccount,
   DeletedAccount,
   EmailChangeLifecycleEvent,
+  ScheduledDeletionAccount,
   ApiKeyAccessEvent,
   ApiKeyLifecycleEvent,
   ApiKeyDenyReason,
@@ -153,6 +155,7 @@ export type {
   PlatformJwtPayload
 } from './interfaces/jwt-payload.interface'
 export type { OAuthProfile, OAuthProviderPlugin } from './interfaces/oauth-provider.interface'
+export type { OAuthCentralCallbackOptions } from './interfaces/oauth-options.interface'
 export type {
   AuthPlatformUser,
   CreatePlatformUserData,
@@ -179,6 +182,9 @@ export type {
  */
 export type {
   AuthUser,
+  BeginUserDeletionOutcome,
+  BeginUserDeletionParams,
+  CancelScheduledDeletionOutcome,
   CreateUserData,
   CreateWithOAuthData,
   FindManyUsersByIdsParams,
@@ -187,6 +193,8 @@ export type {
   IUserRepository,
   LinkOAuthParams,
   SafeAuthUser,
+  ScheduleUserDeletionOutcome,
+  ScheduleUserDeletionParams,
   TenantScopedUserRef,
   UpdateEmailParams,
   UpdateEmailVerifiedParams,
@@ -206,6 +214,9 @@ export type {
 export { ANY_WORKSPACE_MEMBER } from './constants/workspace-roles'
 export { AUTH_EVENT_TYPES, AUTH_EVENT_VIAS, AUTH_EVENT_VOCABULARY } from './constants/auth-events'
 export type { AuthEventsOptions } from './interfaces/auth-events-options.interface'
+export type { TenantsMode, TenantsOptions } from './interfaces/tenants-options.interface'
+export { registryTenantResolver } from './utils/registry-tenant-resolver'
+export type { RegistryTenantResolverConfig } from './utils/registry-tenant-resolver'
 export type {
   AuthEventIpCount,
   AuthEventPlane,
@@ -315,6 +326,14 @@ export type {
   WorkspaceRef,
   WorkspaceStatus
 } from './interfaces/workspace-repository.interface'
+export type {
+  CountWorkspacesParams,
+  ListWorkspacesAcrossTenantsParams,
+  ListWorkspacesParams,
+  WorkspaceCounts,
+  WorkspaceDirectoryPage,
+  WorkspaceDirectoryRow
+} from './interfaces/workspace-directory.interface'
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -437,6 +456,7 @@ export { ProfileService } from './services/profile.service'
 // keyed by an HMAC of `dashboardLockoutSubject` under the library's own `hmacKey` — a key no
 // consumer can derive, which made the lockout unclearable from outside until v1.0.12.
 export { BruteForceService } from './services/brute-force.service'
+export type { FailureSettlement, SuccessSettlement } from './services/brute-force.service'
 export { CodeDeliveryService } from './services/code-delivery.service'
 // NOTE: MfaService is only registered in the NestJS container when
 // controllers.mfa: true OR controllers.platform: true. Importing it here for
@@ -464,9 +484,15 @@ export {
   AuthMetricsTally,
   LOGIN_OUTCOMES,
   MFA_OUTCOMES,
-  REFRESH_OUTCOMES
+  REFRESH_OUTCOMES,
+  TENANT_REFUSAL_REASONS
 } from './observability/auth-metrics-tally'
-export type { LoginOutcome, MfaOutcome, RefreshOutcome } from './observability/auth-metrics-tally'
+export type {
+  LoginOutcome,
+  MfaOutcome,
+  RefreshOutcome,
+  TenantRefusalReason
+} from './observability/auth-metrics-tally'
 export { AuthHealthProbe } from './observability/auth-health-probe'
 // NOTE: `InvitationService` is only registered when `controllers.invitations` is enabled.
 // Same caveat as the services above.
@@ -538,6 +564,9 @@ export type {
 // Exported because `UserStatusGuard` depends on it, and so a consumer that already holds a
 // verified payload can re-ask the one question whose answer changes while a stream is open.
 export { AccountStatusService } from './services/account-status.service'
+// Exported for the administrative subpath, which overwrites the cached entries of a tenant it has
+// written; it is not a surface for a host.
+export { TenantGateService } from './services/tenant-gate.service'
 export { WS_TICKET_TTL_SECONDS } from './interfaces/ws-ticket.interface'
 export type { WsTicketPlane, WsTicketSnapshot } from './interfaces/ws-ticket.interface'
 export type { HandshakeLike } from './utils/handshake-request'
@@ -660,7 +689,8 @@ export { stampJobContext } from './utils/workspace-job'
 export {
   guardPlatformUserRepository,
   guardUserDirectory,
-  guardUserRepository
+  guardUserRepository,
+  guardWorkspaceRepository
 } from './utils/host-read'
 export type { WorkspaceJobContext } from './interfaces/workspace-job-context.interface'
 export { MembershipBumpFailedError, MembershipService } from './services/membership.service'
@@ -680,6 +710,7 @@ export type {
   WorkspaceAuditResponse,
   WorkspaceAuditView
 } from './utils/workspace-views'
+export type { InvitationPage } from './utils/workspace-invitation-page'
 export type {
   AcceptedInvitation,
   AcceptedSignup,
@@ -695,6 +726,7 @@ export type {
 export type { WorkspaceInviteData } from './interfaces/email-provider.interface'
 export type {
   FinalizeResult,
+  OperatorWorkspaceChange,
   ScheduledDeletion,
   WorkspaceAccessView
 } from './services/workspace.service'

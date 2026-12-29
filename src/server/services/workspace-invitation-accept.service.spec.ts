@@ -168,6 +168,10 @@ describe('WorkspaceInvitationAcceptService', () => {
     it.each([
       ['the inviter is gone', () => null],
       ['the inviter is blocked', () => user('inviter', { status: 'BANNED' })],
+      [
+        'the inviter is pending deletion',
+        () => user('inviter', { deletionScheduledAt: new Date() })
+      ],
       ['the inviter is in another tenant', () => user('inviter', { tenantId: 't2' })]
     ])('answers an invitation whose %s as invalid', async (_name, inviter) => {
       const h = build()

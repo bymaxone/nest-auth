@@ -18,6 +18,244 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Fixed
+
+- A list with a hole is now refused where the administrative readers took it for a valid one. `map` skips a missing entry, so a sparse array passed the check that every entry meets. A host answer is refused with `auth.internal`: the `ownerUserIds` of a workspace row and the items of a platform administrator page. A caller's input is refused with `auth.validation`: the `statuses` and `roles` of a user list, the `tenantIds` of a cross-tenant read (users and workspaces) and the `statuses` of a platform administrator page. A page of users, or a listing of workspaces, was already refused. **Apply to a derived backend:** a repository that answers a sparse array for `ownerUserIds` or for the items of a platform administrator page now gets `500 auth.internal`; answer a dense array. A caller that passes a sparse list as a filter now gets `400 auth.validation`.
+- The administrative workspace calls now refuse a row that names no tenant as the host's fault. `WorkspaceAdminService` took a workspace row whose `tenantId` was missing or not a string for one of the tenant's own when it read the workspace behind `listMembers`, `listPendingInvitations` and the actions, and when it read the user behind an owner of a listed workspace; a row of another tenant still answers `404 auth.workspace_not_found`, or an owner with the id only. A workspace row that names no tenant fails in the read, before a status change writes anything. An owner's user row that names no tenant is met after the write, when `suspendWorkspace`, `reactivateWorkspace` or `restoreWorkspace` reads the workspace back on a host whose repository has `list`: the status is stored and the closing event is `succeeded` before the call answers `500 auth.internal`, and a repeat of `suspendWorkspace` or `reactivateWorkspace` answers `500` too. The JSDoc of `successRedirectUrl` named `NODE_ENV` where the library reads `options.environment`. **Apply to a derived backend:** a repository whose `findById` for a workspace or a user can answer a row without a string `tenantId` now gets `500 auth.internal` where it used to get the row's data; return the row of the tenant asked for, or `null`. A status change that answers this `500` for an owner row may already be stored.
+- `oauth.successRedirectUrl`, `oauth.mfaRedirectUrl` and `oauth.errorRedirectUrl` now refuse, at boot and in every environment, an address that starts with `/` but is not a plain path: `//host`, `/\host`, a control character or a space after the slash, and a dot segment that collapses to a second slash. As written, `//host`, `/\host` and a tab followed by a slash take the browser to another host, and a dot segment such as `/..//host` does so once the address has been resolved and sent again. In the path, `/a\b` is read as `/a/b` and a tab or a line break is dropped; the rule refuses a backslash or a control character anywhere in the value, a query included, even where the address would be read as written. Before, only a production boot refused an address that was neither a path nor `https://`, and `//host` passed that test. **Apply to a derived backend:** a host that configured one of these values with a leading `//` or `/\`, a backslash or a control character anywhere in it (an environment value with a trailing line break, `/search?q=a\b`) now fails at boot; remove the trailing line break, write `%5C` for a backslash in a query, write one leading `/` and the path, or an `https://` address.
+- A non-object `events` (text, a boolean, a number or an array) is now refused at boot with an error that names the option and what it received; it used to boot with the defaults and drop the value without a word, so `events.mode: 'required'` written as text was lost. **Apply to a derived backend:** a host that passes anything but an object as `events` now fails at boot; pass the group as an object or leave it out.
+- The service-key guard no longer turns an outage of the host's `tenantIdResolver` into `401 auth.api_key_invalid`. A resolver
+  that throws `auth.service_unavailable` or `auth.tenant_registry_unavailable` now gets that 503, and the request ends as a
+  `denied` `onApiKeyRequest` event with reason `store_error` that names the key and its tenant, and an `AUTH_STORE_FAILED` log line with operation
+  `api_key_tenant`; an outage of the key lookup already ends as a `store_error` event, without a key. Any other resolver fault, and an unknown host, still answer
+  `401 auth.api_key_invalid`. **Apply to a derived backend:** a client that retries only on 503 now retries a service call made
+  during a resolver outage; an alert on `auth.api_key_invalid` stops counting those calls, and an audit consumer that counts
+  `store_error` sees them.
+- `WorkspaceAdminService.listMembers` and `listPendingInvitations` answer `404 auth.workspace_not_found` when the repository's `findById`
+  returns a workspace of the same tenant whose `id` is not the one asked for. The existence check refused only an absent row and
+  a row of another tenant, so that row passed it and the page was then read for the id that was asked for; the wrong row and an
+  unknown workspace now answer alike. `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` make the same check.
+  **Apply to a derived backend:** the id is compared exactly; nothing on the
+  admin path normalises it. A repository over a case-insensitive
+  column, such as a Postgres `uuid`, that finds a row for an upper-case id and returns it in lower case now answers 404:
+  pass the id as the repository returns it.
+- `POST /account/delete` declares `auth.workspace_suspended`, `auth.workspace_not_found`, `auth.workspace_pending_deletion`
+  and `auth.insufficient_workspace_role` in the operation error table and in the OpenAPI document, which now has a `404`
+  response for it next to the `403` and `409` ones. Only the declaration changes.
+  **Apply to a derived backend:** a client generated from the document, or a test that pins its declared errors, sees the
+  new `404` response and the four codes.
+- The tenant gate's refusal counter and its binding path now tell an outage from a refusal. The metric `bymax_auth_tenant_refusals_total` gained the reasons `not_found`, `suspended` and `pending_deletion`, exported at `0`; the existing `*_observed` reasons are unchanged. When `enforceTenantBinding` is on and the host's `tenantIdResolver` throws `auth.tenant_registry_unavailable` or `auth.service_unavailable`, the access-token verifier and the WebSocket handshake now answer that `503` where they answered `401 auth.token_invalid`. A WebSocket ticket redeem that meets such an outage logs `AUTH_STORE_FAILED` with the operation `tenant_binding_lookup` instead of an `AUTH_WS_TICKET_REFUSED` line with reason `tenant_binding`; the access-token verifier, and so the handshake, writes that line where it wrote none. **Apply to a derived backend:** a client that retried or alerted on `401` from the handshake during a registry or Redis outage now sees `503`; a dashboard that counts the refusal reasons gets three more series, and a log filter on the old line no longer matches an outage, which now writes an `AUTH_STORE_FAILED` error line, in the verifier and the handshake too. A registry row whose `status` is not `active`, `suspended` or `pending_deletion` is no longer taken as it stands in any mode but `off`: it counts as a registry that cannot answer, so in `observe` the lookup is counted as `registry_unavailable`, logged as `AUTH_STORE_DEGRADED` with the operation `tenant_registry_observe` and let through, and `registryTenantResolver` answers `503 auth.tenant_registry_unavailable` for a host whose tenant has such a row, by host label and by custom domain, where it resolved before; `GET tenants/probe` for such a host answers that `503` too, where it answered `{ exists: true }`. A WebSocket ticket is spent before the tenant binding is checked, so after the `503` of an outage the same ticket answers `401 auth.token_invalid`: the client requests a new ticket and reconnects. A tenant id that is not a string is refused the same way: with `tenants.mode` `observe` it is counted as `registry_unavailable` and the registry is not asked. **Apply to a derived backend:** a registry that stores its own status values must map them to `active`, `suspended` or `pending_deletion` before it returns a row, and a client of `tenants/probe` must treat that `503` as an outage, not as an unknown host; a client that reconnects a socket after a `503` must ask for a new ticket first; a `tenantIdResolver` that can return `undefined` shows up under the `registry_unavailable` reason.
+
+### Added
+
+- `TenantAdminService.createTenant(input, actor)` and `updateTenant(tenantId, expectedVersion, patch, actor)` in the admin subpath. Both take a platform-plane caller or a named system actor, validate their input before any I/O, record `auth.tenant.created` / `auth.tenant.updated` (`requested`, then `succeeded` or `failed`) and refuse to write when no audit hook is configured. A stale `expectedVersion` answers `409 auth.tenant_conflict` with `details.field: 'version'`; a taken id, host label or domain answers the same code naming the field. After the registry write the cached entries of the tenant are overwritten at once, owner row first and then the names it holds, so a lookup that follows is not held back by the cache TTL. The id entry is written only when the cache holds no newer version of the row, so two writers that cross end on the newer one, except that a create always replaces the entry (one whose cache step finishes after a later write of the same new tenant puts version 1 back for up to `cacheTtlSeconds`); a tenant the host re-created outside the library under an id whose higher version is still cached is seen after at most `cacheTtlSeconds`. A failure of that overwrite reaches the caller as `503` and the registry write stands: the audit trail then says `succeeded` with `cacheUpdated: false`, a repeated create answers a collision on `id`, and an update with the version the registry now holds rewrites the cache. The row the registry answers must be the one the port promises (a create at version 1 and `active`, an update at the expected version plus one, for the same id); any other answer, and a malformed row, is closed `failed` with `registryAnswered: true`, leaves the cache untouched and answers `503 auth.tenant_registry_unavailable` or `500 auth.internal`. A domain list with a hole is refused, and so is a domain that is the base domain or sits at any depth under it. Metadata keys and values are counted in characters. A registry call that rejects with anything but a collision closes the audit `failed` with `outcomeUnknown: true`; a collision, a missing tenant and a stale version stay plain `failed`. A display name is counted in characters, as an id is. `describeConfig()` reports `canCreate` and `canUpdate`, the registry methods only: a write also needs an `onAdminAction` hook. `TenantGateService` is now exported from the package so the admin subpath can reach the cache.
+
+- `TenantAdminService.suspendTenant`, `resumeTenant`, `scheduleTenantDeletion` and `cancelTenantDeletion`: the four status writes, with the same actor rule, validation, audit trail (`auth.tenant.suspended`, `resumed`, `deletion_scheduled`, `deletion_cancelled`) and cache overwrite as the first two. Each reads the row and decides on it: a request that changes nothing answers with the row and records no event, one the status forbids answers `409 auth.tenant_conflict` with `details.field: 'status'`, before any event, or after `requested` when the instant of a pending deletion passes while the write waits for the audit hook or, in a cancel, for Redis (the record is then closed `failed`), and a write that finds the row moved on re-reads and decides again, up to three attempts under its one `requested` event. Cancelling restores `suspended` when the tenant was suspended before the deletion was scheduled and `active` otherwise; resuming clears `suspendedAt`.
+- **Apply to a derived backend:** the conformance kit (`runTenantRegistryPortConformance`) now updates `suspendedAt` and `deletionScheduledFor` with an instant that holds milliseconds. A store whose columns keep whole seconds (a `timestamp(0)`, a seconds-precision column) now fails the kit: keep milliseconds in both columns. The status writes compare those two instants by epoch milliseconds, so a store that cuts them answers `503 auth.tenant_registry_unavailable` on a suspend or a schedule and closes the record `failed`.
+- `auth.tenant.deletion_due`: a lookup that reads a `pending_deletion` row whose instant has passed reports it once, at least once overall, through `onAdminAction` (actor `system`), after it reads the tenant again from the registry and finds it still pending at the same instant, so a deletion cancelled or moved while an old cache entry lives is not reported. The library still deletes nothing. The report comes from a lookup: a tenant nobody looks up is never reported, and nor is any while `tenants.mode` is `off`; a host that needs certainty lists the pending tenants itself. The host reads the tenant again right before it purges.
+
+- **Tenant registry reads, in observe mode.** A host that binds `BYMAX_AUTH_TENANT_REGISTRY` and sets
+  `tenants.mode: 'observe'` gets a gate that looks every resolved tenant up in the registry through a bounded cache
+  (only the gate fields are cached; fills use `NX`) and reports an unregistered tenant instead of
+  refusing it: the `AUTH_TENANT_UNREGISTERED` and `AUTH_TENANT_UNUSABLE` events (level `log`, once per window per tenant and reason) and the
+  `bymax_auth_tenant_refusals_total{reason}` counter. Nothing is refused.
+  An IP host is no tenant and never reaches the registry or the cache.
+- `registryTenantResolver(...)` resolves the tenant from the request host against the registry, and the optional
+  `controllers.tenantProbe` route answers only whether a tenant exists for a host (it needs `registryTenantResolver`).
+- `TenantAdminService` on `@bymax-one/nest-auth/admin`: `listTenants`, `getTenant` and `countTenants`, for a
+  platform administrator or a named system caller only, and `describeConfig()`, which takes no caller. A registry that does not
+  implement `list` or `countByStatus` answers `auth.feature_not_configured`.
+- **`revokeUserSession` accepts `{ sessionId }`.** `AdminUserDetail.sessions[].id` is the first 8 characters of a
+  session hash, and the method took only the 64-character `sessionHash`, which no admin result carries, so a back
+  office could not end one session through `./admin` alone. The input is now exactly one of `{ sessionId }` or
+  `{ sessionHash }` (both or neither is `auth.validation`), typed as the exported `SessionRevocationInput`: a call
+  with neither key or with both no longer compiles, and a controller that forwards an untyped body still does. The
+  id is resolved only among the sessions of that account in that tenant, after the actor checks and inside the
+  audited run: no match is `auth.session_not_found`, two sessions sharing the id end neither and answer
+  `auth.account_state_conflict`, and a store fault while listing is raised as itself. The hash appears in no result
+  or audit event, and in no error the library builds (an error raised by the store itself can carry its key, which
+  holds the hash). A `sessionId` needs `sessions.enabled`: without it nothing lists the sessions, so a live session
+  answers `auth.session_not_found`; use `{ sessionHash }` there. The id is a prefix of the refresh-token hash, so it
+  changes when the session refreshes: on `auth.session_not_found`, read the account again with `getUser` and use
+  the new id. **Behavior change:** `{ sessionHash, sessionId: null }`, which was accepted with `sessionId` ignored,
+  is now `auth.validation`, as is a `sessionHash` of `null` beside a `sessionId`; a key set to `undefined` still
+  counts as absent.
+  **Apply to a derived backend:** a caller that sends `{ sessionHash, sessionId: null }` (or the reverse) must omit
+  the null key. Nothing else changes: `{ sessionHash }` keeps working and no wire contract moves.
+- **`oauth.google` accepts `idTokenAudiences` alone.** A backend whose only client is a native app no longer has to
+  configure the browser redirect flow to accept Google ID tokens: `oauth: { google: { idTokenAudiences: [...] } }`
+  boots in every `tokenDelivery`, registers the ID-token verifier and no redirect plugin, so `GET oauth/google` and its
+  callback answer `401 auth.oauth_failed` as for any provider that is not configured, and the discovery document lists
+  Google under `idTokenProviders` and not under `redirectProviders`. The three credentials stay all-or-none: one or two
+  of them, an empty one, one given as `undefined` or as a value that is not a string, or a Google group with neither
+  the credentials nor audiences stops the boot naming the field, and the message never holds the value. The option type
+  is now a union that keeps those forms out at compile time.
+  **Apply to a derived backend:** a configuration with the three credentials behaves as before, except that a value
+  that is not a string (a `URL`, a `Buffer`) is now refused at boot, where the redirect plugin was registered. To
+  sign in by ID token alone, leave all three keys out of the block; a key passed as `undefined`, such as an
+  unset environment variable read into it, is refused, not read as left out. A host that reads
+  `options.oauth.google.clientId`, `clientSecret` or `callbackUrl` as a `string` now sees `string | undefined`
+  and has to narrow it.
+- **Scheduled account deletion (#580).** With `accountDeletion.graceDays` above `0`, `POST account/delete` schedules the
+  deletion instead of carrying it out; with `0`, the default, it deletes at once, as before.
+  What is added:
+  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`).
+    A value above `0` is checked at boot: `controllers.accountDeletion: true`, together with `oauth` a mounted
+    password reset, so an account that signed up through a provider can set a password to cancel with, and a
+    user repository that implements `scheduleDeletion`, `cancelScheduledDeletion` and `beginDeletion`.
+  - Three optional methods on `IUserRepository`, `scheduleDeletion`, `cancelScheduledDeletion` and
+    `beginDeletion`, the optional columns `deletionScheduledAt` and `deletionStartedAt` on `AuthUser`, and the
+    types `ScheduleUserDeletionParams`, `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`,
+    `BeginUserDeletionParams` and `BeginUserDeletionOutcome`.
+  - The error code `auth.account_pending_deletion` (`403`). An account with a recorded due date is refused
+    on the dashboard sign-in, refresh, MFA, OAuth and e-mail change confirmation routes and on every route
+    behind `UserStatusGuard`; a route behind `JwtAuthGuard` alone, such as `GET /me`, accepts the access
+    token until it expires. Password reset, e-mail verification and logout stay open. An API key does not
+    read the account state of the user who created it, as it does not for a blocked account today.
+  - The event types `account_deletion_scheduled` and `account_deletion_cancelled` in the event vocabulary.
+  - The e-mail kind `accountDeletionScheduled` (a notice with the due date, no credential), the optional
+    `IEmailProvider.sendAccountDeletionScheduledNotification(tenantId, email, deleteAfter, locale?)`, and the
+    catalogue entry of the default provider.
+    **Apply to a derived backend:** code with an exhaustive `Record` over `AuthEmailKind`, or a full
+    `AuthEmailCatalogue`, must add `accountDeletionScheduled`. `deletionScheduledAt` and `deletionStartedAt`
+    become reserved names on the user row, typed `Date | null` and checked whatever `graceDays` is: a string
+    in either column makes the account read fail, and a date in `deletionScheduledAt` refuses the account. A
+    host that writes the date itself must call `AccountStatusService.invalidate({ userId, tenantId })` and
+    revoke the account's sessions, since the status cache and the issued tokens do not learn of it otherwise.
+    Nothing else is required.
+  - With `graceDays` above `0`, `POST account/delete` answers `202` with `{ deleteAfter }` instead of `204`, after every
+    session has ended, and the client's `deleteAccount` returns that date (`undefined` for a deletion at once). The
+    generated document states both answers, and the route's `409 auth.account_state_conflict` (the account moved
+    under the request) is declared with the others.
+  - The public route `POST account/delete/cancel` (`AUTH_ACCOUNT_ROUTES.cancelDeletion`, client
+    `cancelAccountDeletion`) withdraws a scheduled deletion on the account's own proof: e-mail, password and, for
+    an account with a second factor, its code. A wrong password, an unknown address and an account without one answer alike and count toward
+    the sign-in lockout; a wrong second-factor code counts toward the sign-in challenge's attempt limit. An
+    account that signed up through a provider sets a password through password reset first. It has its own
+    throttle row, `accountDeletionCancel`. Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whatever the second factor
+    then answers, and a complete proof also leaves
+    `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`, whether or not a deletion was scheduled. Both carry the tenant and the
+    account and never the address. The answer is the same `204` whether or not a deletion was scheduled, and `409
+auth.account_state_conflict` once the final deletion has begun. With `events.mode: 'required'`, a cancel can
+    clear the date and then answer `503`; the repeat answers `204` and records no event. An account removed in
+    between answers `401 auth.token_invalid`, not `204`, and the transition lock can answer `409
+auth.mfa_state_conflict`. A recovery code, or a secret held under a retired key, works on an account whose
+    deletion is scheduled: the write that spends the code, or re-encrypts the secret, accepts an account pending
+    deletion. The route is mounted with
+    `controllers.accountDeletion` whatever `graceDays` is, so an account scheduled before a change to `0` can
+    still cancel, and `beforeLogin` does not run on it.
+  - `AccountDeletionService.cancel(ref, context?)`, which withdraws a deletion without a proof for a caller that
+    already holds one, and `AccountDeletionService.finalizeDue(ref, context?)`, which a host job calls for each
+    account whose date has passed. It answers `deleted`, `not_found`, `not_scheduled`, `not_due` or `blocked`.
+  - The hooks `onAccountDeletionScheduled` and `onAccountDeletionCancelled`, with the types
+    `ScheduledDeletionAccount` and `CancelledDeletionAccount`.
+    **Apply to a derived backend:** a host that enables a grace period must have its client accept `202` as well as
+    `204` and give a person without a password a way to reach password reset; lowering `graceDays` to `0` later leaves already
+    scheduled accounts scheduled, and `cancel` and `finalizeDue` still need their repository methods.
+  - A workspace ownership hand-over, including the one a deletion asks for, and a role change to the owner role
+    refuse a receiver whose account is scheduled for deletion (`auth.validation`, naming `userId`).
+    **Apply to a derived backend:** `transferOwnership`, a `transfer` entry of `deleteAccount` and a `changeRole`
+    to the owner role that named such a receiver succeeded before and now answer `400 auth.validation`; a host that offers the receiver list should leave
+    out accounts whose `deletionScheduledAt` is set. Roll a grace period out to every instance together. An instance still on the
+    earlier version reads the new cached pending marker as not blocked, and a cached status written by the earlier
+    version stays valid until its TTL (`userStatusCacheTtlSeconds`), so a scheduled account can pass the account
+    check on such an instance for that long.
+- **`oauth.centralCallback`: one provider redirect for many hosts.** With `enabled: true`, the provider returns to one
+  central host, which stores a one-time `oh:{sha256(code)}` record (it names the account by id, with no token, address
+  or profile; TTL `handoffTtlSeconds`, 10 to 120, default 60) and redirects the browser to `<originHost>/<routePrefix>/oauth/handoff?code=` (or to `oauth.centralCallback.handoffPath`, the whole public path of that route, when the app is not mounted at exactly `/<routePrefix>`: under `setGlobalPrefix('api')` alone it is `/api/oauth/handoff`). That route,
+  `GET oauth/handoff` (`AUTH_OAUTH_ROUTES.handoff`, throttle row `oauthHandoff`, 10 a minute per address), spends the
+  code, compares the host and the sha256 of the `oauth_state` cookie, and only then signs the account in. Options:
+  `allowedHosts`, `isAllowedHost` (only a strict `true` allows a host), `handoffTtlSeconds` and `handoffPath`. An entry without a
+  port allows only the default port of the scheme the server redirects to. Boot refuses the mode unless the redirect
+  URLs are paths, `tokenDelivery` is `cookie` or `both`, every provider's `callbackUrl` shares one host, the
+  `allowedHosts` entries parse (a wildcard over a single-label host is refused, except `*.localhost`) and one of the
+  two host rules is set, `handoffPath` (when set) is a path with no `//` that ends in `/oauth/handoff`, and, with `handoffPath` unset, no provider `callbackUrl` path contains `//` (the router answers `404` to it) or ends in `/oauth/<provider>/callback` after a mount other than `/<routePrefix>` (one trailing slash on the `callbackUrl` is accepted, and a non-ASCII `routePrefix` is compared in the form a URL
+  reports); a provider named `handoff` is refused in every mode. Capability `auth.oauth.centralCallback`.
+  See the README section "Central OAuth callback".
+  - **Wire contract (version stays 17).** New `oh:` record; `originHost` on the `os:` record; the code
+    `auth.oauth_origin_not_allowed` (400, initiation only); the throttle row `oauthHandoff`; the log event
+    `AUTH_OAUTH_HANDOFF_REFUSED`. A refused handoff answers `401 auth.oauth_failed` (or redirects to `errorRedirectUrl` when one is set); the cause is only in the log
+    reason. `service_unavailable` and any code outside the account and invitation refusals pass through unchanged.
+  - **Apply to a derived backend:** nothing changes while `centralCallback.enabled` is not `true`. A derived backend
+    that implements the OAuth state record adds `originHost` to `os:`,
+    the `oh:` record and the `GET oauth/handoff` route before it turns the mode on, and takes the new code and
+    throttle row from `conformance/`.
+  - **With the mode off, `GET oauth/handoff` answers `404`** for any query, a malformed or missing `code` included, and leaves
+    the `oauth_state` cookie as it was.
+  - **The client does not refresh after a `401` from the handoff route** (`oauth/handoff` joins the refresh skip list,
+    under the consumer's `routePrefix`): a refresh would replay a code the first request already spent.
+  - **A sign-in in flight during a deploy.** An `os:` record written before the upgrade has no `originHost`: with the
+    mode on, the central callback refuses it (`401 auth.oauth_failed`) and the user starts the sign-in again; a record
+    that has an `originHost` is refused with the mode off, so a rollback does the same.
+  - Under `events.mode: 'required'`, an invitation is completed before the sign-in is recorded: a failing event store
+    at the handoff answers `503`, leaves the membership written, opens no session and spends the code; a new sign-in
+    works afterwards.
+  - **Log context.** `AUTH_OAUTH_PROVIDER_ERROR` is logged under the Nest context `OAuthCallbackFlow`, not
+    `OAuthController`; the event name and its fields do not change. A log filter on the context should match both.
+- `WorkspaceAdminService` gains `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` (#578, stage 2), audited as `auth.workspace.suspended`, `auth.workspace.reactivated` and `auth.workspace.restored` before the write. Suspend and reactivate are for a platform actor; restore also takes a dashboard actor of the tenant. `WorkspaceService.changeStatusForOperator` and the `OperatorWorkspaceChange` type carry the write; the new error code `auth.workspace_status_conflict` (`409`) answers a workspace not in the status the action starts from. The three answer an `AdminWorkspaceChange` (new, exported from `/admin`): the workspace fields always, and `memberCount`, `owners`, `ownerCount` and `pendingInvitationCount` only when the repository has a `list`; without it the calls still work and those four are absent (`getWorkspace` still answers `501`). The `requested` event carries `details: { to }` and the closing event adds `from`, the status read before the write.
+  **Apply to a derived backend:** `WorkspaceAuditEvent` gains `workspace.suspended` (with an optional `reason`) and `workspace.reactivated`, and every event may carry `actorPlane` and `actorId`. A host `IWorkspaceRepository.updateStatus` and `IWorkspaceAuditRepository.append` must store the two new types and the two new fields (an adapter with a closed type column rejects them), and the conformance kit has a new case, `ws.status.operator-round-trip`, which checks the status, the schedule and the compare-and-set through the repository but does not read the audit row back: the port has no way to, so the kit does not verify that your store keeps the types, `actorPlane`, `actorId` or `reason`. `WorkspaceAuditType` and `WORKSPACE_AUDIT_TYPES` list the two new types; a client that switches on the type needs a branch. A member's `scheduleDeletion` or `restore` that loses a race to a suspension now answers `409 auth.workspace_status_conflict` where it answered `404`. `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` return `AdminWorkspaceChange`, a type with the four directory fields optional; a host that read `memberCount` or `owners` from their answer checks for it. `POST /account/delete` can answer `409 auth.workspace_status_conflict` when a workspace it schedules for deletion is suspended after the check. A workspace whose owner's membership was removed (the owner scheduled the deletion, then deleted their account) can be restored by an operator during the grace period, and comes back `active` with **no owner**: `ownerCount` is `0` when the repository has a `list`, no member can become owner through the library, so the host assigns one in its own store, and the restore cancels the deletion that owner asked for. The `reason` of a suspension is also in the event `onWorkspaceEvent` receives: do not forward it to a member. The documentation now says that no member, rather than no one, can restore such a workspace.
+- `AdminWorkspaceSummary` reads are unchanged. `WorkspaceAdminService` is now built with `WorkspaceService`, `WorkspaceAccessService` and `AdminAuditRunner`; a host that constructs it by hand passes them, and one that takes it from `BymaxAuthAdminModule` changes nothing.
+
+### Documentation
+
+- Two README snippets now compile. `BymaxAuthModule.registerAsync` was shown with an empty object in the `BymaxAuthAdminModule` and `BymaxAuthRateLimitModule` examples, which the type rejects; both pass `{ useFactory: authOptions }`. The published-surface gate had stopped compiling the documentation snippets, and now does.
+
+## [1.12.1] - 2026-12-26
+
+### Fixed
+
+- The dashboard login and the platform login now settle the lockout verdict when the password is judged, not before. The check that refused a locked identifier ran ahead of the password comparison and the count after it, so attempts that arrived together were all judged against the same state and the limit bounded them less than `bruteForce.maxAttempts` says. The count and the verdict are now one step: at most `maxAttempts` attempts are answered as wrong credentials, each later one is answered as locked, and a correct password found at the limit is answered as locked as well, without changing the counter. Any application that exposes these two logins is affected, since the lockout is the bound on guessing.
+  **Apply to a derived backend:** nothing is required. `BruteForceService` gains `settleFailure` and `settleSuccess`, with `FailureSettlement` and `SuccessSettlement`; `recordFailure` keeps its signature and meaning.
+- The second-factor challenge, the removal and regeneration of the second factor, the e-mail change, the change of password and the re-authentication prompt now settle their lockout verdict when the proof is judged, as the two logins do. Attempts that arrived together were judged against one reading of the counter, so more than `bruteForce.maxAttempts` wrong proofs could be answered as wrong. At most `maxAttempts` are now answered as wrong, each later one is answered as locked, and a right proof found at the limit is answered as locked without changing the counter. A one-time code that was already spent is counted as a failure and never lowers the counter. Each flow keeps its own locked answer: the second-factor flows send no `retryAfterSeconds`.
+  A right second-factor code clears the counter in a step of its own after the code is spent, so a right code accepted under the limit can also clear a lock that parallel wrong codes raise in that moment; the bound of `maxAttempts` holds per counter lifetime.
+  **Apply to a derived backend:** nothing is required. No exported signature changes; a host that calls `ReauthenticationService` or the other exported services directly gets the same verdict rule.
+- `onLockout` runs once per lockout, for the failure that reaches the threshold. Before, a failure that arrived together with it and found the lock already closed ran the hook too.
+  **Apply to a derived backend:** a host that counted `onLockout` calls to measure refused attempts now sees one per lockout; count the `locked_out` reason of `login_failed` for the refused ones.
+- A wrong password over the limit, on either login, now records the `login_failed` event with the reason `locked_out` and no user id, and logs `AUTH_LOGIN_LOCKED`. On the dashboard login, `onLoginFailed` gets the same reason, also without the user id. Before, it was recorded as `invalid_credentials` with the user id and logged `AUTH_LOGIN_INVALID_CREDENTIALS`.
+  **Apply to a derived backend:** an alert or a count keyed on `invalid_credentials` to see refused guesses, in the `login_failed` event or in `onLoginFailed`, must also count `locked_out`.
+- Reactivating a suspended account (`AuthAccountAdminService.reactivateUser`) now ends its sessions first, so sessions that outlived a suspension whose revocation had failed do not become usable again; `onSessionsRevoked` fires for that sweep, and the call fails with the account still suspended if the revocation fails. Reactivating an active account revokes nothing, and the sweep ends only the sessions that exist when it runs.
+  **Apply to a derived backend:** a host that wrapped `reactivateUser` to end sessions itself can drop that step; one that relied on reactivation keeping sessions alive must now sign its users in again.
+- The client's skip match ignores letter case, as the server's router does: `/auth/Platform/ws-ticket` is served as `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401.
+- A relative input always stays on the host of `baseUrl`, in `createAuthFetch` and `createBearerAuthFetch`. The join is still a concatenation; it is refused with a `TypeError`, as a rejected promise before any request is made, when the joined URL lands on another protocol or host than `baseUrl` or does not parse.
+  **Apply to a derived backend:** after a `baseUrl` with no path, an input such as `@other.test/x`, `.other.test/x` or `x` is refused, and so is a protocol-relative input after an empty `baseUrl` (`//other.test/x`) or `/` (`/other.test/x`); write the leading `/`. With an empty `baseUrl`, an input that names a scheme (`http:other.test`, `https:other.test`, `data:,x`) and an absolute URL with a leading space are refused too; they were sent before. `?q`, `#h` and an empty input after `https://api.example.com` stay on the host and are sent. A `baseUrl` with a path, an absolute `http(s)://` input, a `URL` and a `Request` are not affected, and `//other.test/x` after `https://api.example.com` stays on that host.
+- The `createBearerAuthFetch` documentation now says which routes its skip list holds.
+- An account's removal, `POST /account/delete` and `AuthAccountAdminService.deleteUser`, withdraws the tenant's pending invitation addressed to the account's e-mail, with the one-time codes it already dropped. Before, an invitation issued to the address survived the removal and stayed pending for it. The withdrawal runs only in a process that mounts `controllers.invitations`; without it that process withdraws nothing, and an invitation another instance or service holds on the same Redis index stays pending. `AccountDeletionService` takes the `InvitationService` as a new optional last constructor parameter, so a host that builds it by hand needs no change.
+  **Apply to a derived backend:** nothing is required: `AccountRemoval` and its token are not exported from the server or the admin entry point, so no host provides its own. Only invitations of that tenant and address are withdrawn. A withdrawal that fails stops the removal before the row goes, as the other records do, and a retry finishes it.
+- An account's removal, `POST /account/delete` and `AuthAccountAdminService.deleteUser`, ends every session again once the row is gone. A sign-in that finished between the first revocation and the removal otherwise kept a live access token and refresh session of an account that no longer exists. The second revocation is best effort and only logs, since the account is already deleted; `onSessionsRevoked` hears `account_deleted` once more.
+  **Apply to a derived backend:** a host's `onSessionsRevoked` handler now runs twice with `account_deleted` for one removal, so it must accept a repeat. A sign-in that read the row before the removal and issues its session after the second pass is not ended by either pass; its refresh is refused with `auth.token_invalid` because the account is not found, and its access token is refused at the first status check that reads the account, normally right after the removal and at the latest when a cached status expires (`userStatusCacheTtlSeconds`).
+
+### Added
+
+- `HookContext.actor`, the `AdminAuditActor` that removed an account, on `beforeAccountDeletion` and `afterAccountDeletion` when `AuthAccountAdminService.deleteUser` made the removal, so a host's audit or legal-hold hook can say who acted. The same context reaches `onWorkspaceEvent` for the `member.removed` event of each membership the removal drops, so that hook also carries the actor. It is additive and optional; it is absent on the account's own deletion and on every hook outside a removal made by `deleteUser`.
+  **Apply to a derived backend:** nothing is required; a hook that wants the actor reads `context.actor` and treats `undefined` as the account's own deletion.
+- The authentication event port, third part (second-factor events): the module now records `mfa_enabled`,
+  `mfa_disabled`, `mfa_reset` and `mfa_challenge_failed`, on the dashboard and the platform plane, with the same
+  options and `events.types` as the earlier types. `mfa_challenge_failed` is stored for a wrong code at the MFA
+  challenge, with the e-mail address of the account and no reason; a locked-out attempt records nothing. The other three
+  are stored after the change, its notice and its hook, and `mfa_disabled` and `mfa_reset` only by the call that
+  cleared the factor: a reset of an account with no factor records nothing. `mfa_reset` stores the client address
+  `unknown` and an empty agent, since an administrator's call carries no request. With `events.mode: 'required'` a
+  refused append answers `503 auth.service_unavailable` with the factor already changed; for `mfa_challenge_failed`
+  it answers `503 auth.service_unavailable` instead of `auth.mfa_invalid_code`, with the failure already counted. A
+  record never replaces or delays a hook, a notice or a session sweep: the closing sweep of a disable or reset runs
+  whether or not the append is refused, and the event of an enable, a disable or a reset is stored whether or not
+  the sweep beside it is refused (when both are refused the caller gets the sweep's error).
+  **Apply to a derived backend:** nothing is required; a host that enabled `events` receives these types.
+
+### Changed
+
+- **The conformance kits in `@bymax-one/nest-auth/testing` are stricter; no production entry changes.** An adapter or store that passed the 1.12.0 kits can fail them now, and the failure is a defect in the adapter that the earlier cases did not see.
+  **Apply to a derived backend:** run the kit against your adapter and fix what it names.
+  - New tenant registry cases. `read.lookups-are-copies`: `findById`, `findByHostLabel` and `findByDomain` must return a copy, so that a caller who changes the returned row, its dates or its `domains` array does not change what the registry holds. `state.update.refused.stale-suspend`, `state.update.refused.stale-suspend-pair` and `state.update.refused.stale-schedule-pair`: an `update` that carries a version above the stored one must be refused as stale for every patch, including one that only moves the row to `suspended` with its `suspendedAt`, or to `pending_deletion` with its `deletionScheduledFor`, not only for a patch that sets every field.
+  - Cases that check more. `list.filter.status-pages` walks one row per page for each of `active` and `suspended`, so a status filter that is lost after the first page, or applied to one status only, now fails. `read.list-safe-when-filtered` on the platform user kit reads with a limit of one and of two, with a two-status filter and with a query that matches blocked accounts, and requires the exact number of pages and rows. For the user directory, `listAcrossTenants` must return the newest account first across the tenants and across the pages, with and without `tenantIds`, `read.across-tenants-list` gives the older accounts the larger ids when the adapter has `seedWithId`, so a list that orders by id before the creation instant fails it, and `read.across-tenants-tie` seeds rows that share an instant and an id across tenants.
+  - The platform user spelling cases (`blockedStatus` in another letter case) now pass on a blocked status that has no equivalent other spelling, such as `'straße'`, which upper-cases to `'STRASSE'`, because a correct store does not count that spelling as blocked.
+
+### Documentation
+
+- The 1.12.0 notes for the testing entry, completed. The kit case `read.across-tenants-tie` seeds accounts of two tenants that share one instant, with the same ids in both tenants, not two ids. `seedWithId(account, id)` is a new required member of the exported `InMemoryUserDirectoryStore`, so a host that builds that type by hand or types a test double against it must add it to keep compiling; the store `createInMemoryUserDirectoryStore` returns has it. The tenant registry kit exports `runTenantRegistryPortConformance`, `tenantRegistryPortConformanceCases`, `tenantRegistryConformanceCaseNames`, `TenantRegistryCaseSkipped` and the `TenantRegistryPortAdapter` and `InMemoryTenantRegistry` types. The optional methods `IPlatformUserRepository` gains are `create`, `list`, `count`, `updateRole` and `updateStatusGuarded`.
+
+## [1.12.0] - 2026-12-25
+
 ### Breaking
 
 - **Apply to a derived backend:** `BymaxAuthAdminModule` now resolves the platform plane's own statuses and protected
@@ -112,7 +350,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `listForTenant` and `listAcrossTenants`; with none of them bound the service answers
   `501 auth.feature_not_configured`.
 - `UserDirectoryPortAdapter.seedWithId?(account, id)` and the kit case `read.across-tenants-tie`, which seeds accounts of two tenants that share one instant and two ids, each id in both tenants, and checks that `listAcrossTenants` returns each exactly once, across pages, in the order the port names. An adapter without `seedWithId` does not get the case: `userDirectoryPortConformanceCases` leaves it out of its list, so the runner reports it neither as run nor as skipped, with or without `requireAll`, and a case registered with `it(c.name, c.run)` has nothing to reject. `userDirectoryConformanceCaseNames` still names the case.
-- The tenant registry port (#585): `ITenantRegistry` with `AuthTenant`, `NewAuthTenant`, `TenantPatch`, the list types and the `BYMAX_AUTH_TENANT_REGISTRY` token; `RESERVED_TENANT_LABELS`; `TENANT_STATUSES`, `TenantStatus` and the wire type `AuthTenantClient` (shared); `tenantConflict`, `isTenantConflict` and `TENANT_CONFLICT_FIELDS`, the structural rejection a registry raises on a unique collision. The write and list operations are optional on the port, so a registry another system writes can be read-only. The testing entry gains `createInMemoryTenantRegistry` and a conformance kit for the port. These error codes join the wire contract: `auth.tenant_not_found` (404), `auth.tenant_suspended` (403), `auth.tenant_conflict` (409) and `auth.tenant_registry_unavailable` (503).
+- The tenant registry port (#585): `ITenantRegistry` with `AuthTenant`, `NewAuthTenant`, `TenantPatch`, the list types and the `BYMAX_AUTH_TENANT_REGISTRY` token; `RESERVED_TENANT_LABELS`; `TENANT_STATUSES`, `TenantStatus` and the wire type `AuthTenantClient` (shared); `tenantConflict`, `isTenantConflict` and `TENANT_CONFLICT_FIELDS`, the structural rejection a registry raises on a unique collision. The write and list operations are optional on the port, so a registry another system writes can be read-only. The testing entry gains `createInMemoryTenantRegistry` and a conformance kit for the port. These error codes join the wire contract: `auth.tenant_not_found` (404), `auth.tenant_suspended` (403), `auth.tenant_conflict` (409) and `auth.tenant_registry_unavailable` (503). This version ships the port, its token, the codes and the kit only: nothing at runtime reads a bound registry yet, so binding one changes no behaviour, and no route or guard answers those codes.
 - **Platform user port, optional methods and a conformance kit (#574, part 2):** `IPlatformUserRepository` gains optional write, list and count methods, with their parameter and result types, and the repository guard reads each answer. A host that does not implement them boots as before. `@bymax-one/nest-auth/testing` gains `runPlatformUserPortConformance` and an in-memory reference store (`createInMemoryPlatformUserStore`) that the cases pass against. The store takes a required `emailTaken` function that builds the host's own `AuthException` for a taken address, so the testing entry needs no peer installed.
 - `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.
   **Behaviour change:** `WsTicketService.redeem` now serves one plane per call, `dashboard` unless `options.plane` says `platform`, and refuses a ticket of the other plane with `auth.token_invalid` (reason `plane`) before any session or account read. A record with no `plane` and no tenant, which `redeem` accepted before, is refused; it was always read as a platform ticket by the account check, which nothing minted. `assertPlatformAccountUsable` now returns the administrator's `role` and `status`. During a rolling upgrade, an instance still on the previous version redeems a platform ticket in a host's own `redeem(ticket)` call without `requireTenant`: a record with no tenant is checked as a platform account and returned. `WsJwtGuard` is not affected. A gateway that calls `redeem` itself for dashboard sockets therefore passes `{ requireTenant: true }` before the upgrade, or does not use the platform route until every instance runs this version.
@@ -166,6 +404,29 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `BruteForceService.recordFailure` resolves to a boolean, `true` for the one failure that reaches the threshold and `false`
   for every other, where it resolved to nothing; callers are unaffected, but a subclass or a typed mock declared
   `Promise<void>` must return that boolean.
+- `WorkspaceAdminService` in `@bymax-one/nest-auth/admin` (#578, stage 1): read-only administrative reads of workspaces. `listWorkspaces`, `countWorkspaces`, `getWorkspace`, `listMembers` and `listPendingInvitations` read one tenant; `listWorkspacesAcrossTenants` and `countWorkspacesAcrossTenants` serve a platform actor; a system actor is refused with `auth.forbidden`. Every bound is refused, never clamped, and a row from the host that is malformed or from another tenant fails with `auth.internal`, with three answers otherwise: a workspace of another tenant is `404 auth.workspace_not_found` in `getWorkspace`, `listMembers` and `listPendingInvitations`, `listMembers` drops a foreign membership row before it counts the page against the limit, and an owner of another tenant keeps its id with an empty name and e-mail. `listMembers` rebuilds each membership field by field. The order of `listAcrossTenants` must be total, tenant included. The reads write nothing, except that `listPendingInvitations` prunes expired entries from the invitation index. These reads are not audited and return e-mail addresses in full, so the host's controller must not log the results. The admin entry also exports the `Admin*` result types, `ListWorkspacesInput`, `WorkspaceReference` and `RawWorkspaceListParams`. `@bymax-one/nest-auth` exports `guardWorkspaceRepository`, the directory types (`WorkspaceDirectoryRow`, `WorkspaceCounts` and the parameter types) and `InvitationPage`, and its module now exports `BYMAX_AUTH_WORKSPACE_REPOSITORY` when workspaces are on. `@bymax-one/nest-auth/testing` adds `runWorkspaceDirectoryConformance`, `workspaceDirectoryConformanceCases` and `workspaceDirectoryCaseNames`, and the in-memory store implements the directory methods.
+  **Apply to a derived backend:** `IWorkspaceRepository` gains optional methods, `list`, `count`, `listAcrossTenants` and `countAcrossTenants`. Nothing breaks without them; a host that wants the workspace reads implements them and checks them with `runWorkspaceDirectoryConformance`.
+- `platform.tokenDelivery: 'cookie'` (with `platform.trustedOrigins` and `platform.cookies`): a platform administrator's
+  session can live in `HttpOnly`, `SameSite=Strict`, host-only cookies instead of a token pair in the body. Login,
+  MFA challenge, refresh, logout, `DELETE /platform/sessions`, MFA enable and MFA disable set or clear the cookies;
+  no token appears in a body (the dashboard `POST /mfa/challenge` refuses a platform temp token with
+  `401 auth.mfa_temp_token_invalid` before anything is spent, and bearer delivery answers it as before), and the cookies are cleared only when the request succeeded, so a wrong MFA code or
+  a store that cannot write leaves the session usable. `PlatformOriginGuard` (exported) refuses a state-changing cross-site request,
+  and a same-site or header-less one whose `Origin` (or `Referer` origin) is not in `platform.trustedOrigins`,
+  with `403 auth.untrusted_origin`, a body that is not JSON with `415` (documented in the OpenAPI document of cookie delivery only, refresh and logout included). `JwtPlatformGuard` applies the same origin check; the JSON requirement is `PlatformOriginGuard`'s alone.
+  On the platform routes it replaces the dashboard's `TrustedOriginGuard`: in cookie delivery `cookies.trustedOrigins`
+  is not asked for as well, and in bearer delivery the dashboard check applies as before.
+  Boot fails when cookie delivery has no `trustedOrigins`, when a `trustedOrigins` entry is not a bare origin
+  (scheme, host and non-default port only), when a platform cookie name collides with a dashboard
+  one, when a cookie path does not start with `/` or has an empty segment (one trailing slash is allowed), when `tokenDelivery` is set without `platform.enabled`, or when `refreshCookiePath`, `mfaTempCookiePath` or
+  `accessCookiePath` does not reach into its routes; under a Nest global prefix or a version
+  segment write the whole path (`/api/auth/platform`), as the library cannot see the prefix. A path that is only
+  the prefix (`/api`) is refused, because the library cannot tell it from a mistake. Cookie delivery logs one warning at boot about `cookie-parser`. New
+  exports: `PlatformCookieAuthResponse`, `PlatformCookieMfaRequiredResponse`, and the default cookie names from
+  `@bymax-one/nest-auth/shared`. The OpenAPI document gains two cookie security schemes in cookie delivery only.
+  This is **wire contract version 17**: `platformLogin` names the cookie delivery and a new `platformCookies` block pins the cookie names, attributes and default paths, so a backend that pins the version can tell.
+  **Apply to a consumer:** none. The default is `'bearer'`, and every platform response, and the OpenAPI document,
+  is unchanged without the option.
 
 ### Changed
 
@@ -196,30 +457,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
   application of the process and fails closed; applications that share a controller class must set it the
   same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
+- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
+  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
+  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
+  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
+  only `deleted`.
 
 ### Added
 
-- `platform.tokenDelivery: 'cookie'` (with `platform.trustedOrigins` and `platform.cookies`): a platform administrator's
-  session can live in `HttpOnly`, `SameSite=Strict`, host-only cookies instead of a token pair in the body. Login,
-  MFA challenge, refresh, logout, `DELETE /platform/sessions`, MFA enable and MFA disable set or clear the cookies;
-  no token appears in a body (the dashboard `POST /mfa/challenge` refuses a platform temp token with
-  `401 auth.mfa_temp_token_invalid` before anything is spent, and bearer delivery answers it as before), and the cookies are cleared only when the request succeeded, so a wrong MFA code or
-  a store that cannot write leaves the session usable. `PlatformOriginGuard` (exported) refuses a state-changing cross-site request,
-  and a same-site or header-less one whose `Origin` (or `Referer` origin) is not in `platform.trustedOrigins`,
-  with `403 auth.untrusted_origin`, a body that is not JSON with `415` (documented in the OpenAPI document of cookie delivery only, refresh and logout included). `JwtPlatformGuard` applies the same origin check; the JSON requirement is `PlatformOriginGuard`'s alone.
-  On the platform routes it replaces the dashboard's `TrustedOriginGuard`: in cookie delivery `cookies.trustedOrigins`
-  is not asked for as well, and in bearer delivery the dashboard check applies as before.
-  Boot fails when cookie delivery has no `trustedOrigins`, when a `trustedOrigins` entry is not a bare origin
-  (scheme, host and non-default port only), when a platform cookie name collides with a dashboard
-  one, when a cookie path does not start with `/` or has an empty segment (one trailing slash is allowed), when `tokenDelivery` is set without `platform.enabled`, or when `refreshCookiePath`, `mfaTempCookiePath` or
-  `accessCookiePath` does not reach into its routes; under a Nest global prefix or a version
-  segment write the whole path (`/api/auth/platform`), as the library cannot see the prefix. A path that is only
-  the prefix (`/api`) is refused, because the library cannot tell it from a mistake. Cookie delivery logs one warning at boot about `cookie-parser`. New
-  exports: `PlatformCookieAuthResponse`, `PlatformCookieMfaRequiredResponse`, and the default cookie names from
-  `@bymax-one/nest-auth/shared`. The OpenAPI document gains two cookie security schemes in cookie delivery only.
-  This is **wire contract version 17**: `platformLogin` names the cookie delivery and a new `platformCookies` block pins the cookie names, attributes and default paths, so a backend that pins the version can tell.
-  **Apply to a consumer:** none. The default is `'bearer'`, and every platform response, and the OpenAPI document,
-  is unchanged without the option.
 - A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
   while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
   that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a
@@ -303,6 +548,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
   answer 400 for a value outside 1 to 100; the comment now says so. No behavior changes.
+- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
+  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
+  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
+  rows before it pages and the read reaches the last page. The service stays correct on a store that
+  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
+  derived backend:** see the **Breaking** entry under Breaking.
 
 ## [1.10.0] - 2026-12-20
 
@@ -311,20 +562,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `POST /platform/mfa/challenge` answers `auth.mfa_temp_token_invalid` to `{"mfaTempToken":null}`; it
   answered `500 auth.internal`. A spec now posts `null` into every optional field of every body DTO.
   **Apply to a derived backend:** none.
-- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
-  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
-  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
-  rows before it pages and the read reaches the last page. The service stays correct on a store that
-  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
-  derived backend:** see the **Breaking** entry under Changed.
 
 ### Changed
 
-- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
-  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
-  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
-  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
-  only `deleted`.
 - Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
   attempts in a row lose to a concurrent write; they answered `500 auth.internal`. **Apply to a derived
   backend:** none, unless a client treats that 500 as a retry signal.
@@ -7318,7 +7558,9 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/bymaxone/nest-auth/compare/v1.12.0...v1.12.1
+[1.12.0]: https://github.com/bymaxone/nest-auth/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/bymaxone/nest-auth/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/bymaxone/nest-auth/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/bymaxone/nest-auth/compare/v1.8.4...v1.9.0

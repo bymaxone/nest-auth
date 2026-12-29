@@ -54,7 +54,8 @@ const NOT_A_SCHEME: ReadonlySet<string> = new Set([
   'bymax_auth_logins_total',
   'bymax_auth_refresh_total',
   'bymax_auth_mfa_verifications_total',
-  'bymax_auth_bruteforce_lockouts_total'
+  'bymax_auth_bruteforce_lockouts_total',
+  'bymax_auth_tenant_refusals_total'
 ])
 
 /** The scheme table's header cell, which is how it is found rather than by line number. */
