@@ -607,7 +607,7 @@ export interface IAuthHooks {
    */
   onApiKeyLifecycle?(event: ApiKeyLifecycleEvent, context?: HookContext): Promise<void> | void
 
-  /** Audits an administrative write ({@link AdminAuditEvent}), awaited before it; `auth.tenant.deletion_due` follows no write and comes from a lookup (3 s wait). Absent: writes are refused. */
+  /** Audits an administrative write ({@link AdminAuditEvent}), awaited before it; `auth.tenant.deletion_due` follows no write and comes from a lookup, after the row is read again from the registry (3 s for that read, 3 s for the hook); the host reads the tenant again right before it purges, since a cancel can land in between. Absent: writes are refused. */
   onAdminAction?(event: AdminAuditEvent, context?: HookContext): Promise<void> | void
 
   /**

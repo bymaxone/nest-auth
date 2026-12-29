@@ -8,10 +8,11 @@
 import { Logger } from '@nestjs/common'
 
 import { stubOf } from '../__tests__/stub-of'
+import type { AuthTenant } from '../interfaces/tenant-registry.interface'
 import type { AdminAuditEvent } from '../interfaces/admin-audit.interface'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
-import { forgetDeletionDue, reportDeletionDue } from './tenant-deletion-due'
+import { forgetDeletionDue, reportDeletionDue as report } from './tenant-deletion-due'
 import type { GateTenant } from './tenant-registry-cache'
 
 const NOW = new Date('2026-06-01T00:00:00Z')
@@ -62,6 +63,26 @@ function store(): Store {
 }
 
 const logger = new Logger('test')
+
+type Read = (id: string) => Promise<AuthTenant | null>
+
+/** A registry that holds the very row the lookup read. */
+const agreeing =
+  (tenant: GateTenant): Read =>
+  () =>
+    Promise.resolve(tenant as unknown as AuthTenant)
+
+/** Reports with a registry that, unless the case says otherwise, agrees with the row the lookup read. */
+function reportDeletionDue(
+  redis: AuthRedisService,
+  hooks: IAuthHooks | undefined,
+  log: Logger,
+  tenant: GateTenant,
+  now: Date,
+  read: Read = agreeing(tenant)
+): Promise<void> {
+  return report(redis, hooks, log, read, tenant, now)
+}
 
 function hooksOf(events: AdminAuditEvent[], fails = false): IAuthHooks {
   return {
@@ -123,6 +144,72 @@ describe('reportDeletionDue', () => {
 
     expect(events).toEqual([])
     expect(s.keys.size).toBe(0)
+  })
+
+  // Scenario: the cache holds a row due at DUE, but the registry no longer agrees: the deletion was cancelled,
+  // moved to a later instant, the tenant is gone, or the read fails. Expected: no event, no marker of ninety
+  // days, the claim left to expire, and a lookup that answers normally.
+  describe('a cached row the registry does not confirm', () => {
+    const held = (patch: Partial<GateTenant>): Read => agreeing(row(patch))
+    it.each([
+      ['the tenant is active again', held({ status: 'active', deletionScheduledFor: null })],
+      [
+        'the deletion moved to a later instant',
+        held({ deletionScheduledFor: new Date(NOW.getTime() + 86_400_000) })
+      ],
+      ['the registry has no such tenant', () => Promise.resolve(null)],
+      ['the registry answers another tenant', held({ id: 'other-id' })],
+      [
+        'the registry answers an instant that is not a Date',
+        held({ deletionScheduledFor: 5 as never })
+      ],
+      ['the read rejects', () => Promise.reject(new Error('db down'))]
+    ])('reports nothing when %s', async (_name, read) => {
+      const s = store()
+      const events: AdminAuditEvent[] = []
+
+      await expect(
+        reportDeletionDue(s.redis, hooksOf(events), logger, row(), NOW, read)
+      ).resolves.toBeUndefined()
+
+      expect(events).toEqual([])
+      expect([...s.keys.values()].every((m) => m.ttl === 60)).toBe(true)
+    })
+
+    it('reports nothing when the read hangs past the deadline', async () => {
+      jest.useFakeTimers()
+      try {
+        const s = store()
+        const events: AdminAuditEvent[] = []
+        const lookup = reportDeletionDue(
+          s.redis,
+          hooksOf(events),
+          logger,
+          row(),
+          NOW,
+          () => new Promise(() => undefined)
+        )
+
+        await jest.advanceTimersByTimeAsync(3000)
+        await expect(lookup).resolves.toBeUndefined()
+
+        expect(events).toEqual([])
+        expect([...s.keys.values()]).toEqual([{ value: '1', ttl: 60 }])
+        expect(logged()).toBe(1)
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it('reports once when the registry agrees', async () => {
+      const events: AdminAuditEvent[] = []
+      const read = jest.fn(agreeing(row()))
+
+      await reportDeletionDue(store().redis, hooksOf(events), logger, row(), NOW, read)
+
+      expect(read).toHaveBeenCalledWith('acme-id')
+      expect(events).toHaveLength(1)
+    })
   })
 
   it('reports at the instant itself', async () => {

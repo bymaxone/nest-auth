@@ -195,7 +195,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     } else {
       found = checked(await pinned(this.cache.findByDomain(host)))
     }
-    await pinned(this.noteDue(found))
+    await pinned(this.noteDue(this.cache, found))
     return checked(found)
   }
 
@@ -220,9 +220,18 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async noteDue(tenant: GateTenant | null): Promise<void> {
+  private async noteDue(cache: TenantRegistryCache, tenant: GateTenant | null): Promise<void> {
     if (tenant === null) return
-    await pinned(reportDeletionDue(this.redis, this.hooks, this.logger, tenant, new Date()))
+    await pinned(
+      reportDeletionDue(
+        this.redis,
+        this.hooks,
+        this.logger,
+        (id) => cache.readStore(id),
+        tenant,
+        new Date()
+      )
+    )
   }
 
   /**
@@ -286,7 +295,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     try {
       const found = await pinned(this.cache.findById(tenantId))
       reason = observedReason(found)
-      await pinned(this.noteDue(found))
+      await pinned(this.noteDue(this.cache, found))
     } catch (error: unknown) {
       this.tally?.tenantRefusal('registry_unavailable')
       logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)

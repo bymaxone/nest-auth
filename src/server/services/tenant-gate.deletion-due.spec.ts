@@ -119,6 +119,24 @@ describe('TenantGateService — deletion due', () => {
     expect(actions).toEqual(['auth.tenant.deletion_due'])
   })
 
+  // Scenario: the cache holds the pending row; the registry then stores a cancel the cache never saw.
+  // Expected: the instant passes, the lookup still answers, and nothing is reported.
+  it('does not report a deletion the registry no longer holds', async () => {
+    const { hooks, actions } = reports()
+    const registry = await pending(new Date(Date.now() + 200))
+    const { gate } = gateOf(optionsOf(OBSERVE), registry, hooks)
+    await gate.assertUsable('acme-id')
+    await updated(registry, 'acme-id', { status: 'active', deletionScheduledFor: null })
+    jest.useFakeTimers({ now: Date.now() + 1000, doNotFake: ['nextTick', 'setImmediate'] })
+    try {
+      await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
+    } finally {
+      jest.useRealTimers()
+    }
+
+    expect(actions).toEqual([])
+  })
+
   it('does not report an instant still ahead', async () => {
     const { hooks, actions } = reports()
     const { gate } = gateOf(

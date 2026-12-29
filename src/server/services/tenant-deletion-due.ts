@@ -9,6 +9,13 @@
  * answer in that time is logged, writes no marker and leaves the claim to expire, so it is reported again,
  * and a lookup is delayed by at most that long. A lookup never fails because of the report.
  *
+ * The row a lookup read can come from the cache, which may still hold a deletion that has since been
+ * cancelled or moved. Once a lookup holds the claim it reads the row again from the registry, within
+ * {@link TENANT_STORE_DEADLINE_MS}, and reports only when the registry still holds that tenant pending
+ * deletion at the same instant; any other row, no row, or a read that fails or is late reports nothing,
+ * writes no marker and leaves the claim to expire. A lookup is therefore delayed by at most the store
+ * read plus the wait for the hook.
+ *
  * @layer Services
  */
 
@@ -16,10 +23,11 @@ import type { LoggerService } from '@nestjs/common'
 
 import { sha256 } from '../crypto/secure-token'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type { AuthTenant } from '../interfaces/tenant-registry.interface'
 import { logStore } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { awaiting, pinned, withDeadline } from '../utils/settle'
-import type { GateTenant } from './tenant-registry-cache'
+import { TENANT_STORE_DEADLINE_MS, type GateTenant } from './tenant-registry-cache'
 
 /** How long one lookup holds the right to report, in seconds. */
 const CLAIM_SECONDS = 60
@@ -62,6 +70,7 @@ export async function forgetDeletionDue(
  * @param redis - The store holding the markers.
  * @param hooks - The host's hooks; one without `onAdminAction` reports nothing.
  * @param logger - Where a failure is logged.
+ * @param read - Reads one tenant from the registry itself, never from the cache.
  * @param tenant - What a lookup read.
  * @param now - The instant to compare with.
  */
@@ -69,6 +78,7 @@ export async function reportDeletionDue(
   redis: AuthRedisService,
   hooks: IAuthHooks | undefined,
   logger: Pick<LoggerService, 'log' | 'warn' | 'error'>,
+  read: (id: string) => Promise<AuthTenant | null>,
   tenant: GateTenant,
   now: Date
 ): Promise<void> {
@@ -79,6 +89,16 @@ export async function reportDeletionDue(
     if (scheduledFor.getTime() > now.getTime() || notify === undefined) return
     const key = markerKey(tenant.id, scheduledFor)
     if (!(await pinned(redis.setIfAbsent(key, '1', CLAIM_SECONDS)))) return
+    const held = (await awaiting(withDeadline(() => read(tenant.id), TENANT_STORE_DEADLINE_MS)))
+      .value
+    if (
+      held === null ||
+      held.id !== tenant.id ||
+      held.status !== 'pending_deletion' ||
+      !(held.deletionScheduledFor instanceof Date) ||
+      held.deletionScheduledFor.getTime() !== scheduledFor.getTime()
+    )
+      return
     const answered = await awaiting(
       withDeadline(
         async () =>
