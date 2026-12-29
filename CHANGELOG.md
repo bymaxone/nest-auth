@@ -128,12 +128,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     under the request) is declared with the others.
   - The public route `POST account/delete/cancel` (`AUTH_ACCOUNT_ROUTES.cancelDeletion`, client
     `cancelAccountDeletion`) withdraws a scheduled deletion on the account's own proof: e-mail, password and, for
-    an account with a second factor, its code. Every refusal of the password step answers alike and counts toward
+    an account with a second factor, its code. A wrong password, an unknown address and an account without one answer alike and count toward
     the sign-in lockout; a wrong second-factor code counts toward the sign-in challenge's attempt limit. An
     account that signed up through a provider sets a password through password reset first. It has its own
-    throttle row, `accountDeletionCancel`, and is listed in the strict request-encoding routes of the wire
-    contract. Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whether the second factor
-    then answers or not (a missing, wrong, replayed or locked code included), and a complete proof also leaves
+    throttle row, `accountDeletionCancel`. Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whatever the second factor
+    then answers, and a complete proof also leaves
     `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`, whether or not a deletion was scheduled. Both carry the tenant and the
     account and never the address. The answer is the same `204` whether or not a deletion was scheduled, and `409 auth.account_state_conflict` once the
     final deletion has begun. With `events.mode: 'required'`, a cancel can clear the date and
