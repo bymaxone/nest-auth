@@ -284,6 +284,28 @@ describe('scheduled account deletion, withdrawn over HTTP (E2E)', () => {
 
     expectAuthError(await cancel(target, account.email), 'auth.account_state_conflict')
   })
+
+  // Scenario: the account's status changes between the check and the write that schedules the
+  // deletion. Expected: 409 `auth.account_state_conflict`, which the route declares, and no date.
+  it('answers a conflict when the status changes while the deletion is scheduled', async () => {
+    const http = target.app.getHttpServer()
+    const registered = await request(http).post('/register').send({
+      email: 'racing@example.com',
+      password: PASSWORD,
+      name: 'Racing User',
+      tenantId: TENANT
+    })
+    const { accessToken, user } = registered.body as { accessToken: string; user: { id: string } }
+    jest.spyOn(repo, 'scheduleDeletion' as never).mockResolvedValueOnce('status_changed' as never)
+
+    const res = await request(http)
+      .post('/account/delete')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ password: PASSWORD })
+
+    expectAuthError(res, 'auth.account_state_conflict')
+    expect(repo.users.get(user.id)?.deletionScheduledAt ?? null).toBeNull()
+  })
 })
 
 describe('scheduled account deletion of an account with no password (E2E)', () => {
