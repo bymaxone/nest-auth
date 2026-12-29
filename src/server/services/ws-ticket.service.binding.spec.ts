@@ -160,7 +160,8 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
   })
 
   // A registry that cannot answer is an outage the caller can retry, not a ticket to call invalid: the 503
-  // reaches the caller, and the log says the lookup failed (an error: the caller is refused, not served without it) rather than that the binding refused.
+  // reaches the caller, and the log says the lookup failed (an error: the caller is refused, not served
+  // without it) rather than that the binding refused.
   it.each([
     ['the tenant registry', AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE],
     ['Redis', AUTH_ERROR_CODES.SERVICE_UNAVAILABLE]
