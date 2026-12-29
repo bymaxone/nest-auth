@@ -135,15 +135,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     contract. Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whether the second factor
     then answers or not (a missing, wrong, replayed or locked code included), and a complete proof also leaves
     `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`, whether or not a deletion was scheduled. Both carry the tenant and the
-    account and never the address. The answer to the caller is the same either way. With `events.mode: 'required'`, a cancel can clear the date and
+    account and never the address. The answer is the same `204` whether or not a deletion was scheduled, and `409 auth.account_state_conflict` once the
+    final deletion has begun. With `events.mode: 'required'`, a cancel can clear the date and
     then answer `503`; the repeat answers `204` and records no event.
   - `AccountDeletionService.cancel(ref, context?)`, which withdraws a deletion without a proof for a caller that
     already holds one, and `AccountDeletionService.finalizeDue(ref, context?)`, which a host job calls for each
     account whose date has passed. It answers `deleted`, `not_found`, `not_scheduled`, `not_due` or `blocked`.
   - The hooks `onAccountDeletionScheduled` and `onAccountDeletionCancelled`, with the types
     `ScheduledDeletionAccount` and `CancelledDeletionAccount`.
-    **Apply to a derived backend:** a host that enables a grace period must answer `202` in its client and give a
-    person without a password a way to reach password reset; lowering `graceDays` to `0` later leaves already
+    **Apply to a derived backend:** a host that enables a grace period must have its client accept `202` as well as
+    `204` and give a person without a password a way to reach password reset; lowering `graceDays` to `0` later leaves already
     scheduled accounts scheduled, and `cancel` and `finalizeDue` still need the three repository methods.
   - A workspace ownership hand-over, including the one a deletion asks for, refuses a receiver whose account is
     scheduled for deletion (`auth.validation`, naming `userId`).
