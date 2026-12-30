@@ -114,7 +114,8 @@ function build(overrides: {
     options: optionsOf(central, overrides.resolver),
     invitations: overrides.invitations ?? null,
     redis: partial<RedeemDeps['redis']>({ getdel }),
-    logger: new Logger('t')
+    logger: new Logger('t'),
+    tenantGate: null
   }
   return { deps, getdel, findById, issueMfaTempToken, readEpoch, warn }
 }
