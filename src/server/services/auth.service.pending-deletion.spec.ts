@@ -60,6 +60,19 @@ describe('AuthService for an account scheduled for deletion', () => {
     expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
   })
 
+  it('carries the stored due date in the refusal of a rotation', async () => {
+    const { service } = build(scheduled)
+
+    await expect(service.refresh('old-refresh', '1.2.3.4', 'Browser')).rejects.toMatchObject({
+      response: {
+        error: {
+          code: AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION,
+          details: { deleteAfter: DUE.toISOString() }
+        }
+      }
+    })
+  })
+
   it('refuses a password-less session', async () => {
     const { service, tokens } = build(scheduled)
 
