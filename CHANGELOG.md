@@ -65,8 +65,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   row, ends the older sessions and, when the eviction row is refused, removes the session it opened and answers
   `503` with no token and without `onNewSession`; a removal that fails is logged and the session expires on its own.
   **Apply to a derived backend:** nothing is required. A host that enabled `events` receives these rows, so the
-  log grows by one row per revocation: the rows count revocations, not user actions, so a logout stores one
-  `sessions_revoked` row beside its `logout` row. A host that wants fewer rows leaves `sessions_revoked` out of
+  log grows by one row per revocation: the rows count revocations, not user actions, so a logout stores
+  `sessions_revoked` rows beside its `logout` row. A host that wants fewer rows leaves `sessions_revoked` out of
   `events.types`.
 - The authentication event port, account events: the module now records `email_verified`, `unlock`,
   `password_changed`, `password_reset` and `email_changed` on the dashboard plane, with the same options and
