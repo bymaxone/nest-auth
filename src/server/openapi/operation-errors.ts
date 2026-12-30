@@ -441,6 +441,7 @@ export const OPERATION_ERRORS: Readonly<
       'accountStatus',
       'auth.invalid_credentials',
       'auth.account_locked',
+      'auth.reauthentication_required',
       'auth.email_already_exists'
     ],
     'EmailChangeController.confirmChange': [

@@ -9,6 +9,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import type { AuthException } from '../errors/auth-exception'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import type { ReauthenticationService } from './reauthentication.service'
+import { realReauthentication } from './__tests__/real-reauthentication'
 import { WorkspaceCallerService } from './workspace-caller.service'
 
 const SID = '11111111-2222-4333-8444-555555555555'
@@ -122,6 +123,39 @@ describe('WorkspaceCallerService', () => {
         AUTH_ERROR_CODES.TOKEN_INVALID
       )
       expect(assertReauthenticated).not.toHaveBeenCalled()
+    })
+  })
+
+  // Scenario: the account stores an empty string for "no password". Expected: the real re-proof
+  // takes the recent sign-in for its proof, and asks for one when there is none. Why: every other
+  // flow reads the empty string as "none", so a sign-in must not be answered with invalid_credentials.
+  describe('an account that stores an empty hash, through the real re-proof', () => {
+    const build = (recent: boolean): { service: WorkspaceCallerService; compare: jest.Mock } => {
+      const real = realReauthentication(recent)
+      return {
+        service: new WorkspaceCallerService(
+          {
+            findById: jest.fn().mockResolvedValue({ ...USER, passwordHash: '' })
+          } as Partial<IUserRepository> as IUserRepository,
+          real.service
+        ),
+        compare: real.compare
+      }
+    }
+
+    it('passes on a recent sign-in without comparing a password', async () => {
+      const { service, compare } = build(true)
+
+      await expect(service.reauthenticate(CALLER, undefined)).resolves.toBeUndefined()
+      expect(compare).not.toHaveBeenCalled()
+    })
+
+    it('asks for a recent sign-in when there is none', async () => {
+      const { service } = build(false)
+
+      await expect(codeOf(service.reauthenticate(CALLER, undefined))).resolves.toBe(
+        AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED
+      )
     })
   })
 })

@@ -341,6 +341,7 @@
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
+        "auth.reauthentication_required",
         "auth.untrusted_origin"
       ],
       "409": ["auth.email_already_exists"],

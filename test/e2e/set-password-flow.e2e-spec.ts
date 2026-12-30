@@ -36,9 +36,16 @@ describe('set password flow (E2E)', () => {
     const boot = await bootstrapTestApp(
       {},
       {
-        controllers: { auth: true, passwordReset: true, sessions: true },
+        controllers: { auth: true, passwordReset: true, sessions: true, emailChange: true },
         extraModuleProviders: [
-          { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: createMockEmailProvider() }
+          {
+            provide: BYMAX_AUTH_EMAIL_PROVIDER,
+            useValue: {
+              ...createMockEmailProvider(),
+              sendEmailChangeVerification: async (): Promise<void> => undefined,
+              sendEmailChangedNotification: async (): Promise<void> => undefined
+            }
+          }
         ]
       }
     )
@@ -169,6 +176,22 @@ describe('set password flow (E2E)', () => {
 
     expectAuthError(res, 'auth.reauthentication_required')
     expect(repo.users.get(id)!.passwordHash).toBeNull()
+  })
+
+  // Scenario: an account with no password asks to change its address from a session minted without
+  // a sign-in. Expected: 403 auth.reauthentication_required and no change recorded. Why: with no
+  // password to present, the recent sign-in is the only proof, and this session has none.
+  it('refuses an address change from a session that came from no sign-in', async () => {
+    const { id } = await passwordlessAccountOnTwoDevices()
+    const minted = await app.get(AuthService).issueTokensForUserId(id, TENANT, '127.0.0.1', 'jest')
+
+    const res = await request(app.getHttpServer())
+      .post('/email/change')
+      .set('Authorization', `Bearer ${minted.accessToken}`)
+      .send({ newEmail: 'moved@example.com' })
+
+    expectAuthError(res, 'auth.reauthentication_required')
+    expect(repo.users.get(id)!.email).toBe(EMAIL)
   })
 
   describe('with a breach checker that knows the password', () => {

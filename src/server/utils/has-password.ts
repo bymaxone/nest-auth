@@ -1,10 +1,12 @@
 /**
  * @fileoverview The one definition of "this account has a password".
  *
- * Every flow that branches on it reads this predicate: the set-password route, the address change
- * and its fingerprint, the re-authentication argument and the `hasPassword` field of the account
- * view. A host may store the absence as `null`, `undefined` or an empty string, and each of them
- * means "none", as the login and the reset flow already treat them.
+ * The flows that act on the absence read this predicate: the set-password route, the address change
+ * and its fingerprint, the re-authentication argument of the dashboard plane (MFA setup, account
+ * deletion, the workspace caller) and the `hasPassword` field of the account view. The login, the
+ * reset flow and the held-credential check apply the same truthiness test to the hash. A host
+ * stores the absence as `null` or as an empty string, and each means "none"; a record that omits
+ * the field is refused by the guarded repository before any flow reads it.
  *
  * @layer Utility
  */

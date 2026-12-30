@@ -5,7 +5,9 @@
  */
 
 import { sha256 } from '../crypto/secure-token'
+import type { AuthUser } from '../interfaces/user-repository.interface'
 import { parseJson } from '../utils/captured-builtins'
+import { passwordHashOrNull } from '../utils/has-password'
 
 /**
  * Stored payload for a pending address change, kept in Redis under `ec:{sha256(token)}`.
@@ -81,10 +83,11 @@ export function parseEmailChangeContext(raw: string): EmailChangeContext | null 
  */
 export function isBoundToPassword(
   context: EmailChangeContext,
-  user: { passwordHash: string | null }
+  user: Pick<AuthUser, 'passwordHash'>
 ): boolean {
   const stored = context.passwordFingerprint
-  if (stored === '' && user.passwordHash === null) return true
-  const current = user.passwordHash === null ? null : sha256(user.passwordHash)
+  const hash = passwordHashOrNull(user)
+  if (stored === '' && hash === null) return true
+  const current = hash === null ? null : sha256(hash)
   return stored === current
 }
