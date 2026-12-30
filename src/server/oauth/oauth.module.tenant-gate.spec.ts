@@ -40,7 +40,8 @@ const RECORD = JSON.stringify({
   oauthLogin: { linkedBySubject: true, emailClaimed: true }
 })
 
-async function boot() {
+/** A registry holding one suspended tenant. */
+async function suspendedRegistry() {
   const { registry } = createInMemoryTenantRegistry()
   await registry.create({
     id: 'acme-id',
@@ -53,7 +54,12 @@ async function boot() {
     deletionScheduledFor: null,
     metadata: {}
   })
-  const redis = {
+  return registry
+}
+
+/** A Redis client that answers the state script with a stored record and everything else with success. */
+function redisProvider() {
+  return {
     provide: BYMAX_AUTH_REDIS_CLIENT,
     useValue: {
       ping: jest.fn().mockResolvedValue('PONG'),
@@ -64,6 +70,11 @@ async function boot() {
       )
     }
   }
+}
+
+async function boot() {
+  const registry = await suspendedRegistry()
+  const redis = redisProvider()
   const options = {
     jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
     roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },

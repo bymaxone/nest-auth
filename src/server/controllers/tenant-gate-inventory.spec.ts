@@ -397,6 +397,21 @@ function watchedUsers(): { repo: Record<string, jest.Mock>; calls: jest.Mock[] }
   return { repo, calls: Object.values(repo) }
 }
 
+/** Stands in for the host's cookie parsing. */
+function cookieParsing(
+  req: { headers: { cookie?: string }; cookies?: Record<string, string> },
+  _res: unknown,
+  next: () => void
+): void {
+  req.cookies = Object.fromEntries(
+    (req.headers.cookie ?? '')
+      .split(';')
+      .map((pair) => pair.trim().split('='))
+      .filter((pair): pair is [string, string] => pair[0] !== '' && pair[1] !== undefined)
+  )
+  next()
+}
+
 /** Boots the module over a registry, then sets the resolved mode to `enforce`. */
 async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Promise<Booted> {
   const redis = new RedisMock()
@@ -432,22 +447,7 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
   const module = await Test.createTestingModule({ imports: [auth] }).compile()
   const app = module.createNestApplication({ logger: false })
   app.useGlobalFilters(new AuthExceptionFilter())
-  // The host owns cookie parsing; this stands in for it.
-  app.use(
-    (
-      req: { headers: { cookie?: string }; cookies?: Record<string, string> },
-      _res: unknown,
-      next: () => void
-    ) => {
-      req.cookies = Object.fromEntries(
-        (req.headers.cookie ?? '')
-          .split(';')
-          .map((pair) => pair.trim().split('='))
-          .filter((pair): pair is [string, string] => pair[0] !== '' && pair[1] !== undefined)
-      )
-      next()
-    }
-  )
+  app.use(cookieParsing)
   await app.init()
   // The option validator refuses `enforce`, so it is set on the resolved options, which the gate
   // reads on every call.
