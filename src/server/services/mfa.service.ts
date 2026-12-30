@@ -232,9 +232,9 @@ export class MfaService {
     // `verify-enable` means the attacker cannot even obtain a secret they control, at the cost of
     // one prompt for the user.
     //
-    // An account with no local password (provisioned through OAuth) has nothing to re-authenticate
-    // against here, and refusing it would make MFA unreachable for those users. Their credential
-    // is the provider's, which this library cannot re-verify inline.
+    // An account with no local password (provisioned through OAuth) has no password to prove, and
+    // refusing it would make MFA unreachable for those users. Its proof is the session's recent
+    // real sign-in mark, which `sid` names; the provider's credential cannot be re-verified inline.
     const proof = this.reauthentication.assertReauthenticated(
       context,
       userId,
