@@ -35,7 +35,7 @@ import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { announceLogin, recordLogin } from '../utils/announce-login'
-import { logoutNotice } from '../utils/announce-logout'
+import { closeLogout, logoutNotice } from '../utils/announce-logout'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
@@ -55,7 +55,6 @@ import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
 import { assertRevocableTenant, revokeEverySession } from '../utils/session-revocation'
 import { detached, checked, pinned, PinnedAll } from '../utils/settle'
-import { raiseFirst } from '../utils/settle-writes'
 import { readStampedEpoch } from '../utils/stamped-epoch'
 import { tenantScoped } from '../utils/tenant-scoped'
 import {
@@ -572,15 +571,9 @@ export class AuthService {
 
     // The hooks name who was signed out, so they fire only when the session or the marker said who.
     const announced = await pinned(
-      notice.guard(async () => {
-        raiseFirst([...failures, ...unread])
-        return (
-          userId !== '' &&
-          (await pinned(
-            settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
-          ))
-        )
-      })
+      closeLogout(notice, [...failures, ...unread], userId !== '', () =>
+        settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
+      )
     )
     await pinned(announced ? notice.completed() : notice.settled())
 

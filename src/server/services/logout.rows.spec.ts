@@ -1,6 +1,7 @@
 /**
  * @fileoverview A logout answers only once every `sessions_revoked` row it started has settled, on
- * every exit and on both planes, with `events.mode: 'required'`.
+ * every exit that starts one and on both planes, with `events.mode: 'required'`. An unreadable
+ * record names no account, so that exit starts no row; its case shows the logout still answers.
  *
  * Built over the real recorder and the real `logoutNotice`: a row is held pending, the logout is
  * observed not to have answered, and only then is the row released.
@@ -19,6 +20,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
 
+const FAMILY = '0f8fad5b-d9cb-469f-a165-70867728950e'
 const OWNER = { userId: 'user-1', tenantId: 'tenant-1' as string | undefined }
 const STORE_REFUSED = new Error('store refused the row')
 const WRITE_REFUSED = new Error('READONLY replica')
@@ -29,8 +31,13 @@ interface Plane {
   readonly live: string
   readonly marker: string
   readonly rest: string
+  readonly consumed: string
   readonly owner: { userId: string; tenantId: string | undefined }
-  readonly make: (events: AuthEventsRecorder, redis: Record<string, jest.Mock>) => Logout
+  readonly make: (
+    events: AuthEventsRecorder,
+    redis: Record<string, jest.Mock>,
+    hooks?: Record<string, jest.Mock>
+  ) => Logout
 }
 type Logout = () => Promise<string>
 
@@ -49,6 +56,7 @@ function heldRows(mode: 'required' | 'best-effort' = 'required') {
     events: new AuthEventsRecorder({ ...port, purge: jest.fn() } as never, options),
     release: (): void => waiting.forEach((row) => row.resolve()),
     refuse: (): void => waiting.forEach((row) => row.reject(STORE_REFUSED)),
+    releaseFirst: (): void => waiting[0]?.resolve(),
     started: (): number => waiting.length
   }
 }
@@ -57,7 +65,11 @@ function heldRows(mode: 'required' | 'best-effort' = 'required') {
 function store(plane: Plane, owned: string, over: Record<string, jest.Mock> = {}) {
   return {
     readSessionOwner: jest.fn((key: string) =>
-      Promise.resolve(key.startsWith(owned) ? plane.owner : { userId: '', tenantId: undefined })
+      Promise.resolve(
+        key.startsWith(owned)
+          ? { ...plane.owner, familyId: FAMILY }
+          : { userId: '', tenantId: undefined }
+      )
     ),
     get: jest.fn().mockResolvedValue(null),
     set: jest.fn().mockResolvedValue(undefined),
@@ -66,17 +78,23 @@ function store(plane: Plane, owned: string, over: Record<string, jest.Mock> = {}
     srem: jest.fn().mockResolvedValue(undefined),
     smembers: jest.fn().mockResolvedValue([]),
     revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined),
+    revokeFamily: jest.fn().mockResolvedValue({ sessionHashes: [] }),
     ...over
   }
 }
 
-const TOKENS = { verifyIgnoringExpiry: jest.fn().mockReturnValue({ jti: 'j', exp: 9e9 }) }
+const VERIFIED = { jti: 'j', exp: 9e9 }
+const TOKENS = {
+  verifyIgnoringExpiry: jest.fn().mockReturnValue(VERIFIED),
+  verifyPlatformIgnoringExpiry: jest.fn().mockReturnValue(VERIFIED)
+}
 
 const DASHBOARD: Plane = {
   name: 'dashboard',
   live: 'rt:',
   marker: 'lp:',
   rest: 'rp:',
+  consumed: 'cf:',
   owner: OWNER,
   make: (events, redis) => {
     const options = {
@@ -108,8 +126,9 @@ const PLATFORM: Plane = {
   live: 'prt:',
   marker: 'plp:',
   rest: 'prp:',
+  consumed: 'pcf:',
   owner: { userId: 'admin-1', tenantId: undefined },
-  make: (events, redis) => {
+  make: (events, redis, hooks) => {
     const options = {
       hmacKey: 'k'.repeat(64),
       previousHmacKeys: [],
@@ -123,11 +142,17 @@ const PLATFORM: Plane = {
       {} as never,
       redis as never,
       options as never,
-      null,
+      (hooks ?? null) as never,
       events
     )
     return () => service.logout('access', 'raw-refresh')
   }
+}
+
+/** Keeps the services' log lines out of the run. */
+function silenceLogger(): void {
+  for (const level of ['log', 'warn', 'error'] as const)
+    jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
 }
 
 /** How a call ended. */
@@ -154,26 +179,23 @@ function failure(error: unknown): { status: number; code: unknown } {
   return { status: error.getStatus(), code: body.error?.code }
 }
 
-describe.each([DASHBOARD, PLATFORM])('$name logout — rows the logout started', (plane) => {
-  beforeEach(() => {
-    for (const level of ['log', 'warn', 'error'] as const)
-      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
-  })
-  afterEach(() => jest.restoreAllMocks())
+/** Runs the logout, asserts it has not answered while the row is held, and returns the call. */
+async function held(
+  rows: ReturnType<typeof heldRows>,
+  call: Promise<string>
+): Promise<{ outcome: Promise<Ended> }> {
+  const outcome = endOf(call)
+  let early = 'pending'
+  void outcome.then(() => (early = 'settled'))
+  await new Promise((resolve) => setImmediate(resolve))
+  expect(rows.started()).toBeGreaterThan(0)
+  expect(early).toBe('pending')
+  return { outcome }
+}
 
-  /** Runs the logout, asserts it has not answered while the row is held, and returns the call. */
-  async function held(
-    rows: ReturnType<typeof heldRows>,
-    call: Promise<string>
-  ): Promise<{ outcome: Promise<Ended> }> {
-    const outcome = endOf(call)
-    let early = 'pending'
-    void outcome.then(() => (early = 'settled'))
-    await new Promise((resolve) => setImmediate(resolve))
-    expect(rows.started()).toBeGreaterThan(0)
-    expect(early).toBe('pending')
-    return { outcome }
-  }
+describe.each([DASHBOARD, PLATFORM])('$name logout — rows the logout started', (plane) => {
+  beforeEach(silenceLogger)
+  afterEach(() => jest.restoreAllMocks())
 
   // Scenario: a later write is refused after the session delete started its row. Expected: the
   // logout waits for the row before it raises the write's error, and the error is still that one
@@ -194,6 +216,11 @@ describe.each([DASHBOARD, PLATFORM])('$name logout — rows the logout started',
 
       expect((await outcome).rejected).toBe(WRITE_REFUSED)
       expect(typesOf(rows.append)).toEqual(['sessions_revoked'])
+      expect(redis.setRevocation).toHaveBeenCalledWith(
+        `rv:${VERIFIED.jti}`,
+        '1',
+        expect.any(Number)
+      )
     }
   )
 
@@ -246,16 +273,77 @@ describe.each([DASHBOARD, PLATFORM])('$name logout — rows the logout started',
     expect(typesOf(rows.append)).toEqual(['sessions_revoked'])
   })
 
-  // Scenario: best-effort mode, the row refused. Expected: the caller sees the same answer as
-  // before, the owner.
-  it('answers the owner in best-effort mode whatever the row does', async () => {
+  // Scenario: best-effort mode, the row started and still held when the logout answers.
+  // Expected: the logout answers the owner without waiting for it, and again after it is refused.
+  it('answers the owner in best-effort mode without waiting for the row', async () => {
     const rows = heldRows('best-effort')
     const redis = store(plane, plane.live)
 
-    const call = plane.make(rows.events, redis)()
+    const outcome = endOf(plane.make(rows.events, redis)())
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(rows.started()).toBe(1)
+    expect(await outcome).toEqual({ resolved: plane.owner.userId })
+
+    rows.refuse()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(typesOf(rows.append)).toEqual(['sessions_revoked', 'logout'])
+  })
+
+  // Scenario: the sign-in held a second session, so ending it starts a row of its own beside the
+  // one of the session that signed out. Expected: the logout waits for both, whichever is stored
+  // first, and a refusal of either answers 503.
+  it('waits for the rows the end of the sign-in started', async () => {
+    const rows = heldRows()
+    const redis = store(plane, plane.live, {
+      revokeFamily: jest.fn().mockResolvedValue({ sessionHashes: ['sibling-hash'] })
+    })
+    const { outcome } = await held(rows, plane.make(rows.events, redis)())
+    expect(rows.started()).toBe(2)
+
+    rows.releaseFirst()
     await new Promise((resolve) => setImmediate(resolve))
     rows.refuse()
 
-    expect(await call).toBe(plane.owner.userId)
+    expect(failure((await outcome).rejected).status).toBe(503)
+  })
+
+  // Scenario: the account of a rotated token cannot be read, so the logout ends only its access
+  // tokens and names no account. Expected: no row starts, so nothing waits, and the logout answers
+  // the read's own error.
+  it('answers the refused read when the record names no account, with no row started', async () => {
+    const rows = heldRows()
+    const unreadable = new Error('READONLY replica')
+    const redis = store(plane, 'none', {
+      get: jest.fn((key: string) =>
+        Promise.resolve(key.startsWith(plane.consumed) ? FAMILY : null)
+      ),
+      smembers: jest.fn().mockRejectedValue(unreadable)
+    })
+
+    const outcome = await endOf(plane.make(rows.events, redis)())
+
+    expect(outcome.rejected).toBe(unreadable)
+    expect(rows.started()).toBe(0)
+    expect(rows.append).not.toHaveBeenCalled()
+  })
+})
+
+describe('platform logout — the hook', () => {
+  beforeEach(silenceLogger)
+  afterEach(() => jest.restoreAllMocks())
+
+  // Scenario: the row is still held when the logout completes. Expected: `afterPlatformLogout` has
+  // fired by then, so the hook never waits for the event store.
+  it('fires afterPlatformLogout while a row is still held', async () => {
+    const rows = heldRows()
+    const hooks = { afterPlatformLogout: jest.fn() }
+    const redis = store(PLATFORM, PLATFORM.live)
+
+    const { outcome } = await held(rows, PLATFORM.make(rows.events, redis, hooks)())
+
+    expect(hooks.afterPlatformLogout).toHaveBeenCalledTimes(1)
+    expect(hooks.afterPlatformLogout.mock.calls[0]?.[0]).toBe(PLATFORM.owner.userId)
+    rows.release()
+    expect((await outcome).resolved).toBe(PLATFORM.owner.userId)
   })
 })

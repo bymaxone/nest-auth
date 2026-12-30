@@ -21,6 +21,7 @@ import {
   type RevocationRefusal
 } from './session-revocation'
 import { checked, pinned } from './settle'
+import { raiseFirst } from './settle-writes'
 
 /** The session a logout ended. */
 export interface EndedSession {
@@ -89,14 +90,6 @@ export function logoutNotice(
     announceSessionsRevoked(hooks, logger, event)
     rows.push(recordSessionsRevoked(events, event, undefined, ended.familyId || null))
   }
-  const refusalOfRows = async (): Promise<RevocationRefusal | undefined> => {
-    let first: RevocationRefusal | undefined
-    for (const row of rows) {
-      const refusal = await pinned(row)
-      first ??= refusal
-    }
-    return checked(first)
-  }
   const tell = (): void => {
     if (told) return
     told = true
@@ -115,21 +108,61 @@ export function logoutNotice(
       tell()
       if (plane === 'dashboard') announceLogout(hooks, logger, ended)
       const own = await pinned(settleLogoutRow(events, plane, ended))
-      const others = await pinned(refusalOfRows())
+      const others = await pinned(refusalOfRows(rows))
       raiseRefusal(checked(own ?? others))
     },
     settled: async (): Promise<void> => {
-      raiseRefusal(checked(await pinned(refusalOfRows())))
+      raiseRefusal(checked(await pinned(refusalOfRows(rows))))
     },
-    guard: async <T>(work: () => Promise<T>): Promise<T> => {
-      try {
-        return await pinned(work())
-      } catch (error: unknown) {
-        await pinned(refusalOfRows())
-        throw error
-      }
-    }
+    guard: <T>(work: () => Promise<T>): Promise<T> => guardRows(rows, work)
   }
+}
+
+/** Waits for every row, none skipped once one is refused, and returns the first refusal in start order. */
+async function refusalOfRows(
+  rows: ReadonlyArray<Promise<RevocationRefusal | undefined>>
+): Promise<RevocationRefusal | undefined> {
+  let first: RevocationRefusal | undefined
+  for (const row of rows) {
+    const refusal = await pinned(row)
+    first ??= refusal
+  }
+  return checked(first)
+}
+
+/** Runs `work`; when it throws, waits for every row and then throws the same error. */
+async function guardRows<T>(
+  rows: ReadonlyArray<Promise<RevocationRefusal | undefined>>,
+  work: () => Promise<T>
+): Promise<T> {
+  try {
+    return await pinned(work())
+  } catch (error: unknown) {
+    await pinned(refusalOfRows(rows))
+    throw error
+  }
+}
+
+/**
+ * Ends a logout's last writes: raises the first of `failures`, else claims the pending marker, and
+ * returns whether the logout is announced. Every row the notice started has settled before this
+ * answers or throws, and a row's refusal never replaces an error raised here.
+ *
+ * @param notice - The call's notice.
+ * @param failures - The failed writes, in order; the first is raised.
+ * @param named - Whether the session or the marker named an account; without one nothing is claimed.
+ * @param claim - Claims the marker; its answer is the result.
+ */
+export function closeLogout(
+  notice: LogoutNotice,
+  failures: readonly unknown[],
+  named: boolean,
+  claim: () => Promise<boolean>
+): Promise<boolean> {
+  return notice.guard(async () => {
+    raiseFirst(failures)
+    return named && (await pinned(claim()))
+  })
 }
 
 /** Stores the `logout` row, returning the event store's refusal instead of raising it. */

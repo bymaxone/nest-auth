@@ -32,7 +32,7 @@ import type {
 } from '../interfaces/platform-user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { logoutNotice, type LogoutNotice } from '../utils/announce-logout'
+import { closeLogout, logoutNotice, type LogoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { readLogoutOwner } from '../utils/logout-owner'
 import { platformUserAsSafeUser } from '../utils/mfa-safe-user'
@@ -51,7 +51,7 @@ import {
   revokeSparingOne
 } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
-import { raiseFirst, settleAfter, settleTogether, settleWrites } from '../utils/settle-writes'
+import { settleAfter, settleTogether, settleWrites } from '../utils/settle-writes'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
@@ -431,15 +431,9 @@ export class PlatformAuthService {
     const failures = await pinned(settleLogoutWrites(writes, keep))
 
     const announced = await pinned(
-      notice.guard(async () => {
-        raiseFirst([...failures, ...unread])
-        return (
-          userId !== '' &&
-          (await pinned(
-            settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
-          ))
-        )
-      })
+      closeLogout(notice, [...failures, ...unread], userId !== '', () =>
+        settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
+      )
     )
     if (announced) {
       const noted = notice.completed()

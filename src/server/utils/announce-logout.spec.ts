@@ -156,44 +156,88 @@ describe('logoutNotice — the logout row', () => {
 })
 
 describe('logoutNotice — the revocation rows', () => {
-  /** An event store whose `sessions_revoked` rows answer in turn: the first is refused, the second waits. */
-  const turns = () => {
-    const refused = new Error('first row refused')
-    const waiting: Array<() => void> = []
-    let calls = 0
+  /** A deferred row: the store answers it when the test says so. */
+  interface Row {
+    resolve: () => void
+    reject: (error: Error) => void
+  }
+  /** An event store whose `sessions_revoked` rows are held until released, and whose `logout` row answers at once. */
+  const held = (logoutRefusal?: Error) => {
+    const rows: Row[] = []
     const settle = jest.fn((row: unknown) => {
-      if ((row as { type: string }).type !== 'sessions_revoked') return Promise.resolve()
-      calls += 1
-      if (calls === 1) return Promise.reject(refused)
-      return new Promise<void>((resolve) => {
-        waiting.push(resolve)
-      })
+      if ((row as { type: string }).type === 'logout')
+        return logoutRefusal ? Promise.reject(logoutRefusal) : Promise.resolve()
+      return new Promise<void>((resolve, reject) => rows.push({ resolve, reject }))
     })
     const events = Object.assign(
       Object.create(AuthEventsRecorder.prototype) as AuthEventsRecorder,
       { settle }
     )
-    return { events, refused, release: (): void => waiting.forEach((resolve) => resolve()) }
+    return { events, rows }
   }
 
-  // Scenario: the first revocation row is refused while the second is still being stored.
-  // Expected: `completed` waits for the second and then raises the first refusal.
-  it('waits for every row after one is refused, then raises the first refusal', async () => {
-    const { events, refused, release } = turns()
+  /** Starts `completed` and reports how it ended, `'pending'` until it has. */
+  const watch = (call: Promise<void>) => {
+    const state: { outcome: unknown } = { outcome: 'pending' }
+    const done = call.then(
+      () => (state.outcome = 'resolved'),
+      (error: unknown) => (state.outcome = error)
+    )
+    return { state, done }
+  }
+  const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+  // Scenario: the first revocation row is refused while two more are still being stored.
+  // Expected: `completed` does not answer until the last of them settles.
+  it('waits for every row after one is refused', async () => {
+    const { events, rows } = held()
     const notice = logoutNotice(recording(), new Logger(), ended, 'dashboard', events)
     notice.signInEnded(['h2'])
     notice.signInEnded(['h3'])
+    const { state, done } = watch(notice.completed())
 
-    let outcome: unknown = 'pending'
-    const call = notice.completed().then(
-      () => (outcome = 'resolved'),
-      (error: unknown) => (outcome = error)
-    )
-    await new Promise((resolve) => setImmediate(resolve))
-    expect(outcome).toBe('pending')
+    rows[0]?.reject(new Error('first row refused'))
+    await settled()
+    expect(rows).toHaveLength(3)
+    expect(state.outcome).toBe('pending')
 
-    release()
-    await call
-    expect(outcome).toBe(refused)
+    rows[1]?.resolve()
+    rows[2]?.resolve()
+    await done
+    expect(state.outcome).toEqual(new Error('first row refused'))
+  })
+
+  // Scenario: two revocation rows are refused with different errors. Expected: the first one
+  // started is the error raised, not the last to settle.
+  it('raises the first refusal of two', async () => {
+    const { events, rows } = held()
+    const first = new Error('first row refused')
+    const notice = logoutNotice(recording(), new Logger(), ended, 'dashboard', events)
+    notice.signInEnded(['h2'])
+    notice.signInEnded(['h3'])
+    const { state, done } = watch(notice.completed())
+
+    rows[1]?.reject(new Error('second row refused'))
+    rows[0]?.reject(first)
+    rows[2]?.resolve()
+    await done
+
+    expect(state.outcome).toBe(first)
+  })
+
+  // Scenario: the `logout` row and a revocation row are refused with different errors.
+  // Expected: the `logout` row's error is the one raised.
+  it('raises the refusal of the logout row ahead of a revocation row', async () => {
+    const own = new Error('logout row refused')
+    const { events, rows } = held(own)
+    const notice = logoutNotice(recording(), new Logger(), ended, 'dashboard', events)
+    notice.signInEnded(['h2'])
+    const { state, done } = watch(notice.completed())
+
+    rows[0]?.reject(new Error('revocation row refused'))
+    rows[1]?.resolve()
+    await done
+
+    expect(state.outcome).toBe(own)
   })
 })
