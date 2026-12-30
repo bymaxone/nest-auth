@@ -57,7 +57,7 @@ describe('recordAfter', () => {
 describe('the client an account event stores', () => {
   const SUBJECT = { userId: 'user-1', plane: 'dashboard' as const, tenantId: 't-1', email: 'a@b.c' }
   const recorderOf = (settle: jest.Mock): AuthEventsRecorder =>
-    ({ settle }) as unknown as AuthEventsRecorder
+    ({ settle }) as Partial<AuthEventsRecorder> as AuthEventsRecorder
 
   // Scenario: a call with no request. Expected: the recorder receives an empty address and agent.
   it('hands the recorder an empty address and agent when the call has no request', async () => {
@@ -71,7 +71,7 @@ describe('the client an account event stores', () => {
 
   // Scenario: a request that carries no user-agent header. Expected: the agent is the empty string.
   it('reads an empty agent from a request without a user-agent header', () => {
-    const request = { ip: '203.0.113.9', headers: {}, socket: {} } as unknown as Request
+    const request = { ip: '203.0.113.9', headers: {}, socket: {} } as Request
 
     expect(requestClient(request).userAgent).toBe('')
   })
