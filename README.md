@@ -1584,12 +1584,14 @@ A deletion that fails before step 5 leaves the account in place, and a retry com
 
 ### Deleting an account after a grace period
 
-With `accountDeletion.graceDays` above `0` the same `POST /account/delete` schedules the deletion instead of performing it. It needs the three scheduling methods on your `IUserRepository` (`scheduleDeletion`, `cancelScheduledDeletion`, `beginDeletion`), which the module checks at boot, and the two columns `deletionScheduledAt` and `deletionStartedAt`. Steps 1 and 2 above run as before, and the sole-owner check runs before anything is written, so a missing workspace in `workspaces` still answers `409 auth.last_owner` with `details.workspaces` and changes nothing. Then:
+With `accountDeletion.graceDays` above `0` the same `POST /account/delete` schedules the deletion instead of performing it. It needs the three scheduling methods on your `IUserRepository` (`scheduleDeletion`, `cancelScheduledDeletion`, `beginDeletion`), which the module checks at boot, and the two columns `deletionScheduledAt` and `deletionStartedAt`. `beforeAccountDeletion` runs, and the sole-owner check runs before anything is written, so a missing workspace in `workspaces` answers `409 auth.last_owner` with `details.workspaces` and changes nothing. No membership is removed when the deletion is scheduled: they stay until it is finalized, so a cancel finds them in place. Then:
 
 1. Every session is revoked (`onSessionsRevoked` with `all_sessions_revoked`); a failure here stops the request and nothing is scheduled.
 2. `scheduleDeletion` writes the due date, `deleteAfter = now + graceDays`, only if the account's status is still the one that was read.
-3. The cached account status is dropped and the sessions are revoked once more; both are best effort and only log. The holder is mailed through `sendAccountDeletionScheduledNotification`, `onAccountDeletionScheduled` is told, and an `account_deletion_scheduled` event is recorded.
-4. The answer is `202 { "deleteAfter": "<ISO 8601>" }` with the auth cookies cleared. A repeat of the request answers `202` with the stored date and sends no second mail, hook or event, and still revokes the sessions.
+3. The cached account status is dropped and the sessions are revoked once more; both are best effort and only log. Then the entries of `workspaces` are applied. Only after that is the holder mailed through `sendAccountDeletionScheduledNotification`, `onAccountDeletionScheduled` told, and an `account_deletion_scheduled` event recorded.
+4. The answer is `202 { "deleteAfter": "<ISO 8601>" }` with the auth cookies cleared. A repeat of the request answers `202` with the stored date and sends no second mail, hook or event, and still revokes the sessions. A refused schedule (`auth.account_state_conflict`, `auth.token_invalid`) and a repeated one apply no entry.
+
+If an entry fails, the date is withdrawn, the entry's own error is answered, and no mail, hook or event goes out; entries applied before it stay applied. If the withdrawal itself fails, it is logged as the operation `scheduled_deletion_withdrawal` and the account stays scheduled: cancel it, then ask again.
 
 From then on the account cannot sign in or use a token (`403 auth.account_pending_deletion`; a sign-in's answer also carries `details.deleteAfter`), whatever its stored `status` says; the library never writes `status` for this. The account's API keys keep working until the deletion runs. A suspended or banned account keeps that status: a ban neither stops the deletion nor is lifted by a cancel.
 

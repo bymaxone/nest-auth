@@ -49,7 +49,7 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
   removed. Transfer ownership or schedule the workspace's deletion first.
 - **The request can settle them itself.** A `workspaces` array in the body of `POST /account/delete`
   (`[{ workspaceId, action: 'transfer' | 'delete', toUserId? }]`, at most 100) transfers ownership or
-  schedules deletion for the named workspaces before the memberships are removed. Every sole-owned
+  schedules deletion for the named workspaces before the memberships are removed; with a grace period they are applied after the date is written, and the memberships go when the deletion is finalized. Every sole-owned
   workspace must be named, or the answer is the same `409 auth.last_owner` and nothing is written.
   A request with a non-empty `workspaces` array from an account that solely owns more than 100 is refused that way, with `details.more: true`,
   because the list cannot name them all: settle some first, then send the request again.
@@ -64,7 +64,9 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
   (the caller is no longer an owner), `auth.workspace_not_found` (the workspace is gone or no longer
   active), `auth.workspace_pending_deletion` (it was scheduled meanwhile) or `auth.workspace_status_conflict`
   (it was suspended meanwhile). Entries applied before it
-  stay applied; send the same request again and they are skipped.
+  stay applied; send the same request again and they are skipped. With a grace period the sessions have
+  ended, so the caller signs in again first; if the date could not be withdrawn, the account stays scheduled, a
+  repeat that reaches the service answers the stored date and applies no entry, and the way back is a cancel.
 - **A suspended workspace keeps its data.** `finalizeDeletion` answers `not_pending` for it, and a workspace an
   operator reactivated is `active` with no schedule, so it stays `not_pending` until an owner schedules a deletion
   again. A member's `scheduleDeletion` or `restore` that loses a race to a suspension answers
