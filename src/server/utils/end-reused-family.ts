@@ -8,7 +8,7 @@ import type { Logger } from '@nestjs/common'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type { IAuthHooks, SessionsRevokedEvent } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import { observed } from '../observability/observed-outcome'
 import type { AuthRedisService } from '../redis/auth-redis.service'
@@ -16,7 +16,7 @@ import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { runDetached } from './run-detached'
 import { createEmptyHookContext } from './sanitize-headers'
 import { revokeSessionAccess } from './session-access'
-import { announceSessionsRevoked } from './session-revocation'
+import { announceSessionsRevoked, recordSessionsRevoked } from './session-revocation'
 import { pinned } from './settle'
 import { raiseFirst, settleWrites } from './settle-writes'
 
@@ -48,7 +48,9 @@ export interface ReusedFamily {
  * worse than an empty object a consumer can see is empty.
  *
  * @returns The refusal of the event store when that is all that went wrong, for the caller to raise
- *   after it has marked the replay; `undefined` otherwise. Any failure of the revocation itself is raised.
+ *   after it has marked the replay; `undefined` otherwise. Both rows, the `sessions_revoked` one and
+ *   the reuse, are attempted, and the first refusal is the one returned. Any failure of the
+ *   revocation itself is raised.
  */
 export async function endReusedFamily(
   redis: Pick<AuthRedisService, 'revokeFamily' | 'setRevocation'>,
@@ -70,16 +72,20 @@ export async function endReusedFamily(
   const failures = await pinned(
     settleWrites([(): Promise<void> => revokeSessionAccess(redis, kind, familyId, accessExpiresIn)])
   )
-  announceSessionsRevoked(hooks, logger, {
+  const revoked: SessionsRevokedEvent = {
     userId,
     ...(tenantId === undefined ? {} : { tenantId }),
     plane: kind,
     reason: 'refresh_reuse',
     ...(sessionHashes.length > 0 ? { sessionIds: sessionHashes } : {})
-  })
+  }
+  announceSessionsRevoked(hooks, logger, revoked)
   // Named on both planes: on the platform one this is the highest-privilege identity.
   logEvent(logger, 'AUTH_REFRESH_FAMILY_REVOKED', { plane: kind, familyId: outcome.familyId })
   announceReuse(hooks, logger, kind, { userId, familyId }, { ip, userAgent })
+  const revokedRow = await pinned(
+    recordSessionsRevoked(events, revoked, { ip, userAgent }, familyId)
+  )
   const refused = await pinned(
     storeReuse(events, {
       type: 'refresh_token_reuse',
@@ -94,7 +100,7 @@ export async function endReusedFamily(
   // A revocation failure is raised alone, and the refusal is handed back only when none failed: the family is
   // then ended, so the caller still marks the replay it detected before raising the 503.
   raiseFirst(failures)
-  return refused
+  return revokedRow ? revokedRow.refused : refused
 }
 
 /** The answer to a replayed token, marked as a reuse: the append's refusal from {@link endReusedFamily}, or the invalid-token one. */

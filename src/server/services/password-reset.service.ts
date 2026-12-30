@@ -35,9 +35,13 @@ import { sendWithLocale } from '../utils/email-locale'
 import { settleReproof } from '../utils/lockout-verdict'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
-import { endOtherSessions, sendPasswordChangedNotice } from '../utils/password-effects'
+import {
+  endAllSessions,
+  endOtherSessions,
+  sendPasswordChangedNotice
+} from '../utils/password-effects'
 import type { PasswordEffects } from '../utils/password-effects'
-import { recordAccountEvent, recordAfter, requestClient } from '../utils/record-account-event'
+import { recordAccountEvent, recordAfterSweeps, requestClient } from '../utils/record-account-event'
 import type { AccountEventClient } from '../utils/record-account-event'
 import { resendCooldownKey } from '../utils/resend-cooldown'
 import { parseResetContext } from '../utils/reset-context'
@@ -45,7 +49,7 @@ import type { ResetContext } from '../utils/reset-context'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
-import { revokeEverySession } from '../utils/session-revocation'
+import type { RevocationRow } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { tenantScoped } from '../utils/tenant-scoped'
 import { AuthEventsRecorder } from './auth-events.recorder'
@@ -544,23 +548,23 @@ export class PasswordResetService {
     const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
 
-    // The row follows the sweep and the notice, so a store that hangs or refuses never delays them.
+    // The rows follow the sweep and the notice, so a store that hangs or refuses never delays them.
     await pinned(
-      recordAfter(
-        async () => {
-          // End every other session, and the access tokens with them. `revokeAllExceptCurrent`
-          // bumps the epoch itself, which is what reaches the stateless access tokens — the ones
-          // a session sweep alone leaves valid until they expire.
-          await pinned(this.endOtherSessions(userId, user.tenantId, keptHash))
-          await pinned(this.notifyPasswordChanged(user))
-        },
+      recordAfterSweeps(
         () =>
           recordAccountEvent(
             this.events,
             'password_changed',
             { userId, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
             client
-          )
+          ),
+        async (rows) => {
+          // End every other session, and the access tokens with them. The sweep bumps the epoch
+          // itself, which is what reaches the stateless access tokens — the ones a session sweep
+          // alone leaves valid until they expire.
+          rows.push(await pinned(this.endOtherSessions(userId, user.tenantId, keptHash, client)))
+          await pinned(this.notifyPasswordChanged(user))
+        }
       )
     )
   }
@@ -617,12 +621,13 @@ export class PasswordResetService {
   }
 
   /** Ends every session but the one to keep; see {@link endOtherSessions}. */
-  private async endOtherSessions(
+  private endOtherSessions(
     userId: string,
     tenantId: string,
-    keptHash: string | undefined
-  ): Promise<void> {
-    await pinned(endOtherSessions(this.passwordEffects(), userId, tenantId, keptHash))
+    keptHash: string | undefined,
+    client?: AccountEventClient
+  ): Promise<RevocationRow> {
+    return endOtherSessions(this.passwordEffects(), userId, tenantId, keptHash, client)
   }
 
   /** Sends the "your password changed" notice; see {@link sendPasswordChangedNotice}. */
@@ -636,6 +641,7 @@ export class PasswordResetService {
       redis: this.redis,
       hooks: this.hooks,
       logger: this.logger,
+      events: this.events,
       sessions: this.sessionService,
       emailProvider: this.emailProvider,
       userRepo: this.userRepo
@@ -689,34 +695,28 @@ export class PasswordResetService {
     const passwordHash = await pinned(this.passwordService.hash(newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
     await pinned(
-      recordAfter(
-        () => this.endSessionsAndNotify(userId, tenantId),
+      recordAfterSweeps(
         () =>
           recordAccountEvent(
             this.events,
             'password_reset',
             { userId, plane: 'dashboard', tenantId, email },
             client
-          )
+          ),
+        async (rows) => {
+          // Revoke every session AND invalidate already-issued access tokens: an atomic Lua
+          // invalidation, then the epoch bump, which must land before the reset returns. Deleting
+          // the refresh sessions alone would leave a stolen access token valid until it expires.
+          const fx = this.passwordEffects()
+          rows.push(await pinned(endAllSessions(fx, userId, tenantId, client, 'password_reset')))
+          await pinned(this.notifyAfterReset(userId, tenantId))
+        }
       )
     )
   }
 
-  /** Ends every session of an account whose password was just reset, then tells its owner. */
-  private async endSessionsAndNotify(userId: string, tenantId: string): Promise<void> {
-    // Revoke every session AND invalidate already-issued access tokens: a Lua session
-    // invalidation (atomic, so a concurrent login cannot slip a session in between the SMEMBERS
-    // read and the DEL) followed by the epoch bump, which must land before the reset returns.
-    // Deleting the refresh sessions alone would leave a stolen access token valid until its exp.
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        tenantId,
-        plane: 'dashboard',
-        reason: 'password_reset'
-      })
-    )
-
+  /** Tells the owner of an account whose password was just reset, and then the host. */
+  private async notifyAfterReset(userId: string, tenantId: string): Promise<void> {
     // The same repository read serves the notification, which a reset needs at least as much as
     // a change does: the classic takeover completes a reset from a compromised mailbox and
     // deletes the mail. The hook after it is fire-and-forget.

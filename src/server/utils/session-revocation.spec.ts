@@ -6,9 +6,17 @@
 
 import { Logger } from '@nestjs/common'
 
-import { announceSessionsRevoked, revokeEverySession, revokeSparingOne } from './session-revocation'
+import {
+  announceSessionsRevoked,
+  raiseRefusal,
+  recordSessionsRevoked,
+  revokeEverySession,
+  revokeOtherSessions,
+  revokeSparingOne
+} from './session-revocation'
 import type { SessionsRevokedEvent } from '../interfaces/auth-hooks.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthEventsRecorder } from '../services/auth-events.recorder'
 
 const logger = new Logger('test')
 const base: SessionsRevokedEvent = { userId: 'u1', plane: 'dashboard', reason: 'logout' }
@@ -238,5 +246,227 @@ describe('revokeSparingOne', () => {
     await expect(revokeSparingOne(redis, 'u1', 't1', 'keep')).rejects.toThrow('sweep refused')
 
     expect(calls).toEqual(['sweep', 'advance', 'sweep'])
+  })
+})
+
+/** A recorder whose `settle` keeps what it was given and refuses when told to. */
+function recorder(refuse?: Error): { events: AuthEventsRecorder; settle: jest.Mock } {
+  const settle = jest.fn(async () => {
+    if (refuse) throw refuse
+  })
+  const events = Object.assign(Object.create(AuthEventsRecorder.prototype) as AuthEventsRecorder, {
+    settle
+  })
+  return { events, settle }
+}
+
+describe('recordSessionsRevoked', () => {
+  // Scenario: a dashboard revocation with every field. Expected: one row of the hook's own reason,
+  // tenant and account, with the family and the request the site passed and no address of the account.
+  it('stores the row the hook would be told, with what the site knows', async () => {
+    const { events, settle } = recorder()
+
+    const refusal = await recordSessionsRevoked(
+      events,
+      { ...base, tenantId: 't1', reason: 'refresh_reuse', sessionIds: ['a'] },
+      { ip: '203.0.113.9', userAgent: 'agent' },
+      'fam-1'
+    )
+
+    expect(refusal).toBeUndefined()
+    expect(settle.mock.calls).toStrictEqual([
+      [
+        {
+          type: 'sessions_revoked',
+          plane: 'dashboard',
+          tenantId: 't1',
+          userId: 'u1',
+          email: null,
+          reason: 'refresh_reuse',
+          ip: '203.0.113.9',
+          userAgent: 'agent',
+          sessionFamily: 'fam-1'
+        }
+      ]
+    ])
+  })
+
+  // Scenario: a platform event handed a tenant, and no request or family. Expected: no tenant is
+  // stored, the address and agent are empty and the family is null.
+  it('stores no tenant on the platform plane and nothing the site does not know', async () => {
+    const { events, settle } = recorder()
+
+    await recordSessionsRevoked(events, { ...base, plane: 'platform', tenantId: 't1' })
+
+    expect(settle.mock.calls[0]?.[0]).toMatchObject({
+      plane: 'platform',
+      tenantId: '',
+      ip: '',
+      userAgent: '',
+      sessionFamily: null
+    })
+  })
+
+  // Scenario: no account, or the event store off. Expected: nothing is stored and nothing is raised.
+  it('stores nothing without an account or an event store', async () => {
+    const { events, settle } = recorder()
+
+    await expect(recordSessionsRevoked(events, { ...base, userId: '' })).resolves.toBeUndefined()
+    await expect(recordSessionsRevoked(null, base)).resolves.toBeUndefined()
+
+    expect(settle).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the store refuses the append. Expected: the refusal is returned, not thrown, and
+  // raising it throws the store's own error.
+  it('returns the refusal for the caller to raise', async () => {
+    const refused = new Error('append refused')
+    const { events } = recorder(refused)
+
+    const refusal = await recordSessionsRevoked(events, base)
+
+    expect(refusal).toStrictEqual({ refused })
+    expect(() => raiseRefusal(refusal)).toThrow(refused)
+    expect(() => raiseRefusal(undefined)).not.toThrow()
+  })
+})
+
+describe('revokeEverySession with the event store', () => {
+  const revocation = {
+    userId: 'u1',
+    tenantId: 't1',
+    plane: 'dashboard',
+    reason: 'password_reset'
+  } as const
+
+  // Scenario: the sweep succeeds and the host has no hook. Expected: the row waits for the step, then is stored.
+  it('stores the row when the step runs, without a hook', async () => {
+    const { events, settle } = recorder()
+
+    const row = await revokeEverySession(store([]), null, logger, revocation, events)
+
+    expect(settle).not.toHaveBeenCalled()
+    await expect(row()).resolves.toBeUndefined()
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect(settle.mock.calls[0]?.[0]).toMatchObject({ reason: 'password_reset', tenantId: 't1' })
+  })
+
+  // Scenario: the store refuses the append. Expected: the sweep and the hook ran, and the step raises the store's error.
+  it('raises the refusal from the step after the hook was told', async () => {
+    const refused = new Error('append refused')
+    const onSessionsRevoked = jest.fn()
+
+    const row = await revokeEverySession(
+      store([]),
+      { onSessionsRevoked },
+      logger,
+      revocation,
+      recorder(refused).events
+    )
+
+    expect(onSessionsRevoked).toHaveBeenCalledTimes(1)
+    await expect(row()).rejects.toBe(refused)
+  })
+
+  // Scenario: the sweep itself is refused. Expected: nothing is recorded, and the sweep's error is raised.
+  it('stores no row for a sweep the store refused', async () => {
+    const { events, settle } = recorder()
+
+    await expect(
+      revokeEverySession(store([], 'sweep'), null, logger, revocation, events)
+    ).rejects.toThrow('sweep refused')
+
+    expect(settle).not.toHaveBeenCalled()
+  })
+})
+
+describe('revokeOtherSessions', () => {
+  const account = {
+    userId: 'u1',
+    tenantId: 't1',
+    currentSessionHash: 'presented',
+    reason: 'password_changed'
+  } as const
+
+  /** The dependencies a caller hands over, with the kept session resolved by `resolveKept`. */
+  function depsOver(
+    redis: ReturnType<typeof store>,
+    resolveKept: (hash: string) => Promise<string>,
+    events: AuthEventsRecorder | null = null
+  ): Parameters<typeof revokeOtherSessions>[0] {
+    return { redis, hooks: null, logger, events, resolveKept }
+  }
+
+  // Scenario: the kept session is live. Expected: it is spared, and the row waits for the step.
+  it('spares the resolved session and stores the row when the step runs', async () => {
+    const { events, settle } = recorder()
+    const redis = store([])
+
+    const row = await revokeOtherSessions(
+      depsOver(redis, async () => 'successor', events),
+      account
+    )
+
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith(
+      'u1',
+      't1',
+      'dashboard',
+      'successor'
+    )
+    expect(settle).not.toHaveBeenCalled()
+    await row()
+    expect(settle.mock.calls[0]?.[0]).toMatchObject({
+      reason: 'password_changed',
+      tenantId: 't1',
+      plane: 'dashboard'
+    })
+  })
+
+  // Scenario: the kept session rotates between the resolution and the script. Expected: it is
+  // resolved again, and the second attempt spares its successor.
+  it('resolves the kept session again after the script finds it gone', async () => {
+    const redis = store([])
+    ;(redis.revokeSessionsAndBumpEpoch as jest.Mock).mockResolvedValueOnce(null)
+    const resolveKept = jest.fn().mockResolvedValueOnce('old').mockResolvedValueOnce('new')
+
+    await revokeOtherSessions(depsOver(redis, resolveKept), account)
+
+    expect(resolveKept).toHaveBeenCalledTimes(2)
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenLastCalledWith(
+      'u1',
+      't1',
+      'dashboard',
+      'new'
+    )
+  })
+
+  // Scenario: the kept session is gone on every attempt. Expected: SESSION_NOT_FOUND after three
+  // attempts, and no row.
+  it('refuses with session_not_found after three attempts and stores no row', async () => {
+    const { events, settle } = recorder()
+    const redis = store([])
+    ;(redis.revokeSessionsAndBumpEpoch as jest.Mock).mockResolvedValue(null)
+    const resolveKept = jest.fn(async () => 'gone')
+
+    await expect(
+      revokeOtherSessions(depsOver(redis, resolveKept, events), account)
+    ).rejects.toMatchObject({
+      response: { error: { code: 'auth.session_not_found' } }
+    })
+
+    expect(resolveKept).toHaveBeenCalledTimes(3)
+    expect(settle).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the store refuses the append. Expected: the step raises the store's error.
+  it('raises the refusal from the step', async () => {
+    const refused = new Error('append refused')
+
+    const row = await revokeOtherSessions(
+      depsOver(store([]), async () => 'kept', recorder(refused).events),
+      account
+    )
+
+    await expect(row()).rejects.toBe(refused)
   })
 })

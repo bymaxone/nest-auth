@@ -202,8 +202,18 @@ describe('MfaService — the factor changes record events', () => {
     return code
   }
 
-  /** The `mfa_*` events recorded, as the recorder received them. */
+  /** The events recorded, as the recorder received them. */
   const recorded = (): unknown[] => settle.mock.calls.map((call) => call[0] as unknown)
+  /** The type of every event recorded, in the order the recorder received them. */
+  const typesRecorded = (): string[] => recorded().map((row) => (row as { type: string }).type)
+  /** The address and agent of every `sessions_revoked` row, in the order stored. */
+  const sweepClients = (): unknown[][] =>
+    recorded()
+      .filter((row) => (row as { type: string }).type === 'sessions_revoked')
+      .map((row) => [(row as { ip: string }).ip, (row as { userAgent: string }).userAgent])
+  /** The recorded events that are not the row a session sweep stores. */
+  const rowsOtherThanSweeps = (): unknown[] =>
+    recorded().filter((row) => (row as { type: string }).type !== 'sessions_revoked')
 
   // Scenario: an account turns the factor on, on each plane. Expected: one mfa_enabled for that account
   // with the request's address and agent, and the hook fires with the same arguments.
@@ -214,7 +224,8 @@ describe('MfaService — the factor changes record events', () => {
     await service.verifyAndEnable(who.id, code, '1.2.3.4', 'ua', plane, who.tenantId)
     await new Promise((resolve) => setImmediate(resolve))
 
-    expect(recorded()).toEqual([
+    const rows = recorded() as Array<{ type: string }>
+    expect(rows.filter((row) => row.type !== 'sessions_revoked')).toEqual([
       {
         type: 'mfa_enabled',
         plane,
@@ -225,8 +236,35 @@ describe('MfaService — the factor changes record events', () => {
         userAgent: 'ua'
       }
     ])
+    expect(typesRecorded()).toEqual(['mfa_enabled', 'sessions_revoked'])
     expect(mockHooks.afterMfaEnabled).toHaveBeenCalledTimes(1)
   })
+
+  // Scenario: the store refuses the `sessions_revoked` row of the enable sweep and nothing else. Expected: the
+  // factor's own event is still stored and the hook still fires, and the caller is then refused.
+  it.each(PLANES)(
+    'raises the refused sweep row after the %s enable was recorded',
+    async (plane) => {
+      const who = WHO[plane]
+      const code = arrangeEnable(plane)
+      settle.mockImplementation((input: { type: string }) =>
+        input.type === 'sessions_revoked'
+          ? Promise.reject(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
+          : Promise.resolve()
+      )
+
+      const error = await refusalOf(
+        service.verifyAndEnable(who.id, code, '1.2.3.4', 'ua', plane, who.tenantId)
+      )
+
+      expect(error).toBeInstanceOf(Error)
+      expect(recorded().map((row) => (row as { type: string }).type)).toEqual([
+        'mfa_enabled',
+        'sessions_revoked'
+      ])
+      expect(mockHooks.afterMfaEnabled).toHaveBeenCalledTimes(1)
+    }
+  )
 
   // Scenario: a wrong code on enable. Expected: nothing is recorded.
   it('records nothing when the enable code is wrong', async () => {
@@ -286,7 +324,7 @@ describe('MfaService — the factor changes record events', () => {
     expect(settle).toHaveBeenCalledTimes(1)
   })
 
-  // Scenario: an account turns the factor off, on each plane. Expected: one mfa_disabled, and the hook fires.
+  // Scenario: an account turns the factor off, on each plane. Expected: one mfa_disabled, both sweep rows carry the request's address and agent, and the hook fires.
   it.each(PLANES)('records mfa_disabled on the %s plane and fires the hook', async (plane) => {
     const who = WHO[plane]
     const { code, stored } = totp()
@@ -295,7 +333,7 @@ describe('MfaService — the factor changes record events', () => {
     await service.disable(who.id, code, '1.2.3.4', 'ua', plane, who.tenantId)
     await new Promise((resolve) => setImmediate(resolve))
 
-    expect(recorded()).toEqual([
+    expect(rowsOtherThanSweeps()).toEqual([
       {
         type: 'mfa_disabled',
         plane,
@@ -305,6 +343,11 @@ describe('MfaService — the factor changes record events', () => {
         ip: '1.2.3.4',
         userAgent: 'ua'
       }
+    ])
+    expect(typesRecorded()).toEqual(['mfa_disabled', 'sessions_revoked', 'sessions_revoked'])
+    expect(sweepClients()).toEqual([
+      ['1.2.3.4', 'ua'],
+      ['1.2.3.4', 'ua']
     ])
     expect(mockHooks.afterMfaDisabled).toHaveBeenCalledTimes(1)
   })
@@ -329,7 +372,7 @@ describe('MfaService — the factor changes record events', () => {
     await service.resetMfa(who.id, plane, who.tenantId)
     await new Promise((resolve) => setImmediate(resolve))
 
-    expect(recorded()).toEqual([
+    expect(rowsOtherThanSweeps()).toEqual([
       {
         type: 'mfa_reset',
         plane,
@@ -339,6 +382,11 @@ describe('MfaService — the factor changes record events', () => {
         ip: '',
         userAgent: ''
       }
+    ])
+    expect(typesRecorded()).toEqual(['mfa_reset', 'sessions_revoked', 'sessions_revoked'])
+    expect(sweepClients()).toEqual([
+      ['', ''],
+      ['', '']
     ])
     expect(mockHooks.afterMfaDisabled).toHaveBeenCalledTimes(1)
   })
@@ -362,7 +410,7 @@ describe('MfaService — the factor changes record events', () => {
 
     await service.resetMfa('user-1', 'dashboard', 'tenant-1')
 
-    expect(append).toHaveBeenCalledTimes(1)
+    expect(append).toHaveBeenCalledTimes(3)
     expect(append.mock.calls[0]?.[0]).toMatchObject({
       type: 'mfa_reset',
       userId: 'user-1',
@@ -371,13 +419,14 @@ describe('MfaService — the factor changes record events', () => {
     })
   })
 
-  // Scenario: a reset of an account with no factor. Expected: nothing changed, so nothing is recorded.
-  it('records nothing when a reset finds no factor', async () => {
+  // Scenario: a reset of an account with no factor. Expected: no factor event, and the one sweep
+  // that ran stores its own row.
+  it('records no mfa_reset when a reset finds no factor', async () => {
     storeAccount('dashboard', false, totp().stored)
 
     await service.resetMfa('user-1', 'dashboard', 'tenant-1')
 
-    expect(settle).not.toHaveBeenCalled()
+    expect(typesRecorded()).toEqual(['sessions_revoked'])
   })
 
   // Scenario: required mode refuses the append of a disable. Expected: service_unavailable after the
@@ -420,7 +469,8 @@ describe('MfaService — the factor changes record events', () => {
       await expect(refused).rejects.toThrow('sweep down')
 
       expect(recorded()).toEqual([
-        expect.objectContaining({ type: `mfa_${removal === 'disable' ? 'disabled' : 'reset'}` })
+        expect.objectContaining({ type: `mfa_${removal === 'disable' ? 'disabled' : 'reset'}` }),
+        expect.objectContaining({ type: 'sessions_revoked' })
       ])
       expect(mockHooks.afterMfaDisabled).toHaveBeenCalledTimes(1)
     }
@@ -489,7 +539,7 @@ describe('MfaService — the factor changes record events', () => {
         await service.resetMfa('user-1', 'dashboard', 'tenant-1')
       }
 
-      expect(settle).not.toHaveBeenCalled()
+      expect(typesRecorded()).toEqual(['sessions_revoked'])
       expect(mockHooks.afterMfaDisabled).not.toHaveBeenCalled()
     }
   )

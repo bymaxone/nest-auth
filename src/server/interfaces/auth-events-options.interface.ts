@@ -53,7 +53,10 @@ export interface AuthEventsOptions {
    * `register` leaves the account and the unspent invitation, that of `login` the membership
    * written and the invitation spent, and signing up again answers `auth.email_already_exists`,
    * so the invitee signs in and, while the invitation is unspent, accepts it from that session. A
-   * dashboard session stored without a tenant records `tenantId: ''`.
+   * `sessions_revoked` row is stored for each revocation `onSessionsRevoked` is told of; a refused
+   * row answers `503` after the sessions were ended, and a login whose eviction row is refused
+   * answers `503` once its own login row is stored and the older sessions are ended, with the new
+   * session removed. A dashboard session stored without a tenant records `tenantId: ''`.
    *
    * Default: `'best-effort'`.
    */
@@ -67,8 +70,7 @@ export interface AuthEventsOptions {
    * `refresh_token_reuse`, `account_deleted`, `account_deletion_scheduled`,
    * `account_deletion_cancelled`, `mfa_enabled`, `mfa_disabled`, `mfa_reset`,
    * `mfa_challenge_failed`, `password_changed`, `password_reset`, `email_verified`,
-   * `email_changed` and `unlock`. `sessions_revoked` is accepted and records nothing, so
-   * `types: ['sessions_revoked']` yields an empty log without an error.
+   * `email_changed`, `unlock` and `sessions_revoked`.
    */
   types?: readonly AuthEventType[]
 

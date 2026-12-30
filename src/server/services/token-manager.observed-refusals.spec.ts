@@ -210,7 +210,8 @@ describe('a replayed token when the event store refuses the append', () => {
     async (_plane, call) => {
       const error = await refusalOf(call(await build()))
 
-      expect(append).toHaveBeenCalledTimes(1)
+      // Both rows are attempted: the `sessions_revoked` one and the reuse.
+      expect(append).toHaveBeenCalledTimes(2)
       expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
       expect(observedRefusal(error)).toBe('reuse_detected')
     }

@@ -318,7 +318,7 @@ describe('authentication core events', () => {
         recorderOver(append)
       ).completed()
       await settle()
-      const [event] = appended(append)
+      const event = appended(append).find((row) => row.type === 'logout')
       expect(Object.keys(event!).sort()).toEqual(RECORD_KEYS)
       expect(event).toMatchObject({ type: 'logout', sessionFamily: 'fam-1', userId: 'u1' })
     })
@@ -353,7 +353,7 @@ describe('authentication core events', () => {
         recorderOver(append)
       )
       await settle()
-      const [event] = appended(append)
+      const event = appended(append).find((row) => row.type === 'refresh_token_reuse')
       expect(Object.keys(event!).sort()).toEqual(RECORD_KEYS)
       expect(event).toMatchObject({
         type: 'refresh_token_reuse',
@@ -378,7 +378,7 @@ describe('authentication core events', () => {
         recorderOver(append)
       )
       await settle()
-      expect(appended(append)).toMatchObject([
+      expect(appended(append).filter((row) => row.type === 'refresh_token_reuse')).toMatchObject([
         { type: 'refresh_token_reuse', plane: 'platform', tenantId: '', userId: 'a1' }
       ])
     })

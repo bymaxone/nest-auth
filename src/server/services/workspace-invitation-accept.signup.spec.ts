@@ -26,7 +26,7 @@ import type { Harness } from './__tests__/workspace-invitation-accept-harness'
 import { CONTEXT, WORKSPACE_REF, workspaceRow } from './__tests__/workspace-service-harness'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { expectEvent } from '../__tests__/log-events'
-import type { AuthException } from '../errors/auth-exception'
+import { AuthException } from '../errors/auth-exception'
 import type { AuthMembership } from '../interfaces/membership-repository.interface'
 import type { BootstrapInvitationRecord } from '../interfaces/workspace-invitation.interface'
 
@@ -400,6 +400,17 @@ describe('WorkspaceInvitationAcceptService', () => {
       await h.service.acceptSignup(SIGNUP, REQUEST)
 
       expect(h.sessions.createSession).not.toHaveBeenCalled()
+    })
+
+    it('raises the 503 of a refused session and returns no tokens', async () => {
+      const h = build(true)
+      await seed(h)
+      const refusal = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+      h.sessions.createSession.mockRejectedValue(refusal)
+
+      await expect(h.service.acceptSignup(SIGNUP, REQUEST)).rejects.toBe(refusal)
+
+      expect(h.sessions.createSession).toHaveBeenCalledTimes(1)
     })
 
     it('refuses an address that already has an account before it judges the password or hashes', async () => {

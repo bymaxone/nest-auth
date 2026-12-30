@@ -6,6 +6,8 @@
 
 import { Logger } from '@nestjs/common'
 
+import { AuthEventsRecorder } from '../services/auth-events.recorder'
+
 import { evictSessions } from './evict-sessions'
 import { underDeadline } from './request-deadline'
 import type { EvictionStore } from './evict-sessions'
@@ -366,5 +368,75 @@ describe('evictSessions', () => {
     expect(onSessionEvicted.mock.calls.map((call) => call[1])).toEqual(['a', 'c'])
     expect(redis.smembers).toHaveBeenCalledTimes(2)
     expect(Logger.prototype.error).toHaveBeenCalledTimes(1)
+  })
+
+  /** A recorder whose `settle` answers as `outcome` says. */
+  const recorder = (outcome: 'stored' | 'refused'): AuthEventsRecorder & { settle: jest.Mock } =>
+    Object.assign(Object.create(AuthEventsRecorder.prototype) as AuthEventsRecorder, {
+      settle: jest.fn(async () => {
+        if (outcome === 'refused') throw new Error('store down')
+      })
+    })
+
+  // Scenario: a pass that removed two sessions, with no hook. Expected: one row naming the request, the
+  // reason and the account, and nothing returned.
+  it('stores one sessions_revoked row for what it removed, hook or not', async () => {
+    const events = recorder('stored')
+
+    const refusal = await evictSessions(
+      store(),
+      null,
+      new Logger(),
+      { ...request, limit: 0 },
+      entries,
+      events
+    )
+
+    expect(refusal).toBeUndefined()
+    expect(events.settle).toHaveBeenCalledTimes(1)
+    expect(events.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'sessions_revoked',
+        reason: 'session_evicted',
+        userId: 'u1',
+        tenantId: 't1',
+        ip: 'ip',
+        userAgent: 'ua'
+      })
+    )
+  })
+
+  // Scenario: the row is refused. Expected: the refusal is returned, not thrown, after the hook was told.
+  it('returns the refusal of the row instead of raising it', async () => {
+    const hooks = { onSessionsRevoked: jest.fn() }
+
+    const refusal = await evictSessions(
+      store(),
+      hooks,
+      new Logger(),
+      { ...request, limit: 0 },
+      entries,
+      recorder('refused')
+    )
+
+    expect(refusal).toEqual({ refused: expect.any(Error) })
+    expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the deadline cut the pass and the row is refused as well. Expected: the pass rejects with the
+  // host's reason, never with the refusal.
+  it('does not replace the error of a cut request with the refusal', async () => {
+    const controller = new AbortController()
+    const reason = new Error('Request deadline exceeded')
+    const redis = store()
+    jest.mocked(redis.setRevocation).mockImplementationOnce(async () => {
+      controller.abort(reason)
+    })
+
+    await expect(
+      underDeadline(controller.signal, () =>
+        evictSessions(redis, null, new Logger(), request, entries, recorder('refused'))
+      )
+    ).rejects.toBe(reason)
   })
 })

@@ -14,8 +14,13 @@ import type {
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { runDetached } from './run-detached'
 import { createEmptyHookContext } from './sanitize-headers'
-import { announceSessionsRevoked } from './session-revocation'
-import { pinned } from './settle'
+import {
+  announceSessionsRevoked,
+  raiseRefusal,
+  recordSessionsRevoked,
+  type RevocationRefusal
+} from './session-revocation'
+import { checked, pinned } from './settle'
 
 /** The session a logout ended. */
 export interface EndedSession {
@@ -38,7 +43,10 @@ export interface LogoutNotice {
   /**
    * For a completed logout: tells `onSessionsRevoked` unless this call already did, then
    * `afterLogout` on the dashboard plane, then records the logout: detached in best-effort,
-   * awaited in required, where a refused append answers after the hooks were told.
+   * awaited in required, where a refused append answers after the hooks were told. The
+   * `sessions_revoked` row of each firing is stored when the firing happens, so a logout that
+   * fails later still leaves it; `completed` raises the first refusal, the logout row's own
+   * refusal ahead of the rows'.
    */
   completed(): Promise<void>
 }
@@ -59,14 +67,17 @@ export function logoutNotice(
 ): LogoutNotice {
   const { userId, tenantId, sessionHash } = ended
   let told = false
+  const rows: Array<Promise<RevocationRefusal | undefined>> = []
   const announce = (sessionIds: string[]): void => {
-    announceSessionsRevoked(hooks, logger, {
+    const event: SessionsRevokedEvent = {
       userId,
       ...(tenantId === undefined ? {} : { tenantId }),
       plane,
       reason: 'logout',
       sessionIds
-    })
+    }
+    announceSessionsRevoked(hooks, logger, event)
+    rows.push(recordSessionsRevoked(events, event, undefined, ended.familyId || null))
   }
   const tell = (): void => {
     if (told) return
@@ -85,20 +96,36 @@ export function logoutNotice(
     completed: async (): Promise<void> => {
       tell()
       if (plane === 'dashboard') announceLogout(hooks, logger, ended)
-      if (!events) return
-      await pinned(
-        events.settle({
-          type: 'logout',
-          plane,
-          tenantId: tenantId ?? '',
-          userId: userId || null,
-          ip: '',
-          userAgent: '',
-          sessionFamily: ended.familyId || null
-        })
-      )
+      let refusal = await pinned(settleLogoutRow(events, plane, ended))
+      for (const row of rows) refusal ??= await pinned(row)
+      raiseRefusal(checked(refusal))
     }
   }
+}
+
+/** Stores the `logout` row, returning the event store's refusal instead of raising it. */
+async function settleLogoutRow(
+  events: AuthEventsRecorder | null,
+  plane: SessionsRevokedEvent['plane'],
+  { userId, tenantId, familyId }: EndedSession
+): Promise<RevocationRefusal | undefined> {
+  if (!events) return undefined
+  try {
+    await pinned(
+      events.settle({
+        type: 'logout',
+        plane,
+        tenantId: tenantId ?? '',
+        userId: userId || null,
+        ip: '',
+        userAgent: '',
+        sessionFamily: familyId || null
+      })
+    )
+  } catch (refused: unknown) {
+    return checked({ refused })
+  }
+  return undefined
 }
 
 /**

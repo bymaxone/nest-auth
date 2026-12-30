@@ -31,9 +31,9 @@ import { DEFAULT_RECOVERY_CODE_COUNT, generateRecoveryCodes } from '../utils/mfa
 import { committedSafeUser } from '../utils/mfa-safe-user'
 import { decryptMfaSecret, encryptMfaSecret } from '../utils/mfa-secret-cipher'
 import { parsePlainRecoveryCodes, parseSetupData, type MfaSetupData } from '../utils/mfa-setup-data'
-import { recordAccountEvent } from '../utils/record-account-event'
+import { attemptInOrder, recordAccountEvent, recordAfter } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
-import { revokeEverySession } from '../utils/session-revocation'
+import { revokeEverySession, type RevocationRow } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { MfaChallengeService } from './mfa-challenge.service'
@@ -379,16 +379,16 @@ export class MfaService {
     // bump a stolen access token keeps clearing every MFA-gated route for its remaining lifetime.
     // Scoped to the caller's plane: the id spaces of the two repositories may collide, and an
     // unscoped revoke would log out the unrelated account sharing the id.
-    await pinned(this.endSessionsOrRecord(user, userId, context, tenantId, ip, userAgent))
-
-    await pinned(this.announceEnabled(user, userId, context, tenantId, ip, userAgent))
+    await pinned(this.endSessionsAndAnnounce(user, userId, context, tenantId, ip, userAgent))
   }
 
   /**
-   * Tells the owner, the host and the event store that the factor is on. The record comes last, so
-   * a refused append in required mode leaves the notice sent and the hook fired.
+   * Ends the account's sessions, then announces the enable. The rows follow the notice and the hook:
+   * the `mfa_enabled` row first, then the `sessions_revoked` row of the sweep, so the event store
+   * never delays them and its first refusal is the one raised. A sweep that fails stores the
+   * `mfa_enabled` row, since a repeat could not, and its own error is the one raised.
    */
-  private async announceEnabled(
+  private async endSessionsAndAnnounce(
     user: AuthUser | AuthPlatformUser,
     userId: string,
     context: 'dashboard' | 'platform',
@@ -396,6 +396,33 @@ export class MfaService {
     ip: string,
     userAgent: string
   ): Promise<void> {
+    const rows: RevocationRow[] = []
+    await pinned(
+      recordAfter(
+        async () => {
+          rows.push(
+            await pinned(this.endSessionsForNewFactor(userId, tenantId, context, ip, userAgent))
+          )
+          this.announceEnabled(user, userId, context, tenantId, ip, userAgent)
+        },
+        () =>
+          attemptInOrder([
+            (): Promise<void> => this.recordEnabled(user, userId, context, tenantId, ip, userAgent),
+            ...rows
+          ])
+      )
+    )
+  }
+
+  /** Tells the owner and the host that the factor is on. */
+  private announceEnabled(
+    user: AuthUser | AuthPlatformUser,
+    userId: string,
+    context: 'dashboard' | 'platform',
+    tenantId: string | undefined,
+    ip: string,
+    userAgent: string
+  ): void {
     logEvent(this.logger, 'AUTH_MFA_ENABLED', { plane: context, userId })
     notifyMfaChange(
       this.logger,
@@ -425,8 +452,6 @@ export class MfaService {
         'afterMfaEnabled'
       )
     }
-
-    await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
   }
 
   private async recordEnabled(
@@ -447,40 +472,30 @@ export class MfaService {
     )
   }
 
-  /** Ends the sessions the new factor outdates; a refused sweep still stores the event, since a repeat could not. */
-  private async endSessionsOrRecord(
-    user: AuthUser | AuthPlatformUser,
-    userId: string,
-    context: 'dashboard' | 'platform',
-    tenantId: string | undefined,
-    ip: string,
-    userAgent: string
-  ): Promise<void> {
-    try {
-      await pinned(this.endSessionsForNewFactor(userId, tenantId, context))
-    } catch (error: unknown) {
-      try {
-        await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
-      } catch {
-        // The sweep's refusal outranks the append's.
-      }
-      throw error
-    }
-  }
-
   /** Ends every session of the account whose second factor was just turned on. */
   private async endSessionsForNewFactor(
     userId: string,
     tenantId: string | undefined,
-    plane: 'dashboard' | 'platform'
-  ): Promise<void> {
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        ...(tenantId === undefined ? {} : { tenantId }),
-        plane,
-        reason: 'mfa_enabled'
-      })
+    plane: 'dashboard' | 'platform',
+    ip: string,
+    userAgent: string
+  ): Promise<RevocationRow> {
+    return checked(
+      await pinned(
+        revokeEverySession(
+          this.redis,
+          this.hooks,
+          this.logger,
+          {
+            userId,
+            ...(tenantId === undefined ? {} : { tenantId }),
+            plane,
+            reason: 'mfa_enabled'
+          },
+          this.events,
+          { ip, userAgent }
+        )
+      )
     )
   }
 
@@ -651,8 +666,10 @@ export class MfaService {
     context: 'dashboard' | 'platform' = 'dashboard',
     tenantId?: string
   ): Promise<void> {
-    return await pinned(
-      this.management.disable(userId, code, ip, userAgent, context, tenantId, this.mfaOptions)
+    return checked(
+      await pinned(
+        this.management.disable(userId, code, ip, userAgent, context, tenantId, this.mfaOptions)
+      )
     )
   }
 
@@ -674,7 +691,7 @@ export class MfaService {
     context: 'dashboard' | 'platform' = 'dashboard',
     tenantId?: string
   ): Promise<void> {
-    return await pinned(this.management.resetMfa(userId, context, tenantId))
+    return checked(await pinned(this.management.resetMfa(userId, context, tenantId)))
   }
 
   /**
