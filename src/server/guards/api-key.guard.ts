@@ -168,7 +168,8 @@ export class ApiKeyGuard implements CanActivate {
    * Asks the tenant gate about the tenant that owns the key, for every tenant-owned key whether or
    * not a `tenantIdResolver` is configured. A tenant the gate refuses ends the request as a `denied`
    * event with reason `tenant_unusable`, naming the key, and the caller gets the gate's own error;
-   * a registry or Redis outage ends it as `store_error`, answered as the 503 it is. An
+   * a registry or Redis outage ends it as `store_error`, answered as the 503 it is and logged once, by
+   * the gate. An
    * installation-level key has no tenant to ask about.
    *
    * @throws {@link AuthException} the gate's refusal, or `auth.feature_not_configured` where the
@@ -190,7 +191,6 @@ export class ApiKeyGuard implements CanActivate {
       await pinned(assertTenantUsable(this.options, this.tenantGate, owner))
     } catch (err: unknown) {
       const outage = isRegistryUnavailable(err) || isServiceUnavailable(err)
-      if (outage) logStore(this.logger, 'AUTH_STORE_FAILED', 'api_key_tenant', err)
       const reason = !outage && err instanceof AuthException ? 'tenant_unusable' : 'store_error'
       await pinned(this.audit(request, { ...base, outcome: 'denied', reason }, key))
       throw err

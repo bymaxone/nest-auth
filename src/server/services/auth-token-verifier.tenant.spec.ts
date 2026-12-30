@@ -5,6 +5,7 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
 import type { ExecutionContext } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import type { JwtService } from '@nestjs/jwt'
@@ -85,6 +86,14 @@ async function codeOf(promise: Promise<unknown>): Promise<string | null> {
 const verify = (verifier: AuthTokenVerifierService): Promise<unknown> =>
   verifier.verifyAccessToken('tok', { plane: 'dashboard', request: HANDSHAKE })
 
+/** How many AUTH_STORE_FAILED lines a run wrote, read from the logger the library writes to. */
+function storeFailures(spy: jest.SpyInstance): string[] {
+  return spy.mock.calls
+    .map(([line]) => line as { event?: string; operation?: string })
+    .filter((line) => line.event === 'AUTH_STORE_FAILED')
+    .map((line) => String(line.operation))
+}
+
 describe('AuthTokenVerifierService checks the tenant of the token', () => {
   it.each<[Mode, TenantStatus, string | null, TenantRefusalReason]>([
     ['enforce', 'suspended', 'auth.tenant_suspended', 'suspended'],
@@ -122,9 +131,12 @@ describe('AuthTokenVerifierService checks the tenant of the token', () => {
       tenantIdResolver: () => Promise.resolve(TENANT_ID)
     }
     const { gate, tally } = await realGate(options, 'active', await brokenRegistry())
+    const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
 
     await expect(codeOf(verify(build(options, gate)))).resolves.toBe(code)
     expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
+    expect(storeFailures(failures)).toEqual(mode === 'enforce' ? ['tenant_registry_lookup'] : [])
+    failures.mockRestore()
   })
 
   it.each<[Mode, string | null]>([

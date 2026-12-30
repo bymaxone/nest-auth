@@ -87,13 +87,11 @@ auth.api_key_invalid` (audit reason `tenant_mismatch`). The exception is a resol
   Without a resolver the request's tenant is not compared, and a tenant-owned key is admitted on that
   count. The verified principal carries `tenantId`, `workspaceId` and `level`, and the audit event
   carries `tenantId`.
-- With `tenants.mode` set to `observe` or `enforce`, the guard also asks the tenant gate about the
-  tenant that owns the key, with or without a resolver, after that comparison and before the scope
-  check. In `enforce` a suspended, pending-deletion or unregistered tenant is refused with the gate's
-  own error (`auth.tenant_suspended`, `auth.tenant_not_found`) and the audit reason is
-  `tenant_unusable`, naming the key. A registry outage is a `503`, audited as `store_error`. In
-  `observe` the request is admitted, and the refusal it would have met is counted and logged. An
-  installation-level key has no tenant and is never asked about.
+- With `tenants.mode` set to `observe`, the guard also asks the tenant gate about the tenant that
+  owns the key, with or without a resolver, after that comparison and before the scope check. The
+  lookup reads Redis and, on a miss, the registry; the request is admitted, and the refusal it would
+  have met is counted and logged. An installation-level key has no tenant and is never asked about.
+  The audit reason `tenant_unusable` is the one a refusal by the gate carries, naming the key.
 
 `ApiKeyService.list` takes `level`, `tenantId` and `workspaceId` for the operator's own screen.
 `ApiKeyService.forTenant(tenantId)` returns a surface confined to one tenant: it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks

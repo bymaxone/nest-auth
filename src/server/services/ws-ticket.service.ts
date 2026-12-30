@@ -278,8 +278,12 @@ export class WsTicketService {
    *   asked for, or its account is gone — deliberately
    *   indistinguishable to the caller — and the `auth.*` code of the status when the account is
    *   blocked. Under `enforceTenantBinding` also `auth.tenant_registry_unavailable` or
-   *   `auth.service_unavailable` (503) when the resolver cannot answer; the ticket is spent before
-   *   that check, so the same ticket answers `auth.token_invalid` afterwards and the client needs a new one.
+   *   `auth.service_unavailable` (503) when the resolver cannot answer. With or without the binding,
+   *   for a snapshot that names a tenant, the tenant gate adds `auth.tenant_not_found` (404) and
+   *   `auth.tenant_suspended` (403) for a tenant it refuses, `auth.tenant_registry_unavailable` or
+   *   `auth.service_unavailable` (503) when it cannot answer, and `auth.feature_not_configured`
+   *   when it is in `enforce` and none is wired. The ticket is spent before any of these checks, so
+   *   the same ticket answers `auth.token_invalid` afterwards and the client needs a new one.
    */
   async redeem(
     ticket: string,
@@ -316,8 +320,9 @@ export class WsTicketService {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
     // Before the session and account reads: a connection on another tenant's host is refused
-    // without a store round trip, and so is a tenant the gate refuses, whether or not the binding
-    // applies. A snapshot with no tenant has nothing to bind and nothing to ask the gate.
+    // without a store round trip, and a tenant the gate refuses is refused before them too, whether
+    // or not the binding applies; the gate reads Redis and, on a miss, the registry. A snapshot with
+    // no tenant has nothing to bind and nothing to ask the gate.
     if (snapshot.tenantId !== undefined) {
       await pinned(
         this.assertBound(snapshot.tenantId, options?.request, expectedTenantId !== undefined)

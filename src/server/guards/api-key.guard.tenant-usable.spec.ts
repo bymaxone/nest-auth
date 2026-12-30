@@ -7,6 +7,7 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
 import type { ExecutionContext } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 
@@ -103,6 +104,14 @@ async function outcome(promise: Promise<unknown>): Promise<string | true> {
 const owned = (scopes: string[] = ['read']): ReturnType<typeof makeRow> =>
   makeRow({ tenantId: TENANT_ID, scopes })
 
+/** How many AUTH_STORE_FAILED lines a run wrote, read from the logger the library writes to. */
+function storeFailures(spy: jest.SpyInstance): string[] {
+  return spy.mock.calls
+    .map(([line]) => line as { event?: string; operation?: string })
+    .filter((line) => line.event === 'AUTH_STORE_FAILED')
+    .map((line) => String(line.operation))
+}
+
 describe('ApiKeyGuard asks the tenant gate about a tenant it cannot resolve', () => {
   it.each<[Mode, string | true, TenantRefusalReason]>([
     ['enforce', 'auth.tenant_not_found', 'not_found'],
@@ -125,10 +134,13 @@ describe('ApiKeyGuard asks the tenant gate about a tenant it cannot resolve', ()
     const side = gateOptions(mode, false)
     const { gate, tally } = await realGate(side, 'active', await brokenRegistry())
     const { guard, events } = build(side, gate, owned())
+    const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
 
     await expect(outcome(guard.canActivate(contextFor('read')))).resolves.toBe(answer)
 
     expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
+    expect(storeFailures(failures)).toEqual(mode === 'enforce' ? ['tenant_registry_lookup'] : [])
+    failures.mockRestore()
     expect(events[0]?.reason).toBe(answer === true ? null : 'store_error')
   })
 

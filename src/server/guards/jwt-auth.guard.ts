@@ -28,6 +28,12 @@ import {
   assertValidTenantId
 } from './utils/assert-token-type'
 
+/** The resolver the options carry once tenant binding is enforced. */
+type TenantResolver = NonNullable<ResolvedOptions['tenantIdResolver']>
+
+/** Writes the outage lines of the binding lookup; a module constant, so a host subclass keeps the name `logger` free. */
+const logger = new Logger('JwtAuthGuard')
+
 /**
  * Primary authentication guard for dashboard (tenant) routes.
  *
@@ -51,9 +57,6 @@ import {
  *
  * @layer Guard
  */
-/** The resolver the options carry once tenant binding is enforced. */
-type TenantResolver = NonNullable<ResolvedOptions['tenantIdResolver']>
-
 @Injectable()
 @PinnedMethods('canActivate')
 export class JwtAuthGuard implements CanActivate {
@@ -67,8 +70,6 @@ export class JwtAuthGuard implements CanActivate {
     @Optional()
     protected readonly tenantGate: TenantGateService | null = null
   ) {}
-
-  private readonly logger = new Logger(JwtAuthGuard.name)
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     assertRootIsStandard()
@@ -161,7 +162,7 @@ export class JwtAuthGuard implements CanActivate {
       return await pinned(resolve(request))
     } catch (error: unknown) {
       if (isRegistryUnavailable(error) || isServiceUnavailable(error)) {
-        logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
+        logStore(logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
       }
       throw error
     }

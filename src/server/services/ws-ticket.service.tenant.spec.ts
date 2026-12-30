@@ -5,6 +5,8 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
+
 import { stubOf } from '../__tests__/stub-of'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AuthException } from '../errors/auth-exception'
@@ -81,6 +83,14 @@ async function codeOf(promise: Promise<unknown>): Promise<string | null> {
   }
 }
 
+/** How many AUTH_STORE_FAILED lines a run wrote, read from the logger the library writes to. */
+function storeFailures(spy: jest.SpyInstance): string[] {
+  return spy.mock.calls
+    .map(([line]) => line as { event?: string; operation?: string })
+    .filter((line) => line.event === 'AUTH_STORE_FAILED')
+    .map((line) => String(line.operation))
+}
+
 describe('WsTicketService.redeem asks the tenant gate about the tenant of the ticket', () => {
   it.each<[Mode, TenantStatus, string | null, TenantRefusalReason]>([
     ['enforce', 'suspended', 'auth.tenant_suspended', 'suspended'],
@@ -118,9 +128,12 @@ describe('WsTicketService.redeem asks the tenant gate about the tenant of the ti
     const options = gateOptions(mode, false)
     const { gate, tally } = await realGate(options, 'active', await brokenRegistry())
     const { service } = build(options, gate)
+    const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
 
     await expect(codeOf(service.redeem('ticket'))).resolves.toBe(code)
     expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
+    expect(storeFailures(failures)).toEqual(mode === 'enforce' ? ['tenant_registry_lookup'] : [])
+    failures.mockRestore()
   })
 
   it('refuses before it reads the session the ticket was minted from', async () => {

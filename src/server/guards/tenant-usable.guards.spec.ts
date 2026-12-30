@@ -43,6 +43,24 @@ const PAYLOAD = {
   exp: 9_999_999_999
 }
 
+/** How many AUTH_STORE_FAILED lines a run wrote, read from the logger the library writes to. */
+function storeFailures(spy: jest.SpyInstance): string[] {
+  return spy.mock.calls
+    .map(([line]) => line as { event?: string; operation?: string })
+    .filter((line) => line.event === 'AUTH_STORE_FAILED')
+    .map((line) => String(line.operation))
+}
+
+/** A host guard written the usual Nest way, with a logger field of its own. It has to compile against the exported guard. */
+class HostGuard extends JwtAuthGuard {
+  private readonly logger = new Logger(HostGuard.name)
+
+  /** The name its own logger carries. */
+  loggerContext(): string {
+    return String(Reflect.get(this.logger, 'context'))
+  }
+}
+
 function contextFor(host: string): ExecutionContext {
   const request = { hostname: host }
   return stubOf<ExecutionContext>({
@@ -131,9 +149,12 @@ describe.each<[string, GuardClass]>([
     }
     const { gate, tally } = await realGate(options, 'active', await brokenRegistry())
     const guard = build(Guard, options, gate, TENANT_ID)
+    const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
 
     await expect(codeOf(guard.canActivate(contextFor(HOST)))).resolves.toBe(code)
     expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
+    expect(storeFailures(failures)).toEqual(mode === 'enforce' ? ['tenant_registry_lookup'] : [])
+    failures.mockRestore()
   })
 
   it('answers the outage of the resolver as it is, logs it once and counts it once', async () => {
@@ -180,5 +201,18 @@ describe.each<[string, GuardClass]>([
     )
 
     await expect(codeOf(guard.canActivate(contextFor(HOST)))).resolves.toBe(code)
+  })
+
+  it('lets a host subclass declare a private logger of its own', () => {
+    const options = gateOptions('observe', false)
+    const guard = new HostGuard(
+      stubOf<JwtService>({}),
+      stubOf<TokenDeliveryService>({}),
+      stubOf<AuthRevocationService>({}),
+      new Reflector(),
+      stubOf<ResolvedOptions>(options)
+    )
+
+    expect(guard.loggerContext()).toBe('HostGuard')
   })
 })
