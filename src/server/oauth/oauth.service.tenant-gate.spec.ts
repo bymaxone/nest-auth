@@ -225,7 +225,7 @@ describe('the tenant gate at the OAuth callbacks and the handoff', () => {
       }
     )
 
-    it('refuses with a 503 code when the registry cannot answer, before the code is exchanged', async () => {
+    it('refuses with the registry-unavailable code when the registry cannot answer, before the code is exchanged', async () => {
       const { service } = await build('enforce', 'active', await brokenRegistry())
       redis.getdel.mockResolvedValue(stored())
 
@@ -325,7 +325,7 @@ describe('the tenant gate at the OAuth callbacks and the handoff', () => {
       expect(lookup).not.toHaveBeenCalled()
     })
 
-    it('leaves a handoff for a suspended tenant in observe mode and counts it once', async () => {
+    it('answers the handoff location for a suspended tenant in observe mode and counts it once', async () => {
       const { service, gate } = await build('observe', 'suspended')
       redis.getdel.mockResolvedValue(stored({ originHost: ORIGIN }))
 
