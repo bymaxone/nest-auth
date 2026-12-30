@@ -169,8 +169,7 @@ export class ApiKeyGuard implements CanActivate {
    * not a `tenantIdResolver` is configured. A tenant the gate refuses ends the request as a `denied`
    * event with reason `tenant_unusable`, naming the key, and the caller gets the gate's own error;
    * a registry or Redis outage ends it as `store_error`, answered as the 503 it is and logged once, by
-   * the gate. An
-   * installation-level key has no tenant to ask about.
+   * the gate. An installation-level key has no tenant to ask about.
    *
    * @throws {@link AuthException} the gate's refusal, or `auth.feature_not_configured` where the
    *   mode is `enforce` and no gate is wired.

@@ -5,6 +5,7 @@
  */
 
 import { Logger } from '@nestjs/common'
+import type { ModuleRef } from '@nestjs/core'
 
 import { stubOf } from '../__tests__/stub-of'
 import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
@@ -72,7 +73,14 @@ function gateOf(
   const redis = fakeRedis()
   const mounted = stubOf<RegisteredControllers>({ tenantProbe: false })
   return {
-    gate: new TenantGateService(options, redis, mounted, registry, undefined, hooks),
+    gate: new TenantGateService(
+      options,
+      redis,
+      mounted,
+      registry,
+      undefined,
+      stubOf<ModuleRef>({ get: jest.fn().mockReturnValue(hooks) })
+    ),
     redis
   }
 }
@@ -108,6 +116,18 @@ describe('TenantGateService — deletion due', () => {
     await gate.assertUsable('acme-id')
 
     expect(actions).toEqual(['auth.tenant.deletion_due'])
+  })
+
+  it('has nobody to report to when it is built without the container', async () => {
+    const registry = await pending(new Date(Date.now() - 1000))
+    const gate = new TenantGateService(
+      optionsOf(OBSERVE),
+      fakeRedis(),
+      stubOf<RegisteredControllers>({ tenantProbe: false }),
+      registry
+    )
+
+    await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
   })
 
   it('reports from resolveHost alone', async () => {

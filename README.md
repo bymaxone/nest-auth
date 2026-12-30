@@ -2204,7 +2204,7 @@ With `tenants.mode` other than `off`, the tenant of a credential is asked of the
 `JwtAuthGuard` and `OptionalAuthGuard` under `enforceTenantBinding` (after the host's tenant has matched the token's),
 `AuthTokenVerifierService` and so `WsJwtGuard` when given the request, `WsTicketService.redeem` for the tenant of the
 ticket (with or without the binding), and `ApiKeyGuard` for the tenant that owns the key (with or without a resolver).
-With `tenants.mode` set to `observe`, which options validation accepts today, the lookup is counted and logged and the
+With `tenants.mode` set to `observe`, the lookup is counted and logged and the
 request goes on. The gate reads Redis and, on a miss, the registry, so an outage of either is counted under
 `registry_unavailable`, logged once as `AUTH_STORE_DEGRADED` by the gate, and the request goes on.
 

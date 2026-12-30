@@ -284,8 +284,8 @@ export class AuthTokenVerifierService {
    * themselves, because a legitimate client acts on each differently — `MFA_REQUIRED` means
    * complete the challenge, the `ACCOUNT_*` codes mean the account itself is refused,
    * `PLATFORM_AUTH_REQUIRED` means a token for the other context was presented, and the tenant
-   * codes below mean the tenant of the token is the one that is refused. That last one is
-   * the platform plane only, and it is what {@link JwtPlatformGuard} answers there; the dashboard
+   * codes below mean the tenant of the token is the one that is refused. `PLATFORM_AUTH_REQUIRED`
+   * is the platform plane only, and it is what {@link JwtPlatformGuard} answers there; the dashboard
    * plane collapses a wrong type into `TOKEN_INVALID`, as {@link JwtAuthGuard} does.
    *
    * @param token - The compact JWT, exactly as presented. Never a decoded payload: a caller that

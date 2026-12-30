@@ -20,6 +20,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit
 } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
 import type { Response } from 'express'
 
 import {
@@ -91,6 +92,8 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TenantGateService.name)
   private readonly cache: TenantRegistryCache | null
   private bound: RegistryResolverSlot | null = null
+  private hooksRead = false
+  private hooks: IAuthHooks | undefined
 
   constructor(
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
@@ -100,7 +103,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     @Inject(BYMAX_AUTH_TENANT_REGISTRY)
     private readonly registry?: ITenantRegistry | null,
     @Optional() @Inject(AuthMetricsTally) private readonly tally?: AuthMetricsTally,
-    @Optional() @Inject(BYMAX_AUTH_HOOKS) private readonly hooks?: IAuthHooks
+    @Optional() @Inject(ModuleRef) private readonly moduleRef?: ModuleRef
   ) {
     this.cache =
       this.registry && options.tenants.mode !== 'off'
@@ -275,12 +278,36 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * The hooks of the host, read from the container on first use instead of injected: the host's
+   * hooks class may itself inject a service that holds this gate, and an edge from the gate to the
+   * hooks would close that cycle, which Nest resolves by leaving one end empty. A hooks provider
+   * that is request-scoped reads as no hooks, and is said once.
+   */
+  private hostHooks(): IAuthHooks | undefined {
+    if (!this.hooksRead) {
+      this.hooksRead = true
+      try {
+        this.hooks = this.moduleRef?.get<IAuthHooks>(BYMAX_AUTH_HOOKS, { strict: false })
+      } catch {
+        this.hooks = undefined
+        // The module always binds the hooks, so what Nest throws here is a request-scoped provider,
+        // which a singleton cannot hold; that is said instead of read as no hooks.
+        this.logger.warn(
+          'BYMAX_AUTH_HOOKS is not a singleton provider, so the tenant gate cannot deliver ' +
+            'auth.tenant.deletion_due to it. Declare the hooks class without a request scope.'
+        )
+      }
+    }
+    return this.hooks
+  }
+
   private async noteDue(cache: TenantRegistryCache, tenant: GateTenant | null): Promise<void> {
     if (tenant === null) return
     await pinned(
       reportDeletionDue(
         this.redis,
-        this.hooks,
+        this.hostHooks(),
         this.logger,
         (id) => cache.readStore(id),
         tenant,

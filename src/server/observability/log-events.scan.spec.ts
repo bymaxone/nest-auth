@@ -148,6 +148,10 @@ describe('the code that writes log events', () => {
       starts: 'The suppressed count of access.denied was not an integer'
     },
     {
+      file: 'services/tenant-gate.service.ts',
+      starts: 'BYMAX_AUTH_HOOKS is not a singleton provider'
+    },
+    {
       file: 'interceptors/platform-cookie-delivery.interceptor.ts',
       starts: "platform.tokenDelivery is 'cookie': the platform plane reads req.cookies"
     }
