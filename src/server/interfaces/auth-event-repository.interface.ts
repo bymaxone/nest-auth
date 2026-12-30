@@ -26,7 +26,7 @@ export interface AuthEventRecord {
   plane: AuthEventPlane
   /** The tenant of the account. The empty string on the platform plane. */
   tenantId: string
-  /** The account, or `null` when the address matched no account, as an `unlock` that names the account by its address does. */
+  /** The account, or `null` when the address matched no account, and always for an `unlock`, which names the account by its address. */
   userId: string | null
   /** The address as login normalizes it, or `null` when the type has none or `storeEmail` is `'none'`. */
   email: string | null

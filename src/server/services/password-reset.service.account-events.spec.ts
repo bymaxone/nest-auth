@@ -394,8 +394,8 @@ describe('PasswordResetService account events', () => {
 })
 
 describe('PasswordResetService constructor', () => {
-  // A host that constructs the class by hand passes the older parameters positionally; the tenant
-  // gate was there before the recorder, so the recorder stays last.
+  // A host may construct the class positionally, so the optional recorder is the last parameter and
+  // the tenant gate stays before it.
   it('takes the tenant gate before the event recorder, the recorder last', () => {
     const injected = (Reflect.getMetadata('self:paramtypes', PasswordResetService) ?? []) as {
       index: number
