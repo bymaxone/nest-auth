@@ -20,12 +20,12 @@ import {
 } from '../guards/utils/assert-token-type'
 import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { WorkspaceRoleList } from '../interfaces/workspace-options.interface'
-import { logStore } from '../observability/log-event'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
 import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
+import { logBindingOutage } from '../utils/log-binding-outage'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
 import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
 import { assertWorkspaceId } from '../utils/resolve-request-workspace'
@@ -470,7 +470,8 @@ export class AuthTokenVerifierService {
    * @param tenantId - The tenant the token was issued for.
    * @param request - The request the token arrived on, when the caller supplied one.
    * @throws {@link AuthException} with `TOKEN_INVALID` as {@link assertTenantBinding} documents, or
-   *   with the `TENANT_REGISTRY_UNAVAILABLE` / `SERVICE_UNAVAILABLE` outage it rethrows, logged here; or
+   *   with the `TENANT_REGISTRY_UNAVAILABLE` / `SERVICE_UNAVAILABLE` outage it rethrows, logged here unless
+   *   a `registryTenantResolver` raised it, which the tenant gate has logged; or
    *   with the tenant gate's own refusal or outage, once the binding has matched the tenant. The gate
    *   logs and counts its own outage, so it is not logged again here.
    */
@@ -481,7 +482,12 @@ export class AuthTokenVerifierService {
       } catch (error) {
         // An outage the caller can retry is a store event, not a refusal of the token.
         if (isRegistryUnavailable(error) || isServiceUnavailable(error))
-          logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
+          logBindingOutage(
+            this.logger,
+            'tenant_binding_lookup',
+            this.options.tenantIdResolver,
+            error
+          )
         throw error
       }
       // The gate logs and counts its own outage, so this call stays outside the catch above.

@@ -12,6 +12,7 @@ import type { JwtService } from '@nestjs/jwt'
 
 import { stubOf } from '../__tests__/stub-of'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import {
   brokenRegistry,
@@ -168,19 +169,33 @@ describe.each<[string, GuardClass]>([
     )
 
     expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
-    const operations = failures.mock.calls.map(
-      ([line]) => (line as { operation?: string }).operation
-    )
-    expect(operations).toEqual(
-      expect.arrayContaining(['tenant_host_lookup', 'tenant_binding_lookup'])
-    )
+    expect(storeFailures(failures)).toEqual(['tenant_host_lookup'])
     failures.mockRestore()
   })
 
+  it.each([AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, AUTH_ERROR_CODES.SERVICE_UNAVAILABLE])(
+    'writes one binding line for a resolver of the host that raises %s',
+    async (code) => {
+      const options = {
+        ...gateOptions('enforce', false),
+        tenantIdResolver: () => Promise.reject(new AuthException(code))
+      }
+      const guard = build(Guard, options, null, TENANT_ID)
+      const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+
+      await expect(codeOf(guard.canActivate(contextFor(HOST)))).resolves.toBe(code)
+      expect(storeFailures(failures)).toEqual(['tenant_binding_lookup'])
+      failures.mockRestore()
+    }
+  )
+
   it('writes the outage of the binding lookup under the name of the guard', async () => {
-    const options = gateOptions('enforce', true)
-    const { gate } = await realGate(options, 'active', await brokenRegistry())
-    const guard = build(Guard, options, gate, TENANT_ID)
+    const options = {
+      ...gateOptions('enforce', false),
+      tenantIdResolver: () =>
+        Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
+    }
+    const guard = build(Guard, options, null, TENANT_ID)
     const names: unknown[] = []
     const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(function (
       this: Logger,

@@ -30,6 +30,7 @@ import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { applyFunction, freezeObject, hasOwn } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
+import { logBindingOutage } from '../utils/log-binding-outage'
 import { assertRootIsStandard, rethrowRefusal } from '../utils/object-prototype-guard'
 import { attachedApiKey } from '../utils/request-attachments'
 import { runDetached } from '../utils/run-detached'
@@ -156,7 +157,7 @@ export class ApiKeyGuard implements CanActivate {
     try {
       owned = await pinned(this.belongsToRequestTenant(request, key))
     } catch (err: unknown) {
-      logStore(this.logger, 'AUTH_STORE_FAILED', 'api_key_tenant', err)
+      logBindingOutage(this.logger, 'api_key_tenant', this.options.tenantIdResolver, err)
       await pinned(this.audit(request, { ...base, outcome: 'denied', reason: 'store_error' }, key))
       throw err
     }

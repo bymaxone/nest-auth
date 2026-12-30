@@ -10,13 +10,13 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
-import { logStore } from '../observability/log-event'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { AuthRevocationService } from '../services/auth-revocation.service'
 import { TenantGateService } from '../services/tenant-gate.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
+import { logBindingOutage } from '../utils/log-binding-outage'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
 import { attachedUser } from '../utils/request-attachments'
 import { pinned, PinnedMethods } from '../utils/settle'
@@ -156,13 +156,16 @@ export class JwtAuthGuard implements CanActivate {
     await pinned(assertTenantUsable(this.options, this.tenantGate, tokenTenant))
   }
 
-  /** Resolves the tenant of the request, and logs an outage of the registry or of Redis before it is rethrown. */
+  /**
+   * Resolves the tenant of the request, and logs an outage of the registry or of Redis before it is
+   * rethrown, unless the resolver is a `registryTenantResolver`, whose outage the tenant gate logged.
+   */
   private async requestTenant(request: Request, resolve: TenantResolver): Promise<string> {
     try {
       return await pinned(resolve(request))
     } catch (error: unknown) {
       if (isRegistryUnavailable(error) || isServiceUnavailable(error)) {
-        logStore(logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
+        logBindingOutage(logger, 'tenant_binding_lookup', this.options.tenantIdResolver, error)
       }
       throw error
     }

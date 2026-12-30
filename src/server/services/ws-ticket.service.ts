@@ -27,7 +27,7 @@ import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 import type { WsTicketPlane, WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
 import { WS_TICKET_TTL_SECONDS } from '../interfaces/ws-ticket.interface'
-import { logEvent, logStore } from '../observability/log-event'
+import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { readStampedEpoch } from '../utils'
@@ -36,6 +36,7 @@ import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tena
 import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
+import { logBindingOutage } from '../utils/log-binding-outage'
 import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { wsTicketPlane } from '../utils/ws-ticket-snapshot'
@@ -363,7 +364,12 @@ export class WsTicketService {
         // An outage is a store event, not a refusal of the binding. The ticket is already spent by
         // then, so the caller needs a new one before it tries again.
         if (isRegistryUnavailable(error) || isServiceUnavailable(error))
-          logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
+          logBindingOutage(
+            this.logger,
+            'tenant_binding_lookup',
+            this.options.tenantIdResolver,
+            error
+          )
         else logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })
         throw error
       }

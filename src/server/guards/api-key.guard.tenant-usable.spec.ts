@@ -14,6 +14,7 @@ import { Reflector } from '@nestjs/core'
 import { stubOf } from '../__tests__/stub-of'
 import { ApiKeyScopes } from '../decorators/api-key-scopes.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import type { ApiKeyAccessEvent } from '../interfaces/auth-hooks.interface'
 import {
   brokenRegistry,
@@ -144,6 +145,43 @@ describe('ApiKeyGuard asks the tenant gate about a tenant it cannot resolve', ()
     failures.mockRestore()
     expect(events[0]?.reason).toBe(answer === true ? null : 'store_error')
   })
+
+  it.each<Mode>(['observe', 'enforce'])(
+    '%s: an outage of the registry resolver is written once, by the gate, and audited store_error',
+    async (mode) => {
+      const side = gateOptions(mode, true)
+      const { gate, tally } = await realGate(side, 'active', await brokenRegistry())
+      const { guard, events } = build(side, gate, owned())
+      const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+
+      await expect(outcome(guard.canActivate(contextFor('read')))).resolves.toBe(
+        'auth.tenant_registry_unavailable'
+      )
+
+      expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
+      expect(storeFailures(failures)).toEqual(['tenant_host_lookup'])
+      failures.mockRestore()
+      expect(events.map((event) => event.reason)).toEqual(['store_error'])
+    }
+  )
+
+  it.each([AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, AUTH_ERROR_CODES.SERVICE_UNAVAILABLE])(
+    'writes one key line for a resolver of the host that raises %s, and audits store_error',
+    async (code) => {
+      const side = {
+        ...gateOptions('enforce', false),
+        tenantIdResolver: () => Promise.reject(new AuthException(code))
+      }
+      const { guard, events } = build(side, null, owned())
+      const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+
+      await expect(outcome(guard.canActivate(contextFor('read')))).resolves.toBe(code)
+
+      expect(storeFailures(failures)).toEqual(['api_key_tenant'])
+      failures.mockRestore()
+      expect(events.map((event) => event.reason)).toEqual(['store_error'])
+    }
+  )
 
   it('asks the gate nothing about a key that belongs to another tenant than the request', async () => {
     const side = gateOptions('enforce', true)

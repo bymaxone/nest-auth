@@ -12,6 +12,7 @@ import type { JwtService } from '@nestjs/jwt'
 
 import { stubOf } from '../__tests__/stub-of'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { WsJwtGuard } from '../guards/ws-jwt.guard'
 import {
@@ -151,6 +152,37 @@ describe('AuthTokenVerifierService checks the tenant of the token', () => {
 
     await expect(codeOf(verify(build(options, null)))).resolves.toBe(code)
   })
+
+  it.each<Mode>(['observe', 'enforce'])(
+    '%s: an outage of the registry resolver is written once, by the gate',
+    async (mode) => {
+      const options = gateOptions(mode, true)
+      const { gate, tally } = await realGate(options, 'active', await brokenRegistry())
+      const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+
+      await expect(codeOf(verify(build(options, gate)))).resolves.toBe(
+        'auth.tenant_registry_unavailable'
+      )
+      expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
+      expect(storeFailures(failures)).toEqual(['tenant_host_lookup'])
+      failures.mockRestore()
+    }
+  )
+
+  it.each([AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, AUTH_ERROR_CODES.SERVICE_UNAVAILABLE])(
+    'writes one binding line for a resolver of the host that raises %s',
+    async (code) => {
+      const options = {
+        ...gateOptions('enforce', false),
+        tenantIdResolver: () => Promise.reject(new AuthException(code))
+      }
+      const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+
+      await expect(codeOf(verify(build(options, null)))).resolves.toBe(code)
+      expect(storeFailures(failures)).toEqual(['tenant_binding_lookup'])
+      failures.mockRestore()
+    }
+  )
 
   it('asks nothing of the gate when the binding is off, whatever request was passed', async () => {
     const options = gateOptions('enforce', true)

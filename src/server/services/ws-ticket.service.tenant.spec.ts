@@ -9,6 +9,7 @@ import { Logger } from '@nestjs/common'
 
 import { stubOf } from '../__tests__/stub-of'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 import type { WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
@@ -91,6 +92,13 @@ function storeFailures(spy: jest.SpyInstance): string[] {
     .map((line) => String(line.operation))
 }
 
+/** The AUTH_WS_TICKET_REFUSED lines a run wrote to either logger level. */
+function refusals(...spies: jest.SpyInstance[]): unknown[] {
+  return spies
+    .flatMap((spy) => spy.mock.calls.map(([line]) => line as { event?: string }))
+    .filter((line) => line.event === 'AUTH_WS_TICKET_REFUSED')
+}
+
 describe('WsTicketService.redeem asks the tenant gate about the tenant of the ticket', () => {
   it.each<[Mode, TenantStatus, string | null, TenantRefusalReason]>([
     ['enforce', 'suspended', 'auth.tenant_suspended', 'suspended'],
@@ -135,6 +143,48 @@ describe('WsTicketService.redeem asks the tenant gate about the tenant of the ti
     expect(storeFailures(failures)).toEqual(mode === 'enforce' ? ['tenant_registry_lookup'] : [])
     failures.mockRestore()
   })
+
+  it.each<Mode>(['observe', 'enforce'])(
+    '%s: an outage of the registry resolver is written once, by the gate, and is no refusal',
+    async (mode) => {
+      const options = gateOptions(mode, true)
+      const { gate, tally } = await realGate(options, 'active', await brokenRegistry())
+      const { service } = build({ ...options, enforceTenantBinding: true }, gate)
+      const lines = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const notes = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      const request = { headers: { host: 'acme.app.example.com' }, url: '/' }
+
+      await expect(codeOf(service.redeem('ticket', undefined, { request }))).resolves.toBe(
+        'auth.tenant_registry_unavailable'
+      )
+      expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
+      expect(storeFailures(lines)).toEqual(['tenant_host_lookup'])
+      expect(refusals(lines, notes)).toEqual([])
+      lines.mockRestore()
+      notes.mockRestore()
+    }
+  )
+
+  it.each([AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, AUTH_ERROR_CODES.SERVICE_UNAVAILABLE])(
+    'writes one binding line for a resolver of the host that raises %s, and no refusal',
+    async (code) => {
+      const options = {
+        ...gateOptions('enforce', false),
+        tenantIdResolver: () => Promise.reject(new AuthException(code)),
+        enforceTenantBinding: true
+      }
+      const { service } = build(options, null)
+      const lines = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const notes = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      const request = { headers: { host: 'acme.app.example.com' }, url: '/' }
+
+      await expect(codeOf(service.redeem('ticket', undefined, { request }))).resolves.toBe(code)
+      expect(storeFailures(lines)).toEqual(['tenant_binding_lookup'])
+      expect(refusals(lines, notes)).toEqual([])
+      lines.mockRestore()
+      notes.mockRestore()
+    }
+  )
 
   it('refuses before it reads the session the ticket was minted from', async () => {
     const options = gateOptions('enforce', false)
