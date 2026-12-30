@@ -16,7 +16,7 @@
  * @layer Service
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import { BYMAX_AUTH_OPTIONS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
@@ -33,6 +33,7 @@ import { isServiceUnavailable } from '../redis/redis-outage'
 import { readStampedEpoch } from '../utils'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
 import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
@@ -40,6 +41,7 @@ import { checked, pinned, PinnedAll } from '../utils/settle'
 import { wsTicketPlane } from '../utils/ws-ticket-snapshot'
 import { AccountStatusService } from './account-status.service'
 import { AuthRevocationService } from './auth-revocation.service'
+import { TenantGateService } from './tenant-gate.service'
 
 /**
  * Seconds a ticket is kept short of the access token's expiry, to cover the time between reading
@@ -58,7 +60,11 @@ export class WsTicketService {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
     @Inject(AuthRevocationService) private readonly revocation: AuthRevocationService,
-    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService
+    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
+    // Asked about the tenant the ticket was minted for, on every redeem.
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   /**
@@ -310,11 +316,13 @@ export class WsTicketService {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
     // Before the session and account reads: a connection on another tenant's host is refused
-    // without a store round trip. A snapshot with no tenant has nothing to bind.
+    // without a store round trip, and so is a tenant the gate refuses, whether or not the binding
+    // applies. A snapshot with no tenant has nothing to bind and nothing to ask the gate.
     if (snapshot.tenantId !== undefined) {
       await pinned(
         this.assertBound(snapshot.tenantId, options?.request, expectedTenantId !== undefined)
       )
+      await pinned(assertTenantUsable(this.options, this.tenantGate, snapshot.tenantId))
     }
     await pinned(this.assertSessionStands(snapshot, plane))
     await pinned(this.assertAccountUsable(snapshot))

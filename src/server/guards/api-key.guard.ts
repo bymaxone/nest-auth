@@ -24,7 +24,9 @@ import type {
 import { logEvent, logHook, logStore } from '../observability/log-event'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
+import { TenantGateService } from '../services/tenant-gate.service'
 import { levelOf, tenantOf, workspaceOf } from '../utils/api-key-owner'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { applyFunction, freezeObject, hasOwn } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
@@ -77,7 +79,10 @@ export class ApiKeyGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(ApiKeyVerifierService) private readonly verifier: ApiKeyVerifierService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null
+    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -134,7 +139,8 @@ export class ApiKeyGuard implements CanActivate {
   /**
    * {@link belongsToRequestTenant}, with the audit a refusal gets: when the resolver reports an outage
    * the request ends as a `denied` event with reason `store_error`, naming the key, before the 503
-   * is thrown, as for an outage of the key lookup.
+   * is thrown, as for an outage of the key lookup. A request that is in the tenant then meets the
+   * tenant gate, which {@link tenantUsable} describes.
    */
   private async ownedHere(
     request: ApiKeyRequest,
@@ -146,11 +152,47 @@ export class ApiKeyGuard implements CanActivate {
     },
     key: AuthApiKey
   ): Promise<boolean> {
+    let owned: boolean
     try {
-      return await pinned(this.belongsToRequestTenant(request, key))
+      owned = await pinned(this.belongsToRequestTenant(request, key))
     } catch (err: unknown) {
       logStore(this.logger, 'AUTH_STORE_FAILED', 'api_key_tenant', err)
       await pinned(this.audit(request, { ...base, outcome: 'denied', reason: 'store_error' }, key))
+      throw err
+    }
+    if (owned) await pinned(this.tenantUsable(request, base, key))
+    return owned
+  }
+
+  /**
+   * Asks the tenant gate about the tenant that owns the key, for every tenant-owned key whether or
+   * not a `tenantIdResolver` is configured. A tenant the gate refuses ends the request as a `denied`
+   * event with reason `tenant_unusable`, naming the key, and the caller gets the gate's own error;
+   * a registry or Redis outage ends it as `store_error`, answered as the 503 it is. An
+   * installation-level key has no tenant to ask about.
+   *
+   * @throws {@link AuthException} the gate's refusal, or `auth.feature_not_configured` where the
+   *   mode is `enforce` and no gate is wired.
+   */
+  private async tenantUsable(
+    request: ApiKeyRequest,
+    base: {
+      method: string
+      route: string
+      requiredScopes: readonly string[]
+      anyOfScopes: readonly string[]
+    },
+    key: AuthApiKey
+  ): Promise<void> {
+    const owner = tenantOf(key)
+    if (owner === null) return
+    try {
+      await pinned(assertTenantUsable(this.options, this.tenantGate, owner))
+    } catch (err: unknown) {
+      const outage = isRegistryUnavailable(err) || isServiceUnavailable(err)
+      if (outage) logStore(this.logger, 'AUTH_STORE_FAILED', 'api_key_tenant', err)
+      const reason = !outage && err instanceof AuthException ? 'tenant_unusable' : 'store_error'
+      await pinned(this.audit(request, { ...base, outcome: 'denied', reason }, key))
       throw err
     }
   }

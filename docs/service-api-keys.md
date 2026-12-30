@@ -84,8 +84,16 @@ creates a tenant-owned key; a `workspaceId` without a `tenantId` is refused.
 auth.api_key_invalid` (audit reason `tenant_mismatch`). The exception is a resolver that reports an outage, by throwing
   `auth.service_unavailable` or `auth.tenant_registry_unavailable`: that is a `503` the client can retry, and the audit reason is
   `store_error`, not `tenant_mismatch`. An installation-level key is never compared.
-  Without a resolver a tenant-owned key is admitted. The verified principal carries `tenantId`,
-  `workspaceId` and `level`, and the audit event carries `tenantId`.
+  Without a resolver the request's tenant is not compared, and a tenant-owned key is admitted on that
+  count. The verified principal carries `tenantId`, `workspaceId` and `level`, and the audit event
+  carries `tenantId`.
+- With `tenants.mode` set to `observe` or `enforce`, the guard also asks the tenant gate about the
+  tenant that owns the key, with or without a resolver, after that comparison and before the scope
+  check. In `enforce` a suspended, pending-deletion or unregistered tenant is refused with the gate's
+  own error (`auth.tenant_suspended`, `auth.tenant_not_found`) and the audit reason is
+  `tenant_unusable`, naming the key. A registry outage is a `503`, audited as `store_error`. In
+  `observe` the request is admitted, and the refusal it would have met is counted and logged. An
+  installation-level key has no tenant and is never asked about.
 
 `ApiKeyService.list` takes `level`, `tenantId` and `workspaceId` for the operator's own screen.
 `ApiKeyService.forTenant(tenantId)` returns a surface confined to one tenant: it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks
@@ -120,7 +128,9 @@ export class AuditHooks implements IAuthHooks {
     // event.outcome: 'allowed' | 'denied'
     // event.reason:  null, or missing | malformed | unknown | wrong_secret | revoked | expired
     //                | scope_insufficient | route_undeclared | store_error | tenant_mismatch
-    // `store_error`: the key lookup or the tenant resolver could not answer; the request ended as a 500 or a 503
+    //                | tenant_unusable
+    // `store_error`: the key lookup, the tenant resolver or the tenant gate could not answer; the request ended as a 500 or a 503
+    // `tenant_unusable`: the tenant that owns the key is suspended, pending deletion or unregistered
     // event.label, event.keyId, event.tenantId, event.method, event.route (the PATTERN, e.g. /videos/:id),
     // event.requiredScopes, event.ip
     await this.audit.write({ ...event, userAgent: context.userAgent })

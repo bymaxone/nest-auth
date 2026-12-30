@@ -17,9 +17,9 @@ import type { TenantResolverRequest } from '../interfaces/auth-module-options.in
 import { normaliseHost } from './normalise-host'
 import { pinned } from './settle'
 
-/** What the bound gate offers the resolver: the owner of a normalised host. */
+/** What the bound gate offers the resolver: the owner of a request's host, counted and logged when there is none. */
 export interface HostResolver {
-  resolveHost(host: string, baseDomain: string): Promise<{ readonly id: string } | null>
+  resolveRequestHost(hostname: string, baseDomain: string): Promise<{ readonly id: string } | null>
 }
 
 /** Options of {@link registryTenantResolver}. */
@@ -86,8 +86,7 @@ export function registryTenantResolver(config: RegistryTenantResolverConfig): Re
           'directly, never wrapped'
       })
     }
-    const host = normaliseHost(req.hostname)
-    const tenant = host === null ? null : await pinned(gate.resolveHost(host.host, slot.baseDomain))
+    const tenant = await pinned(gate.resolveRequestHost(req.hostname, slot.baseDomain))
     if (tenant === null) throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
     return tenant.id
   }

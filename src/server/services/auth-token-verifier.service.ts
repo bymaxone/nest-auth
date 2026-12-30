@@ -23,6 +23,7 @@ import type { WorkspaceRoleList } from '../interfaces/workspace-options.interfac
 import { logStore } from '../observability/log-event'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
@@ -33,6 +34,7 @@ import { verifyWithRotation } from '../utils/verify-with-rotation'
 import { assertWorkspaceAccess } from '../utils/workspace-access-decision'
 import { AccountStatusService } from './account-status.service'
 import { AuthRevocationService } from './auth-revocation.service'
+import { TenantGateService } from './tenant-gate.service'
 import { WorkspaceAccessService } from './workspace-access.service'
 import { WorkspaceDeniedEventsService } from './workspace-denied-events.service'
 
@@ -249,6 +251,7 @@ export class AuthTokenVerifierService {
    *   secrets retired by a rotation.
    * @param revocation - The revocation channels, shared with the mounted guards.
    * @param accountStatus - The account lifecycle gate, shared with {@link UserStatusGuard}.
+   * @param tenantGate - The tenant gate, asked about the token's tenant when the binding applies.
    */
   constructor(
     @Inject(JwtService) private readonly jwtService: JwtService,
@@ -262,7 +265,11 @@ export class AuthTokenVerifierService {
     // Present only when `workspaces.enabled`: reports a refusal as `access.denied`.
     @Inject(WorkspaceDeniedEventsService)
     @Optional()
-    private readonly deniedEvents: WorkspaceDeniedEventsService | null = null
+    private readonly deniedEvents: WorkspaceDeniedEventsService | null = null,
+    // Asked about the token's own tenant once the binding has matched it.
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   /**
@@ -459,12 +466,16 @@ export class AuthTokenVerifierService {
    * @param tenantId - The tenant the token was issued for.
    * @param request - The request the token arrived on, when the caller supplied one.
    * @throws {@link AuthException} with `TOKEN_INVALID` as {@link assertTenantBinding} documents, or
-   *   with the `TENANT_REGISTRY_UNAVAILABLE` / `SERVICE_UNAVAILABLE` outage it rethrows, logged here.
+   *   with the `TENANT_REGISTRY_UNAVAILABLE` / `SERVICE_UNAVAILABLE` outage it rethrows, logged here; or
+   *   with the tenant gate's own refusal of the tenant, once the binding has matched it.
    */
   private async assertBound(tenantId: string, request: HandshakeLike | undefined): Promise<void> {
     if (request !== undefined) {
       try {
         await pinned(assertTenantBinding(this.options, request, tenantId))
+        if (tenantBindingEnforced(this.options)) {
+          await pinned(assertTenantUsable(this.options, this.tenantGate, tenantId))
+        }
       } catch (error) {
         // An outage the caller can retry is a store event, not a refusal of the token.
         if (isRegistryUnavailable(error) || isServiceUnavailable(error))

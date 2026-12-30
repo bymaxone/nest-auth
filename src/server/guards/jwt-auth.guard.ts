@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { JwtService } from '@nestjs/jwt'
@@ -10,8 +10,13 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
+import { logStore } from '../observability/log-event'
+import { isServiceUnavailable } from '../redis/redis-outage'
 import { AuthRevocationService } from '../services/auth-revocation.service'
+import { TenantGateService } from '../services/tenant-gate.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
+import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
 import { attachedUser } from '../utils/request-attachments'
 import { pinned, PinnedMethods } from '../utils/settle'
@@ -46,6 +51,9 @@ import {
  *
  * @layer Guard
  */
+/** The resolver the options carry once tenant binding is enforced. */
+type TenantResolver = NonNullable<ResolvedOptions['tenantIdResolver']>
+
 @Injectable()
 @PinnedMethods('canActivate')
 export class JwtAuthGuard implements CanActivate {
@@ -54,8 +62,13 @@ export class JwtAuthGuard implements CanActivate {
     @Inject(TokenDeliveryService) protected readonly tokenDelivery: TokenDeliveryService,
     @Inject(AuthRevocationService) protected readonly revocation: AuthRevocationService,
     @Inject(Reflector) protected readonly reflector: Reflector,
-    @Inject(BYMAX_AUTH_OPTIONS) protected readonly options: ResolvedOptions
+    @Inject(BYMAX_AUTH_OPTIONS) protected readonly options: ResolvedOptions,
+    @Inject(TenantGateService)
+    @Optional()
+    protected readonly tenantGate: TenantGateService | null = null
   ) {}
+
+  private readonly logger = new Logger(JwtAuthGuard.name)
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     assertRootIsStandard()
@@ -117,13 +130,40 @@ export class JwtAuthGuard implements CanActivate {
     // silent no-op; the resolver check here is the matching defensive guard. Surfaced as
     // TOKEN_INVALID, like every other refusal here, to open no oracle.
     if (this.options.enforceTenantBinding === true && this.options.tenantIdResolver) {
-      const requestTenant = await pinned(this.options.tenantIdResolver(request))
-      if (requestTenant !== payload.tenantId) {
-        throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-      }
+      await pinned(this.assertBoundTenant(request, this.options.tenantIdResolver, payload.tenantId))
     }
 
     request.user = attachedUser.remember(request, payload)
     return true
+  }
+
+  /**
+   * Holds the token's tenant to the tenant the request resolves to, then asks the tenant gate about
+   * it: the host matching the token does not make the tenant usable.
+   *
+   * @throws {@link AuthException} `auth.token_invalid` on a mismatch; the gate's refusal or outage
+   *   once the tenants match.
+   */
+  private async assertBoundTenant(
+    request: Request,
+    resolve: TenantResolver,
+    tokenTenant: string
+  ): Promise<void> {
+    if ((await pinned(this.requestTenant(request, resolve))) !== tokenTenant) {
+      throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    }
+    await pinned(assertTenantUsable(this.options, this.tenantGate, tokenTenant))
+  }
+
+  /** Resolves the tenant of the request, and logs an outage of the registry or of Redis before it is rethrown. */
+  private async requestTenant(request: Request, resolve: TenantResolver): Promise<string> {
+    try {
+      return await pinned(resolve(request))
+    } catch (error: unknown) {
+      if (isRegistryUnavailable(error) || isServiceUnavailable(error)) {
+        logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
+      }
+      throw error
+    }
   }
 }

@@ -70,7 +70,11 @@ describe('WsTicketService.redeem against the present', () => {
         { provide: AuthRedisService, useValue: redis },
         {
           provide: BYMAX_AUTH_OPTIONS,
-          useValue: { blockedStatuses: ['SUSPENDED'], platform: mockPlatformOptions }
+          useValue: {
+            blockedStatuses: ['SUSPENDED'],
+            platform: mockPlatformOptions,
+            tenants: { mode: 'off' }
+          }
         },
         { provide: GUARDED_USER_REPOSITORY, useValue: userRepo },
         { provide: AuthRevocationService, useValue: revocation },
