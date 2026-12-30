@@ -291,4 +291,53 @@ describe('POST /account/delete with a grace period and workspaces (E2E)', () => 
     expect(row?.deletionScheduledAt).toBeInstanceOf(Date)
     expect(status).toBe('pending_deletion')
   })
+
+  // Scenario: the account shares ownership of a workspace, so the request names no entry. Expected:
+  // 202, and after it and after a cancel the account's membership holds the same role. Why: the
+  // account stays a member until the deletion runs, and a cancel has nothing to restore.
+  it('keeps the membership with the same role through a schedule and a cancel', async () => {
+    const s = await scenario()
+    const other = await request(s.target.app.getHttpServer()).post('/register').send({
+      email: 'co-owner@example.com',
+      password: PASSWORD,
+      name: 'Co-owner',
+      tenantId: TENANT
+    })
+    await s.repositories.memberships.create({
+      tenantId: TENANT,
+      workspaceId: s.workspaceId,
+      userId: (other.body as { user: { id: string } }).user.id,
+      role: 'owner',
+      invitedByUserId: null,
+      audit: {
+        type: 'workspace.renamed',
+        tenantId: TENANT,
+        workspaceId: s.workspaceId,
+        actorUserId: s.userId,
+        at: new Date().toISOString()
+      }
+    })
+    const held = (): Promise<{ role: string } | null> =>
+      s.repositories.memberships.find({
+        tenantId: TENANT,
+        workspaceId: s.workspaceId,
+        userId: s.userId
+      })
+
+    const scheduled = await request(s.target.app.getHttpServer())
+      .post('/account/delete')
+      .set('Authorization', `Bearer ${s.accessToken}`)
+      .send({ password: PASSWORD })
+    const afterSchedule = await held()
+    const cancelled = await request(s.target.app.getHttpServer())
+      .post('/account/delete/cancel')
+      .send({ email: 'leaving@example.com', password: PASSWORD, tenantId: TENANT })
+    const afterCancel = await held()
+    await s.target.app.close()
+
+    expect(scheduled.status).toBe(202)
+    expect(afterSchedule?.role).toBe('owner')
+    expect(cancelled.status).toBe(204)
+    expect(afterCancel?.role).toBe('owner')
+  })
 })

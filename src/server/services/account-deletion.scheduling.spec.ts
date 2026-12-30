@@ -167,6 +167,16 @@ describe('AccountDeletionService, scheduled deletion', () => {
       ])
     })
 
+    // Scenario: an account is scheduled with memberships configured. Expected: no membership is
+    // removed, since the account stays a member until the deletion runs.
+    it('keeps the memberships when it schedules', async () => {
+      const { service, memberships } = build(user())
+
+      await service.deleteAccount(CALLER, 'pw', CONTEXT)
+
+      expect(memberships.removeAllForUser).not.toHaveBeenCalled()
+    })
+
     // Scenario: the account solely owns a workspace and the request names none. Expected: 409
     // last_owner with the blocking workspaces, and nothing written or revoked. Why: the check runs
     // before the date, with the plain request that carries no `workspaces`.
@@ -495,6 +505,19 @@ describe('AccountDeletionService, scheduled deletion', () => {
       })
 
       await expect(service.cancel(REF, CONTEXT)).rejects.toThrow(/cancelScheduledDeletion/)
+    })
+
+    // Scenario: the date has passed and the job has not claimed the account. Expected: the cancel
+    // succeeds and clears the date.
+    it('cancels once the date has passed and the deletion has not begun', async () => {
+      const { service, repo, calls } = build(
+        user({ deletionScheduledAt: new Date(Date.now() - DAY), deletionStartedAt: null })
+      )
+
+      await expect(service.cancel(REF, CONTEXT)).resolves.toBe('cancelled')
+
+      expect(repo['cancelScheduledDeletion']).toHaveBeenCalledTimes(1)
+      expect(calls).toContain('clear')
     })
 
     // Scenario: nothing is scheduled. Expected: not_scheduled and nothing written.
