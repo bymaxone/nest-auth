@@ -18,6 +18,7 @@ import { UserStatusGuard } from '../guards/user-status.guard'
 import type { ChangePasswordDto } from '../dto/change-password.dto'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { PasswordResetService } from '../services/password-reset.service'
+import { PasswordSetService } from '../services/password-set.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 
 const mockTokenDelivery = {
@@ -33,11 +34,12 @@ import type { Request } from 'express'
 // Test doubles
 // ---------------------------------------------------------------------------
 
+const mockPasswordSetService = { setPassword: jest.fn() }
+
 const mockPasswordResetService = {
   initiateReset: jest.fn(),
   resetPassword: jest.fn(),
   changePassword: jest.fn(),
-  setPassword: jest.fn(),
   verifyOtp: jest.fn(),
   resendOtp: jest.fn()
 }
@@ -72,6 +74,7 @@ describe('PasswordResetController', () => {
       controllers: [PasswordResetController],
       providers: [
         { provide: PasswordResetService, useValue: mockPasswordResetService },
+        { provide: PasswordSetService, useValue: mockPasswordSetService },
         { provide: TokenDeliveryService, useValue: mockTokenDelivery }
       ]
     })
@@ -216,11 +219,11 @@ describe('PasswordResetController', () => {
     // Expected: subject, tenant and session come from the claims, never from the body.
     it('should set the password of the authenticated caller from their own claims', async () => {
       mockTokenDelivery.extractRefreshToken.mockReturnValue('current-refresh')
-      mockPasswordResetService.setPassword.mockResolvedValue(undefined)
+      mockPasswordSetService.setPassword.mockResolvedValue(undefined)
 
       await controller.setPassword(claims, dto, mockReq)
 
-      expect(mockPasswordResetService.setPassword).toHaveBeenCalledWith(
+      expect(mockPasswordSetService.setPassword).toHaveBeenCalledWith(
         'user-1',
         'tenant-1',
         'sid-1',
@@ -232,11 +235,11 @@ describe('PasswordResetController', () => {
 
     it('should pass an absent refresh token through unchanged', async () => {
       mockTokenDelivery.extractRefreshToken.mockReturnValue(undefined)
-      mockPasswordResetService.setPassword.mockResolvedValue(undefined)
+      mockPasswordSetService.setPassword.mockResolvedValue(undefined)
 
       await controller.setPassword(claims, dto, mockReq)
 
-      expect(mockPasswordResetService.setPassword).toHaveBeenCalledWith(
+      expect(mockPasswordSetService.setPassword).toHaveBeenCalledWith(
         'user-1',
         'tenant-1',
         'sid-1',
@@ -247,7 +250,7 @@ describe('PasswordResetController', () => {
     })
 
     it('should return undefined (HTTP 204 No Content)', async () => {
-      mockPasswordResetService.setPassword.mockResolvedValue(undefined)
+      mockPasswordSetService.setPassword.mockResolvedValue(undefined)
 
       await expect(controller.setPassword(claims, dto, mockReq)).resolves.toBeUndefined()
     })

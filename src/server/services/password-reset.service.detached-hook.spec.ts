@@ -21,7 +21,6 @@ import {
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { expectEvent } from '../__tests__/log-events'
 import { BruteForceService } from './brute-force.service'
-import { ReauthenticationService } from './reauthentication.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
@@ -76,8 +75,7 @@ async function build(): Promise<PasswordResetService> {
         }
       },
       { provide: SessionService, useValue: {} },
-      { provide: BruteForceService, useValue: {} },
-      { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
+      { provide: BruteForceService, useValue: {} }
     ]
   }).compile()
   return module.get(PasswordResetService)

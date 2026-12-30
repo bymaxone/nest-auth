@@ -474,20 +474,20 @@ export class AuthService {
 
   /** Opens the first session of a new account, reading its epoch at issue; a refusal answers `auth.forbidden`, which `POST /register` declares. */
   private async openNewAccount(
-    safeUser: AccountView,
+    account: AccountView,
     ip: string,
     userAgent: string
   ): Promise<AuthResult> {
     const epoch = await pinned(
-      this.tokenManager.readEpoch(safeUser.id, safeUser.tenantId, 'dashboard')
+      this.tokenManager.readEpoch(account.id, account.tenantId, 'dashboard')
     )
     const options = { ...CREDENTIAL_PROVED, refusedWith: AUTH_ERROR_CODES.FORBIDDEN }
-    return checked(await this.openSession(safeUser, ip, userAgent, epoch, options))
+    return checked(await this.openSession(account, ip, userAgent, epoch, options))
   }
 
   /** Issues the tokens of a signed-in user and, when sessions are enabled, records the session that holds them. */
   private async openSession(
-    safeUser: AccountView,
+    account: AccountView,
     ip: string,
     userAgent: string,
     expectedEpoch: number,
@@ -495,14 +495,14 @@ export class AuthService {
   ): Promise<AuthResult> {
     const issuing =
       proof === undefined
-        ? this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch)
-        : this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch, proof)
+        ? this.tokenManager.issueTokens(account, ip, userAgent, expectedEpoch)
+        : this.tokenManager.issueTokens(account, ip, userAgent, expectedEpoch, proof)
     const result = await pinned(issuing)
     if (this.options.sessions.enabled) {
       await pinned(
         this.sessionService.createSession({
-          userId: safeUser.id,
-          tenantId: safeUser.tenantId,
+          userId: account.id,
+          tenantId: account.tenantId,
           rawRefreshToken: result.rawRefreshToken,
           ip,
           userAgent

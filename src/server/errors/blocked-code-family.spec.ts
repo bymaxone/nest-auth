@@ -24,7 +24,7 @@ const PENDING = /ACCOUNT_PENDING_DELETION|auth\.account_pending_deletion/
  * file the mutation run has instrumented is still recognized.
  */
 const EXCEPTIONS: Readonly<Record<string, string>> = {
-  'src/server/openapi/operation-errors.ts::platformJwt':
+  'src/server/openapi/operation-error-responses.ts::platformJwt':
     'platform admins have no scheduled deletion',
   'src/server/openapi/operation-errors.ts::BLOCKED': 'the platform plane keeps this list',
   'src/server/utils/assert-not-blocked.ts::BLOCKED_STATUS_CODES': 'a status to code map, not a list'
@@ -87,8 +87,8 @@ describe('lists of the blocked-account codes', () => {
         'src/server/oauth/oauth-central.ts::ACCOUNT_REFUSALS',
         'src/server/observability/observe-auth.ts::BLOCKED_CODES',
         'src/server/openapi/operation-errors.ts::BLOCKED',
-        'src/server/openapi/operation-errors.ts::accountStatus',
-        'src/server/openapi/operation-errors.ts::platformJwt',
+        'src/server/openapi/operation-error-responses.ts::accountStatus',
+        'src/server/openapi/operation-error-responses.ts::platformJwt',
         'src/server/utils/assert-not-blocked.ts::BLOCKED_STATUS_CODES'
       ].sort()
     )

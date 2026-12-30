@@ -16,7 +16,6 @@ import {
 } from '../bymax-auth.constants'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { BruteForceService } from './brute-force.service'
-import { ReauthenticationService } from './reauthentication.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
@@ -91,8 +90,7 @@ describe('PasswordResetService mail language', () => {
         { provide: PasswordService, useValue: passwordService },
         { provide: AuthRedisService, useValue: redis },
         { provide: SessionService, useValue: {} },
-        { provide: BruteForceService, useValue: {} },
-        { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
+        { provide: BruteForceService, useValue: {} }
       ]
     }).compile()
     return module.get(PasswordResetService)

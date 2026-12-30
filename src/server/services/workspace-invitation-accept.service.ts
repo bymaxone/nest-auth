@@ -24,7 +24,6 @@ import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface
 import type { AuthResult } from '../interfaces/auth-result.interface'
 import type { IMembershipRepository } from '../interfaces/membership-repository.interface'
 import type {
-  AccountView,
   AuthUser,
   IUserRepository,
   SafeAuthUser
@@ -287,7 +286,7 @@ export class WorkspaceInvitationAcceptService {
     const accepted = await pinned(this.finish(loaded, created, context, hostAsked))
     await pinned(recordSignedIn(this.authEvents, created, client))
     return checked({
-      result: await pinned(this.signIn(toAccountView(created), request, context, epoch)),
+      result: await pinned(this.signIn(created, request, context, epoch)),
       accepted
     })
   }
@@ -582,11 +581,12 @@ export class WorkspaceInvitationAcceptService {
 
   /** Issues the new account's session as a sign-in does, and fires the host's hook. */
   private async signIn(
-    user: AccountView,
+    created: AuthUser,
     request: SignupRequest,
     context: HookContext,
     epoch: number
   ): Promise<AuthResult> {
+    const user = toAccountView(created)
     const result = await pinned(
       this.tokens.issueTokens(user, request.ip, request.userAgent, epoch, {
         ...CREDENTIAL_PROVED,
@@ -604,7 +604,8 @@ export class WorkspaceInvitationAcceptService {
         })
       )
     }
-    this.announceCreated(user, context)
+    // The host's hook gets the account as every other hook does, without the view's `hasPassword`.
+    this.announceCreated(toSafeUser(created), context)
     return checked(result)
   }
 }

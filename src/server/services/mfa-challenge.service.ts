@@ -31,7 +31,12 @@ import type { LockoutVerdict } from '../utils/lockout-verdict'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { assertDashboardTenant } from '../utils/mfa-plane-tenant'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
-import { platformUserAsSafeUser, toAccountView, toSafePlatformUser } from '../utils/mfa-safe-user'
+import {
+  platformUserAsSafeUser,
+  toAccountView,
+  toSafePlatformUser,
+  toSafeUser
+} from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
 import { recordAccountEvent } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
@@ -481,17 +486,35 @@ export class MfaChallengeService {
       'updateLastLogin'
     )
 
-    if (this.hooks.afterLogin) {
-      const afterLogin = this.hooks.afterLogin.bind(this.hooks)
-      runDetached(
-        this.logger,
-        () =>
-          afterLogin(safeUser, { plane: 'dashboard', userId, ip, userAgent, sanitizedHeaders: {} }),
-        'afterLogin'
-      )
-    }
+    this.announceDashboardLogin(user, userId, ip, userAgent)
 
     return checked(result)
+  }
+
+  /**
+   * Starts the host's `afterLogin` hook for a dashboard challenge that passed, without waiting for
+   * it. The hook gets the safe projection of the account, never the view with `hasPassword`.
+   */
+  private announceDashboardLogin(
+    user: AuthUser,
+    userId: string,
+    ip: string,
+    userAgent: string
+  ): void {
+    if (!this.hooks.afterLogin) return
+    const afterLogin = this.hooks.afterLogin.bind(this.hooks)
+    runDetached(
+      this.logger,
+      () =>
+        afterLogin(toSafeUser(user), {
+          plane: 'dashboard',
+          userId,
+          ip,
+          userAgent,
+          sanitizedHeaders: {}
+        }),
+      'afterLogin'
+    )
   }
 
   /**

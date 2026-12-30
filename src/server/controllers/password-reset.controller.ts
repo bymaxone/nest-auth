@@ -37,6 +37,7 @@ import type { VerifiedOtp } from '../interfaces/verified-otp.interface'
 import { ObserveAuth } from '../observability/observe-auth'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { PasswordResetService } from '../services/password-reset.service'
+import { PasswordSetService } from '../services/password-set.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { requestClient } from '../utils/record-account-event'
 import { Pinned, pinned } from '../utils/settle'
@@ -75,6 +76,7 @@ import { Pinned, pinned } from '../utils/settle'
 export class PasswordResetController {
   constructor(
     @Inject(PasswordResetService) private readonly passwordResetService: PasswordResetService,
+    @Inject(PasswordSetService) private readonly passwordSetService: PasswordSetService,
     @Inject(TokenDeliveryService) private readonly tokenDelivery: TokenDeliveryService
   ) {}
 
@@ -212,7 +214,7 @@ export class PasswordResetController {
   ): Promise<void> {
     const currentRefreshToken = this.tokenDelivery.extractRefreshToken(req)
     await pinned(
-      this.passwordResetService.setPassword(
+      this.passwordSetService.setPassword(
         user.sub,
         user.tenantId,
         user.sid,

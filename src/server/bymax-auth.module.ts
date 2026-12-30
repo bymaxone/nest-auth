@@ -94,6 +94,7 @@ import { MfaRecordService } from './services/mfa-record.service'
 import { MfaService } from './services/mfa.service'
 import { OtpService } from './services/otp.service'
 import { PasswordResetService } from './services/password-reset.service'
+import { PasswordSetService } from './services/password-set.service'
 import { PasswordService } from './services/password.service'
 import { ReauthenticationService } from './services/reauthentication.service'
 import { SessionService } from './services/session.service'
@@ -237,6 +238,9 @@ const INVITATION_PROVIDERS: Provider[] = [InvitationService, InvitationRoleGuard
 
 /** What the optional subpaths read: the tally and probe of observability, and the gate the administrative subpath overwrites. */
 const SUBPATH_EXPORTS = [...OBSERVABILITY_EXPORTS, TenantGateService]
+
+/** The services behind the password routes, registered and exported together. */
+const PASSWORD_SERVICES: Provider[] = [PasswordResetService, PasswordSetService]
 
 @Module({})
 export class BymaxAuthModule {
@@ -504,7 +508,7 @@ export class BymaxAuthModule {
 
     // PasswordResetService is registered as a named provider array so providers/exports
     // stay in sync (same pattern as mfaProviders).
-    const passwordResetProviders: Provider[] = includePasswordReset ? [PasswordResetService] : []
+    const passwordResetProviders: Provider[] = includePasswordReset ? PASSWORD_SERVICES : []
 
     // PlatformAuthService, JwtPlatformGuard, and PlatformRolesGuard — only when
     // controllers.platform: true.

@@ -259,7 +259,9 @@ export class PrismaUserRepository implements IUserRepository {
   }
 
   // The compare-and-set behind `POST /password/set`: one conditional write, so two concurrent
-  // calls cannot both store a hash. `count` says whether this call was the one that did.
+  // calls cannot both store a hash. `count` says whether this call was the one that did. The
+  // filter must match the value your schema stores for "no password": `null` here, `''` if that
+  // is what your sign-up path writes.
   async setPasswordIfAbsent({
     id,
     tenantId,
@@ -3203,7 +3205,8 @@ answers `409 auth.password_already_set` before the re-authentication is asked, a
 is never replaced; changing one is `POST /password/change`. The write is a compare-and-set through
 the optional `IUserRepository.setPasswordIfAbsent({ id, tenantId, passwordHash })`, which stores
 the hash only while none is stored and answers whether it did. A host without the method answers
-`501 auth.feature_not_configured`, so two concurrent calls can never both write. Like a change, a
+`501 auth.feature_not_configured`; the conditional write is what keeps two concurrent calls from
+both storing a hash. Like a change, a
 set ends every other session of the account and keeps the caller's, then sends the
 password-changed notice and records the event. The notice goes out before a refused session sweep
 raises, on `POST /password/change` as well. The same account asks no current password to change its

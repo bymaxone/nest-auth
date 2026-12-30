@@ -37,7 +37,7 @@ import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
-import { hasPassword, passwordHashOrNull } from '../utils/has-password'
+import { passwordHashOrNull } from '../utils/has-password'
 import { settleReproof } from '../utils/lockout-verdict'
 import { normalizeEmail } from '../utils/normalize-email'
 import { recordAccountEvent, recordAfter } from '../utils/record-account-event'
@@ -168,7 +168,8 @@ export class EmailChangeService implements OnModuleInit {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
     if (!user) throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
 
-    await pinned(this.proveCaller(user, tenantId, dto.currentPassword, sid))
+    const currentHash = passwordHashOrNull(user)
+    await pinned(this.proveCaller(user, currentHash, tenantId, dto.currentPassword, sid))
 
     await pinned(this.assertAddressIsFree(user, newEmail))
 
@@ -180,7 +181,7 @@ export class EmailChangeService implements OnModuleInit {
       // Binds the token to the password in force right now, exactly as a reset token is bound.
       // An attacker who plants a change request and waits loses it the moment the victim
       // changes their password — which is the first thing a victim does.
-      passwordFingerprint: hasPassword(user) ? sha256(user.passwordHash as string) : ''
+      passwordFingerprint: currentHash === null ? '' : sha256(currentHash)
     }
     const stored = await pinned(
       this.storeOverPending(userId, user.tenantId, sha256(rawToken), record)
@@ -259,21 +260,20 @@ export class EmailChangeService implements OnModuleInit {
    */
   private async proveCaller(
     user: AuthUser,
+    currentHash: string | null,
     tenantId: string,
     currentPassword: string | undefined,
     sid: string | undefined
   ): Promise<void> {
-    if (hasPassword(user)) {
-      await pinned(
-        this.reproveCaller(user.id, tenantId, user.passwordHash as string, currentPassword ?? '')
-      )
+    if (currentHash !== null) {
+      await pinned(this.reproveCaller(user.id, tenantId, currentHash, currentPassword ?? ''))
       return
     }
     await pinned(
       this.reauthentication.assertReauthenticated(
         'dashboard',
         user.id,
-        passwordHashOrNull(user),
+        null,
         undefined,
         tenantId,
         sid

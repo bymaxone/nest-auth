@@ -45,9 +45,7 @@ const mockJwtService = {
   verify: jest.fn()
 }
 
-const mockHooks = {
-  onRefreshTokenReuseDetected: jest.fn()
-}
+const mockHooks = { onRefreshTokenReuseDetected: jest.fn() }
 
 const mockRedis = {
   get: jest.fn(),

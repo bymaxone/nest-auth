@@ -29,7 +29,6 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { BruteForceService } from './brute-force.service'
-import { ReauthenticationService } from './reauthentication.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { sha256 } from '../crypto/secure-token'
@@ -159,8 +158,7 @@ async function buildModule(
       { provide: PasswordService, useValue: mockPasswordService },
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: SessionService, useValue: mockSessionService },
-      { provide: BruteForceService, useValue: mockBruteForce },
-      { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
+      { provide: BruteForceService, useValue: mockBruteForce }
     ]
   }).compile()
 }
@@ -1053,8 +1051,7 @@ describe('PasswordResetService', () => {
             { provide: PasswordService, useValue: mockPasswordService },
             { provide: AuthRedisService, useValue: mockRedis },
             { provide: SessionService, useValue: mockSessionService },
-            { provide: BruteForceService, useValue: mockBruteForce },
-            { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
+            { provide: BruteForceService, useValue: mockBruteForce }
           ]
         }).compile()
         otpMethodService = module.get(PasswordResetService)
@@ -1626,8 +1623,7 @@ describe('PasswordResetService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: AuthRedisService, useValue: mockRedis },
           { provide: SessionService, useValue: mockSessionService },
-          { provide: BruteForceService, useValue: mockBruteForce },
-          { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
+          { provide: BruteForceService, useValue: mockBruteForce }
         ]
       }).compile()
       otpMethodService = module.get(PasswordResetService)
@@ -1962,8 +1958,7 @@ describe('PasswordResetService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: AuthRedisService, useValue: mockRedis },
           { provide: SessionService, useValue: mockSessionService },
-          { provide: BruteForceService, useValue: mockBruteForce },
-          { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
+          { provide: BruteForceService, useValue: mockBruteForce }
         ]
       }).compile()
       const svc = module.get(PasswordResetService)
@@ -2049,8 +2044,7 @@ describe('PasswordResetService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: AuthRedisService, useValue: mockRedis },
           { provide: SessionService, useValue: mockSessionService },
-          { provide: BruteForceService, useValue: mockBruteForce },
-          { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
+          { provide: BruteForceService, useValue: mockBruteForce }
         ]
       }).compile()
       otpMethodService = module.get(PasswordResetService)
@@ -2260,8 +2254,7 @@ describe('PasswordResetService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: AuthRedisService, useValue: mockRedis },
           { provide: SessionService, useValue: mockSessionService },
-          { provide: BruteForceService, useValue: mockBruteForce },
-          { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
+          { provide: BruteForceService, useValue: mockBruteForce }
         ]
       }).compile()
       const noEmailOtpService = noEmailModule.get(PasswordResetService)

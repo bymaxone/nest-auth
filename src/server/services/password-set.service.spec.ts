@@ -1,5 +1,5 @@
 /**
- * @fileoverview PasswordResetService.setPassword: an account with no password stores its first one
+ * @fileoverview PasswordSetService.setPassword: an account with no password stores its first one
  * through an atomic compare-and-set, after the caller re-proves a recent sign-in.
  *
  * Covers the order of the steps (port method, read, already-set, re-proof, session, policy, hash,
@@ -30,6 +30,7 @@ import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
+import { PasswordSetService } from './password-set.service'
 import { PasswordService } from './password.service'
 import { ReauthenticationService } from './reauthentication.service'
 import { SessionService } from './session.service'
@@ -89,12 +90,17 @@ function recorderOver(append: jest.Mock): AuthEventsRecorder {
 const recorded = (append: jest.Mock): string[] =>
   append.mock.calls.map((call) => (call[0] as AuthEventRecord).type)
 
-async function buildService(
-  recorder: AuthEventsRecorder | null = null
-): Promise<PasswordResetService> {
+/** Both services, built over the same mocks: the first set and the change share one tail. */
+interface Services {
+  readonly set: PasswordSetService
+  readonly change: PasswordResetService
+}
+
+async function buildService(recorder: AuthEventsRecorder | null = null): Promise<Services> {
   const module = await Test.createTestingModule({
     providers: [
       PasswordResetService,
+      PasswordSetService,
       {
         provide: BYMAX_AUTH_OPTIONS,
         useValue: {
@@ -122,10 +128,10 @@ async function buildService(
       { provide: AuthEventsRecorder, useValue: recorder }
     ]
   }).compile()
-  return module.get(PasswordResetService)
+  return { set: module.get(PasswordSetService), change: module.get(PasswordResetService) }
 }
 
-describe('PasswordResetService.setPassword', () => {
+describe('PasswordSetService.setPassword', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     order = []
@@ -174,7 +180,7 @@ describe('PasswordResetService.setPassword', () => {
     const append = jest.fn().mockResolvedValue(undefined)
     const service = await buildService(recorderOver(append))
 
-    await service.setPassword('u1', 'tenant1', 'sid-1', DTO, 'raw-refresh')
+    await service.set.setPassword('u1', 'tenant1', 'sid-1', DTO, 'raw-refresh')
 
     expect(mockReauth.assertReauthenticated).toHaveBeenCalledWith(
       'dashboard',
@@ -205,42 +211,62 @@ describe('PasswordResetService.setPassword', () => {
     ])
   })
 
+  // Scenario: the service is built without an event recorder, as a direct construction may. Expected: the
+  // password is still stored and the owner still told; nothing is recorded.
+  it('stores the password when it is constructed without an event recorder', async () => {
+    const service = new PasswordSetService(
+      mockUserRepo as never,
+      mockEmail as never,
+      null,
+      mockPasswords as never,
+      mockRedis as never,
+      mockSessions as never,
+      mockReauth as never
+    )
+
+    await service.setPassword('u1', 'tenant1', 'sid-1', DTO)
+
+    expect(mockUserRepo.setPasswordIfAbsent).toHaveBeenCalledTimes(1)
+    expect(mockEmail.sendPasswordChangedNotification).toHaveBeenCalledTimes(1)
+  })
+
   // Scenario: the host does not implement the compare-and-set. Expected: 501 before anything is read,
   // so a host without it always answers the same.
   it('answers 501 before reading the account when the port has no setPasswordIfAbsent', async () => {
     mockUserRepo.setPasswordIfAbsent = undefined
     const service = await buildService()
 
-    const code = await codeOf(service.setPassword('u1', 'tenant1', 'sid-1', DTO))
+    const code = await codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO))
 
     expect(code).toBe(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     expect(mockUserRepo.findById).not.toHaveBeenCalled()
   })
 
-  // Scenario: the account already has a password, with and without a recent sign-in mark.
-  // Expected: 409 before the re-proof, nothing written.
-  it.each([['a stored hash', 'scrypt:stored']])(
-    'refuses with %s before asking for the re-proof',
-    async (_label, hash) => {
-      const append = jest.fn().mockResolvedValue(undefined)
-      const service = await buildService(recorderOver(append))
-      mockUserRepo.findById.mockResolvedValue({ ...PASSWORDLESS, passwordHash: hash })
+  // Scenario: the account already has a password, with a recent sign-in mark and without one.
+  // Expected: 409 either way, before the re-proof is asked for, and nothing written.
+  it.each([
+    ['a recent sign-in', undefined],
+    ['no recent sign-in', new AuthException(AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED)]
+  ])('refuses an account with a password before the re-proof, with %s', async (_label, reproof) => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    const service = await buildService(recorderOver(append))
+    mockUserRepo.findById.mockResolvedValue({ ...PASSWORDLESS, passwordHash: 'scrypt:stored' })
+    if (reproof) mockReauth.assertReauthenticated.mockRejectedValue(reproof)
 
-      const code = await codeOf(service.setPassword('u1', 'tenant1', 'sid-1', DTO))
+    const code = await codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO))
 
-      expect(code).toBe(AUTH_ERROR_CODES.PASSWORD_ALREADY_SET)
-      expect(mockReauth.assertReauthenticated).not.toHaveBeenCalled()
-      expect(mockUserRepo.setPasswordIfAbsent).not.toHaveBeenCalled()
-      expect(append).not.toHaveBeenCalled()
-    }
-  )
+    expect(code).toBe(AUTH_ERROR_CODES.PASSWORD_ALREADY_SET)
+    expect(mockReauth.assertReauthenticated).not.toHaveBeenCalled()
+    expect(mockUserRepo.setPasswordIfAbsent).not.toHaveBeenCalled()
+    expect(append).not.toHaveBeenCalled()
+  })
 
   // Scenario: the stored value is '' or undefined. Expected: the same as none; the set goes through.
   it.each([[''], [undefined]])('treats a stored %p as no password', async (stored) => {
     const service = await buildService()
     mockUserRepo.findById.mockResolvedValue({ ...PASSWORDLESS, passwordHash: stored })
 
-    await service.setPassword('u1', 'tenant1', 'sid-1', DTO)
+    await service.set.setPassword('u1', 'tenant1', 'sid-1', DTO)
 
     expect(mockUserRepo.setPasswordIfAbsent).toHaveBeenCalledTimes(1)
   })
@@ -250,7 +276,7 @@ describe('PasswordResetService.setPassword', () => {
     const service = await buildService()
     mockUserRepo.findById.mockResolvedValue(null)
 
-    const code = await codeOf(service.setPassword('u1', 'tenant1', 'sid-1', DTO))
+    const code = await codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO))
 
     expect(code).toBe(AUTH_ERROR_CODES.TOKEN_INVALID)
     expect(mockUserRepo.setPasswordIfAbsent).not.toHaveBeenCalled()
@@ -264,7 +290,7 @@ describe('PasswordResetService.setPassword', () => {
       new AuthException(AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED)
     )
 
-    const code = await codeOf(service.setPassword('u1', 'tenant1', 'sid-1', DTO))
+    const code = await codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO))
 
     expect(code).toBe(AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED)
     expect(mockPasswords.hash).not.toHaveBeenCalled()
@@ -278,7 +304,7 @@ describe('PasswordResetService.setPassword', () => {
       new AuthException(AUTH_ERROR_CODES.PASSWORD_COMPROMISED)
     )
 
-    const code = await codeOf(service.setPassword('u1', 'tenant1', 'sid-1', DTO))
+    const code = await codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO))
 
     expect(code).toBe(AUTH_ERROR_CODES.PASSWORD_COMPROMISED)
     expect(mockUserRepo.setPasswordIfAbsent).not.toHaveBeenCalled()
@@ -291,7 +317,7 @@ describe('PasswordResetService.setPassword', () => {
       new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
     )
 
-    const code = await codeOf(service.setPassword('u1', 'tenant1', 'sid-1', DTO, 'stale'))
+    const code = await codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO, 'stale'))
 
     expect(code).toBe(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
     expect(mockUserRepo.setPasswordIfAbsent).not.toHaveBeenCalled()
@@ -304,7 +330,7 @@ describe('PasswordResetService.setPassword', () => {
     const service = await buildService(recorderOver(append))
     mockUserRepo.setPasswordIfAbsent = jest.fn().mockResolvedValue(false)
 
-    const code = await codeOf(service.setPassword('u1', 'tenant1', 'sid-1', DTO, 'raw-refresh'))
+    const code = await codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO, 'raw-refresh'))
 
     expect(code).toBe(AUTH_ERROR_CODES.PASSWORD_ALREADY_SET)
     expect(mockRedis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
@@ -324,8 +350,8 @@ describe('PasswordResetService.setPassword', () => {
     })
 
     const results = await Promise.all([
-      codeOf(service.setPassword('u1', 'tenant1', 'sid-1', DTO)),
-      codeOf(service.setPassword('u1', 'tenant1', 'sid-2', DTO))
+      codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO)),
+      codeOf(service.set.setPassword('u1', 'tenant1', 'sid-2', DTO))
     ])
 
     expect(results.filter((code) => code === undefined)).toHaveLength(1)
@@ -338,15 +364,15 @@ describe('PasswordResetService.setPassword', () => {
   describe.each([
     [
       'setPassword',
-      (service: PasswordResetService): Promise<void> =>
-        service.setPassword('u1', 'tenant1', 'sid-1', DTO, 'raw-refresh')
+      (service: Services): Promise<void> =>
+        service.set.setPassword('u1', 'tenant1', 'sid-1', DTO, 'raw-refresh')
     ],
     [
       'changePassword',
-      (service: PasswordResetService): Promise<void> => {
+      (service: Services): Promise<void> => {
         mockUserRepo.findById.mockResolvedValue({ ...PASSWORDLESS, passwordHash: 'scrypt:stored' })
         mockPasswords.compare.mockResolvedValue(true)
-        return service.changePassword(
+        return service.change.changePassword(
           'u1',
           'tenant1',
           { currentPassword: 'old', ...DTO },
