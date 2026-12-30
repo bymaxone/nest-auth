@@ -297,6 +297,24 @@ describe('PasswordSetService.setPassword', () => {
     expect(mockUserRepo.setPasswordIfAbsent).not.toHaveBeenCalled()
   })
 
+  // Scenario: the re-proof and the session lookup would both refuse. Expected: the re-proof answers
+  // first, so a caller with no recent sign-in learns nothing about the session it presented.
+  it('asks for the re-proof before it looks at the presented session', async () => {
+    const service = await buildService()
+    mockReauth.assertReauthenticated.mockRejectedValue(
+      new AuthException(AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED)
+    )
+    mockSessions.resolveLiveSession.mockRejectedValue(
+      new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
+    )
+
+    const code = await codeOf(service.set.setPassword('u1', 'tenant1', 'sid-1', DTO, 'stale'))
+
+    expect(code).toBe(AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED)
+    expect(mockSessions.resolveLiveSession).not.toHaveBeenCalled()
+    expect(mockPasswords.assertAcceptable).not.toHaveBeenCalled()
+  })
+
   // Scenario: the policy or breach checker refuses the password. Expected: nothing is written.
   it('writes nothing when the new password is refused', async () => {
     const service = await buildService()
