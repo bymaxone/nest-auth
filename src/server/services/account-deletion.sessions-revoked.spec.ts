@@ -55,7 +55,7 @@ describe('AccountDeletionService, the sessions_revoked rows of a sweep', () => {
 
   // Scenario: an account is scheduled while the event store has not answered yet. Expected: the
   // `account_deletion_scheduled` event was handed to it and no sweep has stored its row; once it
-  // answers, the date is written and each of the two sweeps stores one row.
+  // answers, each of the two sweeps stores one row after the date, which was written before the event.
   it('stores no row of a schedule until its event is settled, then one for each of the two sweeps', async () => {
     const { service, calls, events } = build(user())
     sweepsStoring(calls)
