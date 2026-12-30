@@ -12,131 +12,23 @@ import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
 import { revokeEverySession as revokeEverySession_ } from '../utils/session-revocation'
 import { AccountDeletionService } from './account-deletion.service'
+import {
+  build,
+  buildHooks,
+  buildRepo,
+  CALLER,
+  CONTEXT,
+  DAY,
+  REF,
+  codeOf,
+  refusal,
+  user,
+  type Calls
+} from './__tests__/account-deletion.scheduling.fixtures'
 
 jest.mock('../utils/session-revocation', () => ({ revokeEverySession: jest.fn() }))
 
 const revokeEverySession = jest.mocked(revokeEverySession_)
-
-const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' }
-const REF = { id: 'user-1', tenantId: 'tenant-1' }
-const CONTEXT = { ip: '1.1.1.1', userAgent: 'ua', sanitizedHeaders: {} } as HookContext
-const DAY = 24 * 60 * 60 * 1000
-
-/** The log of calls in the order they happened, so a test can say what came before what. */
-type Calls = string[]
-
-function user(over: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    id: 'user-1',
-    tenantId: 'tenant-1',
-    email: 'a@b.co',
-    status: 'active',
-    passwordHash: 'h',
-    deletionScheduledAt: null,
-    deletionStartedAt: null,
-    ...over
-  }
-}
-
-/** The repository double: every write records its name in `calls`, and `over` replaces members. */
-function buildRepo(
-  row: Record<string, unknown> | null,
-  calls: Calls,
-  over: Record<string, unknown> = {}
-): Record<string, jest.Mock> {
-  return {
-    findById: jest.fn(async () => row),
-    delete: jest.fn(async () => {
-      calls.push('delete')
-    }),
-    scheduleDeletion: jest.fn(async () => {
-      calls.push('schedule')
-      return 'scheduled'
-    }),
-    cancelScheduledDeletion: jest.fn(async () => {
-      calls.push('clear')
-      return 'cancelled'
-    }),
-    beginDeletion: jest.fn(async () => {
-      calls.push('claim')
-      return 'begun'
-    }),
-    ...over
-  }
-}
-
-/** The hooks double. */
-function buildHooks(): Record<string, jest.Mock> {
-  return {
-    beforeAccountDeletion: jest.fn(async () => ({ allowed: true })),
-    afterAccountDeletion: jest.fn(),
-    onAccountDeletionScheduled: jest.fn(),
-    onAccountDeletionCancelled: jest.fn()
-  }
-}
-
-function build(
-  row: Record<string, unknown> | null,
-  over: {
-    repo?: Record<string, unknown>
-    scan?: { rows: unknown[]; complete: boolean }
-    graceDays?: number
-    emailProvider?: unknown
-    bare?: boolean
-  } = {}
-): {
-  service: AccountDeletionService
-  calls: Calls
-  repo: Record<string, jest.Mock>
-  hooks: Record<string, jest.Mock>
-  events: { settle: jest.Mock }
-  accountStatus: { invalidate: jest.Mock }
-  memberships: { soleOwnedBlocking: jest.Mock; removeAllForUser: jest.Mock }
-} {
-  const calls: Calls = []
-  revokeEverySession.mockReset()
-  revokeEverySession.mockImplementation(async (_r, _h, _l, input: { reason: string }) => {
-    calls.push(`revoke:${input.reason}`)
-    return async () => undefined
-  })
-  const repo = buildRepo(row, calls, over.repo)
-  const hooks = buildHooks()
-  const events = { settle: jest.fn(async () => undefined) }
-  const accountStatus = { invalidate: jest.fn(async () => void calls.push('drop-cache')) }
-  const memberships = {
-    soleOwnedBlocking: jest.fn(async () => over.scan ?? { rows: [], complete: true }),
-    removeAllForUser: jest.fn(async () => undefined)
-  }
-  const service = new AccountDeletionService(
-    { hmacKey: 'k', accountDeletion: { graceDays: over.graceDays ?? 7 } } as never,
-    repo as never,
-    {} as never,
-    { assertReauthenticated: jest.fn(async () => undefined) } as never,
-    accountStatus as never,
-    { invalidate: jest.fn(async () => undefined) } as never,
-    (over.bare ? null : hooks) as never,
-    (over.bare ? undefined : memberships) as never,
-    undefined,
-    undefined,
-    events as never,
-    undefined,
-    over.emailProvider as never
-  )
-  return { service, calls, repo: repo as never, hooks, events, accountStatus, memberships }
-}
-
-async function refusal(promise: Promise<unknown>): Promise<AuthException> {
-  const error: unknown = await promise.then(
-    () => undefined,
-    (err: unknown) => err
-  )
-  expect(error).toBeInstanceOf(AuthException)
-  return error as AuthException
-}
-
-function codeOf(err: AuthException): string {
-  return (err.getResponse() as { error: { code: string } }).error.code
-}
 
 describe('AccountDeletionService, scheduled deletion', () => {
   beforeEach(() =>
@@ -725,90 +617,6 @@ describe('AccountDeletionService, scheduled deletion', () => {
       const { service } = build(due(), { repo: { beginDeletion: undefined } })
 
       await expect(service.finalizeDue(REF)).rejects.toThrow(/beginDeletion/)
-    })
-  })
-
-  describe('the sessions_revoked rows of a sweep', () => {
-    /** Wires every sweep to a row that logs itself as `row:<reason>`, refusing the listed reasons. */
-    function sweepsStoring(calls: Calls, refused: readonly string[] = []): void {
-      revokeEverySession.mockImplementation(async (_r, _h, _l, input: { reason: string }) => {
-        calls.push(`revoke:${input.reason}`)
-        return async () => {
-          calls.push(`row:${input.reason}`)
-          if (refused.includes(input.reason))
-            throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
-        }
-      })
-    }
-
-    // Scenario: an account is scheduled. Expected: the date is written and the event settled before
-    // either sweep stores its row, and each of the two sweeps stores one.
-    it('stores the rows of both sweeps after the schedule is written and its event settled', async () => {
-      const { service, calls } = build(user())
-      sweepsStoring(calls)
-
-      await service.deleteAccount(CALLER, 'pw', CONTEXT)
-
-      expect(calls.slice(-2)).toEqual(['row:all_sessions_revoked', 'row:all_sessions_revoked'])
-      expect(calls.indexOf('schedule')).toBeLessThan(calls.indexOf('row:all_sessions_revoked'))
-    })
-
-    // Scenario: the row of the first sweep is refused on a schedule. Expected: 503, with the date
-    // written and the second sweep's row still attempted.
-    it('answers 503 for a refused row with the date written and the other row attempted', async () => {
-      const { service, calls } = build(user())
-      let seen = 0
-      revokeEverySession.mockImplementation(async (_r, _h, _l, input: { reason: string }) => {
-        calls.push(`revoke:${input.reason}`)
-        const mine = (seen += 1)
-        return async () => {
-          calls.push(`row:${mine}`)
-          if (mine === 1) throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
-        }
-      })
-
-      const error = await refusal(service.deleteAccount(CALLER, 'pw', CONTEXT))
-
-      expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
-      expect(calls).toEqual(expect.arrayContaining(['schedule', 'row:1', 'row:2']))
-    })
-
-    // Scenario: a scheduled account is cancelled. Expected: the date is cleared before the row.
-    it('stores the row of a cancel after the date is cleared', async () => {
-      const { service, calls } = build(user({ deletionScheduledAt: new Date(Date.now() + DAY) }))
-      sweepsStoring(calls)
-
-      await service.cancel(REF, CONTEXT)
-
-      expect(calls.indexOf('clear')).toBeLessThan(calls.indexOf('row:all_sessions_revoked'))
-    })
-
-    // Scenario: the row of a cancel is refused. Expected: 503 after the date was cleared.
-    it('answers 503 for the refused row of a cancel with the date cleared', async () => {
-      const { service, calls } = build(user({ deletionScheduledAt: new Date(Date.now() + DAY) }))
-      sweepsStoring(calls, ['all_sessions_revoked'])
-
-      const error = await refusal(service.cancel(REF, CONTEXT))
-
-      expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
-      expect(calls).toContain('clear')
-    })
-
-    // Scenario: the write of a cancel fails after its sweep ran, and the row is refused too.
-    // Expected: the write's error is the one raised, and the row was attempted.
-    it('raises the failure of the write, not the row, when both fail on a cancel', async () => {
-      const { service, calls } = build(user({ deletionScheduledAt: new Date(Date.now() + DAY) }), {
-        repo: {
-          cancelScheduledDeletion: jest.fn(async () => {
-            throw new Error('store down')
-          })
-        }
-      })
-      sweepsStoring(calls, ['all_sessions_revoked'])
-
-      await expect(service.cancel(REF, CONTEXT)).rejects.toThrow('store down')
-
-      expect(calls).toContain('row:all_sessions_revoked')
     })
   })
 })

@@ -278,4 +278,29 @@ describe('SessionService and the sessions_revoked row', () => {
     for (const call of Object.values(redis)) expect(call).not.toHaveBeenCalled()
     expect(append).not.toHaveBeenCalled()
   })
+
+  // Scenario: the tenant and the session hash are both invalid. Expected: the 400 names the tenant,
+  // the first guard of the method, and nothing is read or removed in Redis and no row is stored. Why:
+  // with a valid hash a later guard refuses the same tenant with the same answer, so only the order
+  // of the two guards tells the method's own check from that one.
+  it('names the tenant first when the tenant and the session hash are both invalid', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    const { service, redis } = build({}, [`rt:${HASH}`], append)
+
+    const error: unknown = await service
+      .revokeAllExceptCurrent({ userId: 'user-1', tenantId: '', currentSessionHash: 'not-a-hash' })
+      .then(
+        () => undefined,
+        (rejected: unknown) => rejected
+      )
+
+    expect(error).toBeInstanceOf(AuthException)
+    expect((error as AuthException).getResponse()).toMatchObject({
+      error: {
+        details: [{ field: 'tenantId', message: 'tenantId is required to name a session index' }]
+      }
+    })
+    for (const call of Object.values(redis)) expect(call).not.toHaveBeenCalled()
+    expect(append).not.toHaveBeenCalled()
+  })
 })
