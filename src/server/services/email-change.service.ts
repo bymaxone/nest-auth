@@ -39,9 +39,11 @@ import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
 import { settleReproof } from '../utils/lockout-verdict'
 import { normalizeEmail } from '../utils/normalize-email'
+import { recordAccountEvent, recordAfter } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import {
   EMAIL_CHANGE_RESEND_INTERVAL_MS,
@@ -100,7 +102,10 @@ export class EmailChangeService implements OnModuleInit {
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks?: IAuthHooks | null
+    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks?: IAuthHooks | null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   /**
@@ -238,7 +243,7 @@ export class EmailChangeService implements OnModuleInit {
       expiresAt: null
     })
 
-    await pinned(this.notifyOldAddress(user.id, user.tenantId, oldEmail, context.newEmail))
+    await pinned(this.notifyAndRecord(user, oldEmail, context.newEmail, request))
   }
 
   /**
@@ -681,6 +686,30 @@ export class EmailChangeService implements OnModuleInit {
     } catch (err: unknown) {
       throw redactedChannelError(err)
     }
+  }
+
+  /**
+   * Notifies the old address, then stores `email_changed`: a store that hangs or refuses never
+   * delays the notice, and a failure of the notice outranks the append's refusal.
+   */
+  private async notifyAndRecord(
+    user: AuthUser,
+    oldEmail: string,
+    newEmail: string,
+    request: HookContext | undefined
+  ): Promise<void> {
+    await pinned(
+      recordAfter(
+        () => this.notifyOldAddress(user.id, user.tenantId, oldEmail, newEmail),
+        () =>
+          recordAccountEvent(
+            this.events,
+            'email_changed',
+            { userId: user.id, plane: 'dashboard', tenantId: user.tenantId, email: newEmail },
+            { ip: request?.ip ?? '', userAgent: request?.userAgent ?? '' }
+          )
+      )
+    )
   }
 
   /**

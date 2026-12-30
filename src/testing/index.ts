@@ -98,3 +98,21 @@ export type {
   TenantRegistryConformanceReport,
   TenantRegistryPortAdapter
 } from './tenant-registry-conformance.types'
+export {
+  runUserDeletionPortConformance,
+  userDeletionConformanceCaseNames,
+  userDeletionPortConformanceCases
+} from './user-deletion-conformance'
+export { UserDeletionCaseSkipped } from './user-deletion-case-kit'
+export { createInMemoryUserDeletionStore } from './in-memory-user-deletion-store'
+export type { InMemoryUserDeletionStore } from './in-memory-user-deletion-store'
+export type {
+  UserDeletionCaseResult,
+  UserDeletionCaseStatus,
+  UserDeletionConformanceCase,
+  UserDeletionConformanceOptions,
+  UserDeletionConformanceReport,
+  UserDeletionPortAdapter,
+  UserDeletionRepository,
+  UserDeletionSeed
+} from './user-deletion-conformance.types'

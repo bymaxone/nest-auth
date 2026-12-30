@@ -41,9 +41,9 @@ const EVERYTHING: RegisteredControllers = {
  * delivery, per dashboard delivery. A change to any operation, response or scheme changes the hash.
  */
 const BEARER_FRAGMENT_SHA256 = {
-  cookie: 'e8eb958d7fe3f0d2f4da203a0d06ee28d3cc318e0b424779ab6cb9a675e9f23a',
-  bearer: 'bf359a45f7415d1a7ad7064bd65ee0800c41fa6d00f10a589bd40ffe57c61f89',
-  both: 'f140241765b8f571d4dae80ba99d446dc239c905e8ae62c20e9203752c4945e8'
+  cookie: 'fdf2591f9c4b46f571e4bc55ab5e3377b8a0a728967b235bf84e937ffccae15e',
+  bearer: '2c4d2a34cc98ceb8dc925997b4a8be7e3b4375b464ad5887e12c68250e63271f',
+  both: '1b08739e2b8316019e008d830009df0564cda6484637e552f72c6665df85de6f'
 } as const
 
 function optionsFor(

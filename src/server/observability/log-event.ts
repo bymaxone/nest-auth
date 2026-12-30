@@ -88,6 +88,7 @@ export type StoreOperation =
   | 'reset_cooldown_release'
   | 'reset_cooldown_store'
   | 'reset_issue'
+  | 'scheduled_deletion_withdrawal'
   | 'session_cleanup'
   | 'session_detail_read'
   | 'session_record_read'

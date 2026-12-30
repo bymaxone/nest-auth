@@ -502,6 +502,7 @@ export { InvitationService } from './services/invitation.service'
 // use in a host-app module where passwordReset is disabled will cause an
 // injection error — register it in extraProviders in that case.
 export { PasswordResetService } from './services/password-reset.service'
+export type { AccountEventClient } from './utils/record-account-event'
 // NOTE: `PlatformAuthService` is only registered when `controllers.platform` is enabled.
 // Same caveat as the services above. Exported because the platform identity surface has the
 // same reason to be driven from consumer code the dashboard one does — a custom console

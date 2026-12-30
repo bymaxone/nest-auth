@@ -6,7 +6,7 @@
 
 import type { Request } from 'express'
 
-import { dashboardHookContext } from './request-hook-context'
+import { dashboardHookContext, publicDashboardHookContext } from './request-hook-context'
 
 function requestWith(headers: Record<string, unknown>): Request {
   return {
@@ -45,5 +45,24 @@ describe('dashboardHookContext', () => {
     const context = dashboardHookContext(requestWith({}), { sub: 'u1', tenantId: 't1' })
 
     expect(context.ip).toBe('203.0.113.9')
+  })
+})
+
+describe('publicDashboardHookContext', () => {
+  it('names the plane and the client, with no user and no tenant', () => {
+    const context = publicDashboardHookContext(
+      requestWith({ 'user-agent': 'jest', authorization: 'Bearer secret', 'x-trace': 'abc' })
+    )
+
+    expect(context).toEqual({
+      plane: 'dashboard',
+      ip: '203.0.113.9',
+      userAgent: 'jest',
+      sanitizedHeaders: { 'user-agent': 'jest', 'x-trace': 'abc' }
+    })
+  })
+
+  it('carries an empty user agent when the request has none', () => {
+    expect(publicDashboardHookContext(requestWith({})).userAgent).toBe('')
   })
 })

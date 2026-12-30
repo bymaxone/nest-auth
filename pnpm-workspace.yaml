@@ -38,11 +38,6 @@ allowBuilds:
 # NOT in package.json: pnpm 11 no longer reads the `pnpm` field of package.json, so
 # an override placed there does nothing — it warns, but it does nothing.
 overrides:
-  # GHSA-6j4f-fj2g-mc7p (7.5), GHSA-qhr7-859c-m2p7 (7.5), GHSA-q2hr-2g5m-vwhr (5.3). Reaches this tree
-  # through `minimatch` (Stryker). Scoped to major 5: the 1.x and 2.x lines that minimatch 3.x and 9.x
-  # require carry no advisory, and forcing them onto 5.x breaks `minimatch.braceExpand`. Remove once the
-  # resolved minimatch brings 5.0.12 itself.
-  'brace-expansion@5': '^5.0.12'
   'esbuild@>=0.27.3 <0.28.1': '>=0.28.1'
   # GHSA-g3hv-75wg-m249 (medium) `minimatch` denial of service through globparts amplification, fixed
   # in 11.0.1. Dev tooling only. The callers written for minimatch 10 (Stryker, typescript-estree,
@@ -59,11 +54,10 @@ overrides:
   # them, as here.
   #
   # GHSA-cf2h-pxjq-68xw (high, quadratic compile time, 11.0.0 to 11.0.6), GHSA-c859-jr93-m5j4 and
-  # GHSA-hqmv-qgp3-jx75 (medium, up to 11.0.7), then GHSA-3924-r96c-gp9w (low, 11.0.6 to 11.0.9),
-  # raise the floor to 11.0.10. Stryker asks for ~10.2.4, so this entry is what lands it on 11.
-  # Pinned to an exact release because a resolved version must have been published for at least
-  # seven days; widen to '>=11.0.10 <12' when the newest 11.x release meets that.
-  'minimatch@>=10.0.0 <11.0.10': '11.0.10'
+  # GHSA-hqmv-qgp3-jx75 (medium, up to 11.0.7), GHSA-3924-r96c-gp9w (low, 11.0.6 to 11.0.9) and
+  # GHSA-p9q2-3w37-w9wr (medium, 5.9, compile-time CPU denial of service, 11.0.0 to 11.0.24) put the
+  # floor at 11.0.25. Stryker asks for ~10.2.4, so this entry is what lands it on 11.
+  'minimatch@>=10.0.0 <11.0.25': '^11.0.25'
   'test-exclude@^7': '^8'
   # GHSA-3g3m-2fjr-6pw4 `glob` >=9.0.0 <14.0.2, fixed in 14.0.2. Reached only through test, coverage
   # and mutation tooling (testcontainers' archiver-utils and test-exclude). Both callers use only

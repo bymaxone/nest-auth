@@ -33,8 +33,7 @@ import { RetryAfterInterceptor } from '../interceptors/retry-after.interceptor'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { EmailChangeService } from '../services/email-change.service'
-import { dashboardHookContext } from '../utils/request-hook-context'
-import { createEmptyHookContext } from '../utils/sanitize-headers'
+import { dashboardHookContext, publicDashboardHookContext } from '../utils/request-hook-context'
 import { Pinned, pinned } from '../utils/settle'
 
 // ---------------------------------------------------------------------------
@@ -123,6 +122,7 @@ export class EmailChangeController {
    * looked up by its SHA-256 — a wrong value reveals nothing and reaches no record.
    *
    * @param dto - The single-use token.
+   * @param req - Incoming request, read for the address and agent the change is recorded with.
    */
   @Public()
   @Throttle(AUTH_THROTTLE_CONFIGS.emailChangeConfirm)
@@ -130,8 +130,8 @@ export class EmailChangeController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @Post('change/confirm')
   @Pinned()
-  async confirmChange(@Body() dto: ConfirmEmailChangeDto): Promise<void> {
-    await pinned(this.emailChangeService.confirmChange(dto, createEmptyHookContext()))
+  async confirmChange(@Body() dto: ConfirmEmailChangeDto, @Req() req: Request): Promise<void> {
+    await pinned(this.emailChangeService.confirmChange(dto, publicDashboardHookContext(req)))
   }
 
   // ---------------------------------------------------------------------------
