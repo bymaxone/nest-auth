@@ -185,10 +185,11 @@ describe('POST /account/delete with a grace period and workspaces (E2E)', () => 
   // not repeat the writes.
   it('answers the stored date and leaves the workspace alone on a repeat', async () => {
     const s = await scenario()
+    const deleteAfter = new Date(Date.now() + 86_400_000)
     await s.repo.scheduleDeletion?.({
       id: s.userId,
       tenantId: TENANT,
-      deleteAfter: new Date(Date.now() + 86_400_000),
+      deleteAfter,
       expectedStatus: 'active'
     })
 
@@ -197,17 +198,22 @@ describe('POST /account/delete with a grace period and workspaces (E2E)', () => 
     await s.target.app.close()
 
     expect(res.status).toBe(202)
+    expect((res.body as { deleteAfter: string }).deleteAfter).toBe(deleteAfter.toISOString())
     expect(status).toBe('active')
   })
 
   // Scenario: another request schedules the workspace between the library's read and its write.
-  // Expected: 409 `auth.workspace_pending_deletion`, and the account's date is taken back. Why: the
-  // caller was told the request failed, so the account must not stay scheduled behind that answer.
+  // Expected: 409 `auth.workspace_pending_deletion`; the date was stored when the entry ran, and it
+  // is taken back. Why: the caller was told the request failed, so the account must not stay
+  // scheduled behind that answer.
   it('takes the date back when an entry fails', async () => {
     const s = await scenario()
     const { workspaces } = s.repositories
     const inner = workspaces.updateStatus.bind(workspaces)
+    let storedWhenEntryRan: Date | null | undefined
     jest.spyOn(workspaces, 'updateStatus').mockImplementationOnce(async (params) => {
+      storedWhenEntryRan = (await s.repo.findById({ id: s.userId, tenantId: TENANT }))
+        ?.deletionScheduledAt
       await inner({
         ...params,
         status: 'pending_deletion',
@@ -221,13 +227,14 @@ describe('POST /account/delete with a grace period and workspaces (E2E)', () => 
     await s.target.app.close()
 
     expectAuthError(res, 'auth.workspace_pending_deletion')
+    expect(storedWhenEntryRan).toBeInstanceOf(Date)
     expect(row?.deletionScheduledAt).toBeNull()
   })
 
   // Scenario: the account names a transfer to a member of the workspace. Expected: 202, the receiver
-  // holds the owner role, and the account is scheduled. Why: the transfer runs after the date is
-  // written, through the real membership service and its write.
-  it('transfers the workspace after the account is scheduled', async () => {
+  // holds the owner role, and the account is scheduled. Why: the transfer goes through the real
+  // membership service and its write.
+  it('transfers the workspace and schedules the account', async () => {
     const s = await scenario()
     const other = await request(s.target.app.getHttpServer()).post('/register').send({
       email: 'receiver@example.com',
@@ -271,9 +278,8 @@ describe('POST /account/delete with a grace period and workspaces (E2E)', () => 
     expect(row?.deletionScheduledAt).toBeInstanceOf(Date)
   })
 
-  // Scenario: the plain request. Expected: 202, the account scheduled and the workspace scheduled
-  // after it.
-  it('schedules the account, then the workspace', async () => {
+  // Scenario: the plain request. Expected: 202, the account scheduled and the workspace scheduled.
+  it('schedules the account and the workspace', async () => {
     const s = await scenario()
 
     const res = await deleteWithWorkspace(s)
