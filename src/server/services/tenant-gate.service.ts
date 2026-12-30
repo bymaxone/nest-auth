@@ -282,20 +282,20 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
    * The hooks of the host, read from the container on first use instead of injected: the host's
    * hooks class may itself inject a service that holds this gate, and an edge from the gate to the
    * hooks would close that cycle, which Nest resolves by leaving one end empty. A hooks provider
-   * that is request-scoped reads as no hooks, and is said once.
+   * that is request or transient scoped reads as no hooks, and is said once.
    */
   private hostHooks(): IAuthHooks | undefined {
     if (!this.hooksRead) {
       this.hooksRead = true
       try {
-        this.hooks = this.moduleRef?.get<IAuthHooks>(BYMAX_AUTH_HOOKS, { strict: false })
+        this.hooks = this.moduleRef?.get<IAuthHooks>(BYMAX_AUTH_HOOKS)
       } catch {
         this.hooks = undefined
-        // The module always binds the hooks, so what Nest throws here is a request-scoped provider,
+        // The module always binds the hooks, so what Nest throws here is a request or transient scoped provider,
         // which a singleton cannot hold; that is said instead of read as no hooks.
         this.logger.warn(
           'BYMAX_AUTH_HOOKS is not a singleton provider, so the tenant gate cannot deliver ' +
-            'auth.tenant.deletion_due to it. Declare the hooks class without a request scope.'
+            'auth.tenant.deletion_due to it. Declare the hooks class without a request or transient scope.'
         )
       }
     }

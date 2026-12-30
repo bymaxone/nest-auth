@@ -48,6 +48,25 @@ class VerifierHooks {
   }
 }
 
+/** Where the two hooks classes of the same-token test record what they receive. */
+const received: { own: string[]; other: string[] } = { own: [], other: [] }
+
+/** Hooks the auth module binds. */
+@Injectable()
+class OwnHooks {
+  onAdminAction(event: AdminAuditEvent): void {
+    received.own.push(event.action)
+  }
+}
+
+/** Hooks another module of the host binds under the same token. */
+@Injectable()
+class OtherHooks {
+  onAdminAction(event: AdminAuditEvent): void {
+    received.other.push(event.action)
+  }
+}
+
 /** A registry holding one tenant whose scheduled deletion has passed. */
 async function dueRegistry() {
   const { registry } = createInMemoryTenantRegistry()
@@ -70,7 +89,7 @@ async function dueRegistry() {
   return registry
 }
 
-async function boot(hooks?: Type<unknown>): Promise<TestingModule> {
+async function boot(hooks?: Type<unknown>, other?: Type<unknown>): Promise<TestingModule> {
   const registry = await dueRegistry()
   const auth = BymaxAuthModule.registerAsync({
     useFactory: () =>
@@ -99,7 +118,10 @@ async function boot(hooks?: Type<unknown>): Promise<TestingModule> {
     ] as never
   })
 
-  @Module({ imports: [auth] })
+  // A module of the host that binds the token under its own hooks, registered after the auth module.
+  @Module({ providers: other ? [{ provide: BYMAX_AUTH_HOOKS, useClass: other }] : [] })
+  class Other {}
+  @Module({ imports: other ? [auth, Other] : [auth] })
   class Host {}
 
   const app = await Test.createTestingModule({ imports: [Host] }).compile()
@@ -107,9 +129,15 @@ async function boot(hooks?: Type<unknown>): Promise<TestingModule> {
   return app
 }
 
-/** Hooks declared request-scoped, which a singleton gate cannot hold. */
+/** Hooks declared request scoped, which a singleton gate cannot hold. */
 @Injectable({ scope: Scope.REQUEST })
-class ScopedHooks {
+class RequestHooks {
+  onAdminAction(): void {}
+}
+
+/** Hooks declared transient, which a singleton gate cannot hold either. */
+@Injectable({ scope: Scope.TRANSIENT })
+class TransientHooks {
   onAdminAction(): void {}
 }
 
@@ -152,13 +180,30 @@ describe('the tenant gate beside a hooks class of the host', () => {
     )
   })
 
-  it('boots with request-scoped hooks, throws nothing extra, and says the report cannot go', async () => {
-    const app = await boot(ScopedHooks)
+  it('delivers to the hooks of the auth module when another module binds the token later', async () => {
+    received.own = []
+    received.other = []
+    const app = await boot(OwnHooks, OtherHooks)
     const gate = app.get(TenantGateService, { strict: false })
 
-    await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
     await gate.assertUsable('acme-id')
-    const said = warn.mock.calls.filter((call) => String(call[0]).includes('not a singleton'))
-    expect(said).toHaveLength(1)
+
+    expect(received).toEqual({ own: [DELETION_DUE], other: [] })
   })
+
+  it.each([
+    ['request scoped', RequestHooks],
+    ['transient', TransientHooks]
+  ])(
+    'boots with %s hooks, throws nothing extra, and says the report cannot go',
+    async (_name, hooks) => {
+      const app = await boot(hooks)
+      const gate = app.get(TenantGateService, { strict: false })
+
+      await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
+      await gate.assertUsable('acme-id')
+      const said = warn.mock.calls.filter((call) => String(call[0]).includes('not a singleton'))
+      expect(said).toHaveLength(1)
+    }
+  )
 })
