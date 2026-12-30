@@ -160,7 +160,9 @@ describe('PasswordResetController', () => {
         // The caller's own refresh token rides along so the service can spare THIS session
         // while ending every other one. Without it the user is signed out of the device they
         // just changed their password on, which reads as the change having failed.
-        'current-refresh'
+        'current-refresh',
+        // The address and agent of the request, for the event the change stores.
+        { ip: '1.2.3.4', userAgent: 'TestBrowser' }
       )
     })
 
@@ -180,7 +182,8 @@ describe('PasswordResetController', () => {
         'user-1',
         'tenant-1',
         dto,
-        undefined
+        undefined,
+        { ip: '1.2.3.4', userAgent: 'TestBrowser' }
       )
     })
 

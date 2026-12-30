@@ -98,17 +98,18 @@ describe('EmailChangeController', () => {
     it('delegates the token unchanged', async () => {
       const dto = { token: 'a'.repeat(64) }
 
-      await controller.confirmChange(dto)
+      await controller.confirmChange(dto, REQUEST)
 
-      expect(mockService.confirmChange).toHaveBeenCalledWith(dto, {
-        ip: '',
-        userAgent: '',
-        sanitizedHeaders: {}
-      })
+      expect(mockService.confirmChange).toHaveBeenCalledWith(
+        dto,
+        expect.objectContaining({ plane: 'dashboard', ip: REQUEST.ip, userAgent: 'jest-agent' })
+      )
     })
 
     it('returns undefined (HTTP 204 No Content)', async () => {
-      await expect(controller.confirmChange({ token: 'a'.repeat(64) })).resolves.toBeUndefined()
+      await expect(
+        controller.confirmChange({ token: 'a'.repeat(64) }, REQUEST)
+      ).resolves.toBeUndefined()
     })
   })
   describe('cancelChange', () => {

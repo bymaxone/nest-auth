@@ -194,7 +194,11 @@ describe('the flows that end every session', () => {
     )
 
     await reset['endOtherSessions']('u1', 't1', undefined)
-    await reset['applyPasswordReset']('u1', 't1', 'new-password')
+    await reset['applyPasswordReset'](
+      { userId: 'u1', tenantId: 't1', email: 'user@example.com' },
+      'new-password',
+      { ip: '', userAgent: '' }
+    )
 
     expect(events()).toMatchObject([
       { ...account, plane: 'dashboard', reason: 'password_changed' },

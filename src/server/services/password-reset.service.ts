@@ -35,6 +35,10 @@ import { sendWithLocale } from '../utils/email-locale'
 import { settleReproof } from '../utils/lockout-verdict'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
+import { endOtherSessions, sendPasswordChangedNotice } from '../utils/password-effects'
+import type { PasswordEffects } from '../utils/password-effects'
+import { recordAccountEvent, recordAfter, requestClient } from '../utils/record-account-event'
+import type { AccountEventClient } from '../utils/record-account-event'
 import { resendCooldownKey } from '../utils/resend-cooldown'
 import { parseResetContext } from '../utils/reset-context'
 import type { ResetContext } from '../utils/reset-context'
@@ -44,6 +48,7 @@ import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { tenantScoped } from '../utils/tenant-scoped'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { codeLifetimeSeconds } from './code-delivery.service'
 import { OtpService } from './otp.service'
@@ -118,7 +123,10 @@ export class PasswordResetService {
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
     @Inject(TenantGateService)
     @Optional()
-    private readonly tenantGate: TenantGateService | null = null
+    private readonly tenantGate: TenantGateService | null = null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -223,12 +231,14 @@ export class PasswordResetService {
     // of the right kind reaches this check, at the route's three requests per five minutes.
     await pinned(this.passwordService.assertAcceptable(dto.newPassword, 'newPassword'))
 
+    const client = requestClient(req)
+    const { email, newPassword } = dto
     if (proof.kind === 'token') {
-      await pinned(this.resetWithToken(dto.email, tenantId, proof.value, dto.newPassword))
+      await pinned(this.resetWithToken(email, tenantId, proof.value, newPassword, client))
     } else if (proof.kind === 'verifiedToken') {
-      await pinned(this.resetWithVerifiedToken(dto.email, tenantId, proof.value, dto.newPassword))
+      await pinned(this.resetWithVerifiedToken(email, tenantId, proof.value, newPassword, client))
     } else {
-      await pinned(this.resetWithOtp(dto.email, tenantId, proof.value, dto.newPassword))
+      await pinned(this.resetWithOtp(email, tenantId, proof.value, newPassword, client))
     }
   }
 
@@ -366,7 +376,8 @@ export class PasswordResetService {
     email: string,
     tenantId: string,
     rawToken: string,
-    newPassword: string
+    newPassword: string,
+    client: AccountEventClient
   ): Promise<void> {
     const contextJson = await pinned(this.redis.getdel(`pw_reset:${sha256(rawToken)}`))
 
@@ -389,7 +400,7 @@ export class PasswordResetService {
     }
 
     await pinned(this.assertResetTokenStillBound(context))
-    await pinned(this.applyPasswordReset(context.userId, context.tenantId, newPassword))
+    await pinned(this.applyPasswordReset(context, newPassword, client))
   }
 
   /**
@@ -399,7 +410,8 @@ export class PasswordResetService {
     email: string,
     tenantId: string,
     otp: string,
-    newPassword: string
+    newPassword: string,
+    client: AccountEventClient
   ): Promise<void> {
     const identifier = this.otpIdentifier(tenantId, email)
     await pinned(this.otpService.verify(PASSWORD_RESET_PURPOSE, identifier, otp))
@@ -413,7 +425,8 @@ export class PasswordResetService {
       throw new AuthException(AUTH_ERROR_CODES.PASSWORD_RESET_TOKEN_INVALID)
     }
 
-    await pinned(this.applyPasswordReset(user.id, user.tenantId, newPassword))
+    const who = { userId: user.id, tenantId: user.tenantId, email: user.email }
+    await pinned(this.applyPasswordReset(who, newPassword, client))
   }
 
   /**
@@ -424,7 +437,8 @@ export class PasswordResetService {
     email: string,
     tenantId: string,
     rawVerifiedToken: string,
-    newPassword: string
+    newPassword: string,
+    client: AccountEventClient
   ): Promise<void> {
     const contextJson = await pinned(this.redis.getdel(`pw_vtok:${sha256(rawVerifiedToken)}`))
 
@@ -444,7 +458,7 @@ export class PasswordResetService {
     }
 
     await pinned(this.assertResetTokenStillBound(context))
-    await pinned(this.applyPasswordReset(context.userId, context.tenantId, newPassword))
+    await pinned(this.applyPasswordReset(context, newPassword, client))
   }
 
   /**
@@ -493,6 +507,7 @@ export class PasswordResetService {
    * @param userId - The authenticated account, taken from the verified token — never the body.
    * @param dto - Validated current and new password.
    * @param currentRefreshToken - The caller's raw refresh token, when the request carried one.
+   * @param client - The caller's address and agent. A direct call that omits it stores the placeholder.
    * @throws {@link AuthException} `INVALID_CREDENTIALS` when the current password does not
    *   match, or the account has no local password (an OAuth-only account has nothing to
    *   change; its credential belongs to the provider).
@@ -503,7 +518,8 @@ export class PasswordResetService {
     userId: string,
     tenantId: string,
     dto: ChangePasswordDto,
-    currentRefreshToken?: string
+    currentRefreshToken?: string,
+    client?: AccountEventClient
   ): Promise<void> {
     // Scoped, like every other read of an account. The unscoped form is why the write below had
     // no tenant to pass: a lookup by bare id cannot tell the caller which tenant it answered for.
@@ -528,12 +544,25 @@ export class PasswordResetService {
     const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
 
-    // End every other session, and the access tokens with them. `revokeAllExceptCurrent`
-    // bumps the epoch itself, which is what reaches the stateless access tokens — the ones a
-    // session sweep alone leaves valid until they expire.
-    await pinned(this.endOtherSessions(userId, user.tenantId, keptHash))
-
-    await pinned(this.notifyPasswordChanged(user))
+    // The row follows the sweep and the notice, so a store that hangs or refuses never delays them.
+    await pinned(
+      recordAfter(
+        async () => {
+          // End every other session, and the access tokens with them. `revokeAllExceptCurrent`
+          // bumps the epoch itself, which is what reaches the stateless access tokens — the ones
+          // a session sweep alone leaves valid until they expire.
+          await pinned(this.endOtherSessions(userId, user.tenantId, keptHash))
+          await pinned(this.notifyPasswordChanged(user))
+        },
+        () =>
+          recordAccountEvent(
+            this.events,
+            'password_changed',
+            { userId, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
+            client
+          )
+      )
+    )
   }
 
   /** Settles the current-password proof against its counter; refuses a wrong or a locked one. */
@@ -587,84 +616,30 @@ export class PasswordResetService {
     )
   }
 
-  /**
-   * Ends every session but the one to keep, once the new password is already written.
-   *
-   * With no session to keep every session ends. A kept session can rotate away while the new
-   * password is hashed; the sweep follows it to its successor, and when it cannot be followed
-   * there is no current session left to spare, so every session ends and the cleanup that makes
-   * the change safe is never aborted by the session it was told to spare. Any other failure of
-   * the sweep propagates.
-   */
+  /** Ends every session but the one to keep; see {@link endOtherSessions}. */
   private async endOtherSessions(
     userId: string,
     tenantId: string,
     keptHash: string | undefined
   ): Promise<void> {
-    if (keptHash === undefined) {
-      return await pinned(this.endAllSessions(userId, tenantId))
-    }
-    try {
-      await pinned(
-        this.sessionService.revokeAllExceptCurrent({
-          userId,
-          tenantId,
-          currentSessionHash: keptHash,
-          reason: 'password_changed'
-        })
-      )
-    } catch (err: unknown) {
-      const body =
-        err instanceof AuthException
-          ? (err.getResponse() as { error?: { code?: string } })
-          : undefined
-      if (body?.error?.code !== AUTH_ERROR_CODES.SESSION_NOT_FOUND) throw err
-      await pinned(this.endAllSessions(userId, tenantId))
-    }
+    await pinned(endOtherSessions(this.passwordEffects(), userId, tenantId, keptHash))
   }
 
-  /** Ends every session the account has and advances its token epoch. */
-  private async endAllSessions(userId: string, tenantId: string): Promise<void> {
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        tenantId,
-        plane: 'dashboard',
-        reason: 'password_changed'
-      })
-    )
-  }
-
-  /**
-   * Sends the "your password changed" notice, fire-and-forget.
-   *
-   * NIST SP 800-63B §4.6 asks for a notification through a channel independent of the
-   * transaction that bound the new credential. The classic takeover starts with a compromised
-   * mailbox — trigger a reset, complete it, delete the mail — so this notice is what turns
-   * "the victim finds out days later, at a failed login" into "the victim finds out now".
-   *
-   * Never awaited and never allowed to throw: a delivery failure must not undo a password that
-   * has already been written, nor answer differently to the caller.
-   */
+  /** Sends the "your password changed" notice; see {@link sendPasswordChangedNotice}. */
   private async notifyPasswordChanged(user: AuthUser): Promise<void> {
-    const send = this.emailProvider?.sendPasswordChangedNotification
-    if (send === undefined) return
+    await pinned(sendPasswordChangedNotice(this.passwordEffects(), user))
+  }
 
-    const provider = this.emailProvider
-
-    sendDetached(
-      () =>
-        sendWithLocale(this.userRepo, { id: user.id, tenantId: user.tenantId }, (...locale) =>
-          send.call(provider, user.tenantId, user.email, ...locale)
-        ),
-      // The error is NOT handed to the logger, and nothing the channel wrote reaches this line:
-      // `describeChannelStatus` publishes nothing it authored. An SMTP rejection routinely
-      // NAMES the recipient it refused (`550 user@example.com: recipient rejected`) with no
-      // quoted body involved, which makes it the likeliest exposure of the set — and the
-      // provider strips the address from ITS line and rethrows the original under
-      // `onDeliveryError: 'rethrow'`, so this line was putting back what that one removed.
-      (err) => logDelivery(this.logger, 'password_changed_notice', err)
-    )
+  /** What the password-change side effects read from this service. */
+  private passwordEffects(): PasswordEffects {
+    return {
+      redis: this.redis,
+      hooks: this.hooks,
+      logger: this.logger,
+      sessions: this.sessionService,
+      emailProvider: this.emailProvider,
+      userRepo: this.userRepo
+    }
   }
 
   /**
@@ -706,13 +681,29 @@ export class PasswordResetService {
   }
 
   private async applyPasswordReset(
-    userId: string,
-    tenantId: string,
-    newPassword: string
+    { userId, tenantId, email }: Pick<ResetContext, 'userId' | 'tenantId' | 'email'>,
+    newPassword: string,
+    client: AccountEventClient
   ): Promise<void> {
     // The breach check ran in `resetPassword`, before the proof was spent — see the note there.
     const passwordHash = await pinned(this.passwordService.hash(newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
+    await pinned(
+      recordAfter(
+        () => this.endSessionsAndNotify(userId, tenantId),
+        () =>
+          recordAccountEvent(
+            this.events,
+            'password_reset',
+            { userId, plane: 'dashboard', tenantId, email },
+            client
+          )
+      )
+    )
+  }
+
+  /** Ends every session of an account whose password was just reset, then tells its owner. */
+  private async endSessionsAndNotify(userId: string, tenantId: string): Promise<void> {
     // Revoke every session AND invalidate already-issued access tokens: a Lua session
     // invalidation (atomic, so a concurrent login cannot slip a session in between the SMEMBERS
     // read and the DEL) followed by the epoch bump, which must land before the reset returns.
