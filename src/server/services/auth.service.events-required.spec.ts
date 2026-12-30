@@ -413,7 +413,8 @@ describe('AuthService sweeps with events.mode required', () => {
 
     expect(answer).toEqual({ status: 401, code: AUTH_ERROR_CODES.TOKEN_INVALID })
 
-    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalled()
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+    expect(append).toHaveBeenCalledTimes(1)
     expect(append.mock.calls[0]![0]).toMatchObject({
       type: 'sessions_revoked',
       reason: 'account_unavailable',

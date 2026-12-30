@@ -14,14 +14,19 @@ import { AccountDeletionService } from '../account-deletion.service'
 
 const revokeEverySession = jest.mocked(revokeEverySession_)
 
+/** The signed-in caller of the account's own requests: its subject, tenant and session id. */
 export const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' }
+/** The reference of the account the specs act on, in the shape the service takes. */
 export const REF = { id: 'user-1', tenantId: 'tenant-1' }
+/** A request context carrying an address, an agent and no headers. */
 export const CONTEXT = { ip: '1.1.1.1', userAgent: 'ua', sanitizedHeaders: {} } as HookContext
+/** One day in milliseconds. */
 export const DAY = 24 * 60 * 60 * 1000
 
 /** The log of calls in the order they happened, so a test can say what came before what. */
 export type Calls = string[]
 
+/** An active account row of tenant `tenant-1` with nothing scheduled, with `over` replacing fields. */
 export function user(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'user-1',
@@ -72,6 +77,7 @@ export function buildHooks(): Record<string, jest.Mock> {
   }
 }
 
+/** The service wired over doubles for `row`; returns it with the call log and every double, which `over` can replace or switch off. */
 export function build(
   row: Record<string, unknown> | null,
   over: {
@@ -122,6 +128,7 @@ export function build(
   return { service, calls, repo: repo as never, hooks, events, accountStatus, memberships }
 }
 
+/** The `AuthException` the promise rejects with; fails the calling test when it resolves or rejects with anything else. */
 export async function refusal(promise: Promise<unknown>): Promise<AuthException> {
   const error: unknown = await promise.then(
     () => undefined,
@@ -131,6 +138,7 @@ export async function refusal(promise: Promise<unknown>): Promise<AuthException>
   return error as AuthException
 }
 
+/** The `error.code` of an `AuthException`'s response body. */
 export function codeOf(err: AuthException): string {
   return (err.getResponse() as { error: { code: string } }).error.code
 }

@@ -9,14 +9,22 @@
 import { AuthException } from '@bymax-one/nest-auth'
 import type { AdminAuditEvent, IUserDirectoryRepository } from '@bymax-one/nest-auth'
 
+/** The role hierarchy the actions are configured with: an owner outranks an admin, an admin a member. */
 export const HIERARCHY = { OWNER: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] }
+/** A dashboard admin of tenant `t1`, who outranks the account the specs act on. */
 export const DASH = { plane: 'dashboard', userId: 'a1', role: 'ADMIN', tenantId: 't1' } as const
+/** A dashboard owner of tenant `t1`, the holder of the protected role. */
 export const OWNER = { plane: 'dashboard', userId: 'o1', role: 'OWNER', tenantId: 't1' } as const
+/** A platform-plane administrator, who has no tenant. */
 export const PLATFORM = { plane: 'platform', userId: 'p1', role: 'SUPER' } as const
+/** A system caller, such as a scheduled job, in place of a signed-in administrator. */
 export const SYSTEM = { system: true, name: 'cleanup-job' } as const
+/** The reference of the account the specs act on: user `u1` of tenant `t1`. */
 export const REF = { tenantId: 't1', userId: 'u1' }
+/** A 32-character key for the hashed address the audit record carries. */
 export const HMAC_KEY = 'k'.repeat(32)
 
+/** An account row of tenant `t1` as the directory returns it, with `over` replacing fields. */
 export function row(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'u1',
@@ -43,6 +51,7 @@ export const OTHER_HOLDER = { items: [row({ id: 'o2', role: 'OWNER' })], nextCur
 /** What a step that has nothing to answer resolves to. */
 export const DONE = Promise.resolve()
 
+/** What `wire` builds the doubles from; every member is optional and defaults to a full setup. */
 export interface Setup {
   found?: Record<string, unknown> | null
   /** A method set to `undefined` is one the host's directory does not implement. */
@@ -154,6 +163,7 @@ export function wire<A>(make: Make<A>, setup: Setup = {}): Built<A> {
   }
 }
 
+/** The error code the promise rejects with, the rejection itself when it is not an `AuthException`, and `undefined` when it resolves. */
 export async function code(promise: Promise<unknown>): Promise<unknown> {
   try {
     await promise
@@ -163,6 +173,7 @@ export async function code(promise: Promise<unknown>): Promise<unknown> {
   return undefined
 }
 
+/** The `error.code` of a response body, or `undefined` when the body has none. */
 export function codeOf(response: unknown): unknown {
   return (response as { error?: { code?: string } } | undefined)?.error?.code
 }
