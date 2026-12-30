@@ -380,7 +380,7 @@ describe('evictSessions', () => {
 
   // Scenario: a pass that removed two sessions, with no hook. Expected: one row naming the request, the
   // reason and the account, and nothing returned.
-  it('stores one sessions_revoked row for what it removed, hook or not', async () => {
+  it('stores one sessions_revoked row for a pass with no hook', async () => {
     const events = recorder('stored')
 
     const refusal = await evictSessions(
@@ -423,8 +423,7 @@ describe('evictSessions', () => {
     expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
   })
 
-  // Scenario: the deadline cut the pass and the row is refused as well. Expected: the pass rejects with the
-  // host's reason, never with the refusal.
+  // Scenario: the deadline cut the pass. Expected: the pass rejects with the host's reason.
   it('does not replace the error of a cut request with the refusal', async () => {
     const controller = new AbortController()
     const reason = new Error('Request deadline exceeded')

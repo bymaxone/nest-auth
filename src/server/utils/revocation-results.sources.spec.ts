@@ -73,8 +73,8 @@ function dropped(text: string): string[] {
 
 describe('the refusal a revocation returns', () => {
   /**
-   * Scenario: one call whose result is awaited and thrown away, and four that keep it.
-   * Expected: only the dropped one is reported.
+   * Scenario: three calls whose result is thrown away (a bare await, an await inside `pinned`, a `void`), and three that keep it.
+   * Expected: only the three dropped ones are reported.
    * Why: this is the scan itself; if it cannot see a dropped call, the list below proves nothing.
    */
   it('is seen to be dropped by the scan', () => {

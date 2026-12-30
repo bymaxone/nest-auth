@@ -257,7 +257,7 @@ describe('MfaService — the factor changes record events', () => {
         service.verifyAndEnable(who.id, code, '1.2.3.4', 'ua', plane, who.tenantId)
       )
 
-      expect(error).toBeInstanceOf(Error)
+      expect(error.getStatus()).toBe(503)
       expect(recorded().map((row) => (row as { type: string }).type)).toEqual([
         'mfa_enabled',
         'sessions_revoked'
@@ -522,9 +522,9 @@ describe('MfaService — the factor changes record events', () => {
   )
 
   // Scenario: another call clears the factor between this call's read and its transition.
-  // Expected: this call changed nothing, so it records nothing and fires no hook.
+  // Expected: this call records no factor event and fires no hook; its sweep row is still stored.
   it.each(REMOVALS)(
-    'records nothing when a %s loses the race to another clear',
+    'records no factor event when a %s loses the race to another clear',
     async (removal) => {
       const { code, stored } = totp()
       const record = storeAccount('dashboard', true, stored)

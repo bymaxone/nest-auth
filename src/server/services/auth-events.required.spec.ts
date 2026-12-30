@@ -314,7 +314,7 @@ describe('logoutNotice rows with events.mode required', () => {
   const ended = { userId: 'u1', tenantId: 't1', sessionHash: 'h', familyId: 'fam-1' }
 
   // Scenario: a logout with no hook. Expected: a sessions_revoked row naming the family, then the logout row.
-  it('stores the sessions_revoked row of a logout whether or not a hook is installed', async () => {
+  it('stores the sessions_revoked row of a logout when no hook is installed', async () => {
     const append = ok()
 
     await logoutNotice(null, new Logger('t'), ended, 'dashboard', recorderOver(append)).completed()
@@ -328,8 +328,8 @@ describe('logoutNotice rows with events.mode required', () => {
     })
   })
 
-  // Scenario: the sign-in also ended another session. Expected: a second row for what the other event names.
-  it('stores one row per firing, the rest of the sign-in in its own', async () => {
+  // Scenario: the sign-in also ended another session. Expected: a second sessions_revoked row, before the logout row.
+  it('stores a second sessions_revoked row when the sign-in ends another session', async () => {
     const append = ok()
     const notice = logoutNotice(null, new Logger('t'), ended, 'dashboard', recorderOver(append))
 

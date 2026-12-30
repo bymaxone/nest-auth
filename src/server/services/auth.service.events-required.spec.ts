@@ -366,9 +366,9 @@ describe('AuthService sweeps with events.mode required', () => {
   })
   afterEach(() => jest.restoreAllMocks())
 
-  // Scenario: a sign-out everywhere whose row is refused. Expected: the sweep ran first, and the answer
+  // Scenario: a sign-out everywhere whose row is refused. Expected: the sweep ran, and the answer
   // is the 503 of the refused row.
-  it('answers 503 to a revoke-all whose row is refused, after the sweep ran', async () => {
+  it('answers 503 to a revoke-all whose row is refused', async () => {
     const append = refusing()
     const { service, redis } = build({ append, matched: true })
 
@@ -386,8 +386,8 @@ describe('AuthService sweeps with events.mode required', () => {
   })
 
   // Scenario: a refresh of a session whose account is gone, with a healthy store. Expected: the sweep
-  // ran, one row was stored, and the answer is the invalid-token error.
-  it('stores the row of an account_unavailable sweep and still answers TOKEN_INVALID', async () => {
+  // ran, one row was stored, and the answer is a 401.
+  it('stores the row of an account_unavailable sweep and still answers 401', async () => {
     const append = accepting()
     const { service, tokens, redis, userRepo } = build({ append, matched: true })
     tokens.reissueTokens.mockResolvedValue({
@@ -407,8 +407,8 @@ describe('AuthService sweeps with events.mode required', () => {
   })
 
   // Scenario: the account is blocked when its session refreshes. Expected: the sweep's row carries the
-  // request, and the gate's own error is what the caller gets from a healthy store.
-  it('stores the request on the row of a blocked account and keeps the gate error', async () => {
+  // request, and the caller gets no 503 from a healthy store.
+  it('stores the request on the row of a blocked account and answers no 503', async () => {
     const append = accepting()
     const { service, tokens, userRepo } = build({ append, matched: true })
     tokens.reissueTokens.mockResolvedValue({
@@ -541,7 +541,7 @@ describe('PlatformAuthService.logout with events.mode required', () => {
   )
 
   // Scenario: an operator ends their other sessions, naming none to keep, and the row is refused. Expected: the
-  // sweep ran and the answer is 503; a healthy store gets one platform row with the reason and no tenant.
+  // answer is 503; a healthy store gets one platform row with the reason and no tenant.
   it('answers 503 to a revoke-others whose row is refused, with the row stored when it is not', async () => {
     const refused = refusing()
     expect(

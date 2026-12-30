@@ -25,6 +25,21 @@ jest.mock('../utils/session-revocation', () => ({ revokeEverySession: jest.fn() 
 
 const revokeEverySession = jest.mocked(revokeEverySession_)
 
+/** Lets everything that can run without waiting on a timer or the network run. */
+const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+/** Makes `events.settle` wait until `release` is called, so a test can see what runs meanwhile. */
+function holdSettle(events: { settle: jest.Mock }): { release: () => void } {
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  events.settle.mockImplementation(() => gate)
+  return { release: () => release() }
+}
+
+const rowsIn = (calls: Calls): string[] => calls.filter((call) => call.startsWith('row:'))
+
 describe('AccountDeletionService, the sessions_revoked rows of a sweep', () => {
   /** Wires every sweep to a row that logs itself as `row:<reason>`, refusing the listed reasons. */
   function sweepsStoring(calls: Calls, refused: readonly string[] = []): void {
@@ -38,13 +53,23 @@ describe('AccountDeletionService, the sessions_revoked rows of a sweep', () => {
     })
   }
 
-  // Scenario: an account is scheduled. Expected: the date is written and the event settled before
-  // either sweep stores its row, and each of the two sweeps stores one.
-  it('stores the rows of both sweeps after the schedule is written and its event settled', async () => {
-    const { service, calls } = build(user())
+  // Scenario: an account is scheduled while the event store has not answered yet. Expected: the
+  // `account_deletion_scheduled` event was handed to it and no sweep has stored its row; once it
+  // answers, the date is written and each of the two sweeps stores one row.
+  it('stores no row of a schedule until its event is settled, then one for each of the two sweeps', async () => {
+    const { service, calls, events } = build(user())
     sweepsStoring(calls)
+    const held = holdSettle(events)
 
-    await service.deleteAccount(CALLER, 'pw', CONTEXT)
+    const scheduling = service.deleteAccount(CALLER, 'pw', CONTEXT)
+    await flush()
+
+    expect(events.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'account_deletion_scheduled' })
+    )
+    expect(rowsIn(calls)).toEqual([])
+    held.release()
+    await scheduling
 
     expect(calls.slice(-2)).toEqual(['row:all_sessions_revoked', 'row:all_sessions_revoked'])
     expect(calls.indexOf('schedule')).toBeLessThan(calls.indexOf('row:all_sessions_revoked'))
@@ -70,13 +95,28 @@ describe('AccountDeletionService, the sessions_revoked rows of a sweep', () => {
     expect(calls).toEqual(expect.arrayContaining(['schedule', 'row:1', 'row:2']))
   })
 
-  // Scenario: a scheduled account is cancelled. Expected: the date is cleared before the row.
-  it('stores the row of a cancel after the date is cleared', async () => {
-    const { service, calls } = build(user({ deletionScheduledAt: new Date(Date.now() + DAY) }))
+  // Scenario: a scheduled account is cancelled while the event store has not answered yet.
+  // Expected: the date was cleared and the `account_deletion_cancelled` event handed to the store,
+  // and the sweep has stored no row; once the store answers, the sweep stores its row.
+  it('stores no row of a cancel until its event is settled, with the date already cleared', async () => {
+    const { service, calls, events } = build(
+      user({ deletionScheduledAt: new Date(Date.now() + DAY) })
+    )
     sweepsStoring(calls)
+    const held = holdSettle(events)
 
-    await service.cancel(REF, CONTEXT)
+    const cancelling = service.cancel(REF, CONTEXT)
+    await flush()
 
+    expect(calls).toContain('clear')
+    expect(events.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'account_deletion_cancelled' })
+    )
+    expect(rowsIn(calls)).toEqual([])
+    held.release()
+    await cancelling
+
+    expect(rowsIn(calls)).toEqual(['row:all_sessions_revoked'])
     expect(calls.indexOf('clear')).toBeLessThan(calls.indexOf('row:all_sessions_revoked'))
   })
 

@@ -557,7 +557,7 @@ describe('AccountDeletionService', () => {
     })
 
     // Scenario: the store never answers. Expected: the row is removed, the cache dropped and the
-    // hook told while the first append is pending, and the call ends once it settles.
+    // hook told while the first append is pending; the call then resolves.
     it('removes the row and tells the hook without waiting for the append', async () => {
       const pending = pendingAppend()
       events.settle = pending.append

@@ -56,12 +56,20 @@ describe('deleteUser sessions_revoked rows', () => {
         return pending
       }
     ])
-    const done = s.actions.deleteUser(REF, DASH)
+    let settled = false
+    const done = s.actions.deleteUser(REF, DASH).then(() => {
+      settled = true
+    })
     for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r))
+    expect(s.calls).toContain('delete')
+    expect(s.calls).toContain('log')
+    expect(s.calls).toContain('row')
     expect(s.calls.indexOf('delete')).toBeLessThan(s.calls.indexOf('row'))
     expect(s.calls.indexOf('log')).toBeLessThan(s.calls.indexOf('row'))
+    expect(settled).toBe(false)
     release()
     await expect(done).resolves.toBeUndefined()
+    expect(settled).toBe(true)
   })
 
   // Scenario: the second sweep's row is refused after the account is gone. Expected: the refusal is raised, nothing is logged as a store failure, and the audit closed succeeded.
@@ -76,7 +84,7 @@ describe('deleteUser sessions_revoked rows', () => {
   })
 
   // Scenario: the row cannot be removed and the first sweep's row is refused too. Expected: the removal's own error is raised, the sweep row was still attempted once, and no account_deleted row is stored.
-  it('stores one sweep row and no account_deleted when the row is not removed', async () => {
+  it('attempts the first sweep row once and stores no account_deleted when the account is not removed', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     const s = build()
     const failure = new Error('directory down')

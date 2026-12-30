@@ -195,9 +195,9 @@ describe('endReusedFamily and the owner of the replay', () => {
     }
   )
 
-  // Scenario: an owner was read, on each plane. Expected: one append naming the owner.
+  // Scenario: an owner was read, on each plane. Expected: a sessions_revoked row, then one reuse row.
   it.each(['dashboard', 'platform'] as const)(
-    'appends once for a %s replay whose owner is known',
+    'appends one refresh_token_reuse row, after the sessions_revoked row, for a %s replay whose owner is known',
     async (kind) => {
       const events = { settle: jest.fn().mockResolvedValue(undefined) }
 
@@ -220,7 +220,7 @@ describe('endReusedFamily and the owner of the replay', () => {
   )
 
   // Scenario: an owner was read, on each plane. Expected: the sessions_revoked row names the family, the
-  // presenter's address and agent, the reason and the ended sessions.
+  // presenter's address and agent, and the reason.
   it.each(['dashboard', 'platform'] as const)(
     'stores a sessions_revoked row for a %s replay with the family and the presenter',
     async (kind) => {
