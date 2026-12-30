@@ -3,7 +3,7 @@
  * each sweep stores its row after the write that follows it, and a refused row answers 503 without
  * hiding the failure of that write.
  *
- * @layer Service
+ * @layer Test
  */
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'

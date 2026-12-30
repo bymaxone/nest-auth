@@ -4,7 +4,7 @@
  * imports this file mocks `../utils/session-revocation` itself, so the sweep each flow runs is the
  * double the spec shapes.
  *
- * @layer Service
+ * @layer Test
  */
 
 import { AuthException } from '../../errors/auth-exception'
