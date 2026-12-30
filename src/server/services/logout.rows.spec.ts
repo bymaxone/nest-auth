@@ -290,8 +290,8 @@ describe.each([DASHBOARD, PLATFORM])('$name logout — rows the logout started',
   })
 
   // Scenario: the sign-in held a second session, so ending it starts a row of its own beside the
-  // one of the session that signed out. Expected: the logout waits for both, whichever is stored
-  // first, and a refusal of either answers 503.
+  // one of the session that signed out. Expected: with the first row stored the logout is still
+  // waiting for the second, and once that one is refused it answers 503.
   it('waits for the rows the end of the sign-in started', async () => {
     const rows = heldRows()
     const redis = store(plane, plane.live, {
