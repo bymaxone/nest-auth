@@ -2271,8 +2271,8 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
   a throw, a rejection or any other value refuses it. With a `registryTenantResolver` as `tenantIdResolver`, a host
   that resolves to a registered tenant, whatever its status, is allowed too, on the default port of the scheme
   only: a tenant host written with another port is refused. The registry is asked after `allowedHosts` and only
-  when you give no `isAllowedHost`; when you give one, its answer is final and the registry is not asked. A tenant
-  that is suspended still returns to its own address and meets `auth.tenant_suspended` there.
+  when you give no `isAllowedHost`; when you give one, its answer is final and the registry is not asked. The host of
+  a suspended tenant is admitted too; in `observe` its sign-in goes on and is counted.
 - **Allow only hosts that reach your own deployment.** A host you allow can start a flow through the backend
   itself, so it also knows the `oauth_state` value, and the cookie check at the handoff stops other browsers, not
   the host that started the flow. A host run by someone else could therefore receive the handoff of a visitor it
@@ -2300,17 +2300,16 @@ auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the
   read is not the one the browser asked for. When `isAllowedHost` threw or rejected, a `host_check_failed` row comes
   before it. A sign-in start with a `registryTenantResolver` answers `503 auth.tenant_registry_unavailable` from the
   resolver when the registry cannot answer, before the host is checked. At the central callback and at the handoff,
-  a registry that cannot answer refuses the host in `observe` and in `enforce`, logs `host_check_failed` and counts
+  a registry that cannot answer refuses the host, logs `host_check_failed` and counts
   `registry_unavailable` for each lookup; both also ask the function again, so `host_check_failed` can appear there
   when it threw or rejected. Neither the host
   nor the error of your function is logged. A store outage is not turned into `auth.oauth_failed`, and nothing is
   signed in.
 - **`errorRedirectUrl`.** A failure at the central callback after the origin is validated goes to the origin
   host's error page, with the short code of the failure: `error=oauth_failed` for a provider error or a missing
-  code, and the code of an account refusal as it is (for example `error=account_banned`), and the code of a tenant refusal as it is
-  (`error=tenant_suspended`, `error=tenant_not_found` or `error=tenant_registry_unavailable`). The handoff route
-  does the same when `errorRedirectUrl` is set, and answers `403`, `404` or `503` when it is not. An invalid state, which
-  names no origin, is answered on the central host.
+  code, and the code of an account refusal as it is (for example `error=account_banned`). The handoff route
+  does the same when `errorRedirectUrl` is set. An invalid state, which names no origin, is answered on the central
+  host.
 - **Invitations and `events.mode: 'required'`.** A workspace invitation is vetted at the callback and completed at
   the handoff, before the sign-in is recorded. If the event store is down at that moment under `required`, the
   handoff answers `503`, the membership is already written, no session exists and the code is spent; a new
