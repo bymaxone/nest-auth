@@ -2198,15 +2198,15 @@ modules fails at boot, and it needs `tenants.mode` other than `off`. Keep your o
 `registryTenantResolver` counts the refusals it raises itself, in observe mode too. An unknown host is counted under `not_found` in
 `bymax_auth_tenant_refusals_total` on every lookup and written once per window as `AUTH_TENANT_HOST_UNKNOWN`, which carries no host and
 no tenant id. A registry outage is counted once under `registry_unavailable` and written as `AUTH_STORE_FAILED` with the operation
-`tenant_host_lookup` on every failed lookup. A request the resolver refuses is not counted a second time by the tenant gate.
+`tenant_host_lookup` on every failed lookup.
 
 With `tenants.mode` other than `off`, the tenant of a credential is asked of the gate where the credential is used:
 `JwtAuthGuard` and `OptionalAuthGuard` under `enforceTenantBinding` (after the host's tenant has matched the token's),
-`AuthTokenVerifierService` and so `WsJwtGuard` when given the request, `WsTicketService.redeem` for the tenant of the
+`AuthTokenVerifierService` and so `WsJwtGuard` under the same flag when given the request, `WsTicketService.redeem` for the tenant of the
 ticket (with or without the binding), and `ApiKeyGuard` for the tenant that owns the key (with or without a resolver).
 With `tenants.mode` set to `observe`, the lookup is counted and logged and the
 request goes on. The gate reads Redis and, on a miss, the registry, so an outage of either is counted under
-`registry_unavailable`, logged once as `AUTH_STORE_DEGRADED` by the gate, and the request goes on.
+`registry_unavailable`, logged as `AUTH_STORE_DEGRADED`, and the request goes on.
 
 `controllers.tenantProbe: true` (off by default) mounts `GET /tenants/probe?host=`, a public, rate-limited answer to
 `{ exists }` for a host name in any letter case, cacheable for 60 seconds. It needs `tenants.mode` other than `off` and
