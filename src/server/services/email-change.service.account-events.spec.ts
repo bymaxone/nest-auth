@@ -152,10 +152,14 @@ describe('EmailChangeService account events', () => {
   // with the recorder's placeholders, not skipped.
   it('stores the event when the confirmation carries no request', async () => {
     const append = accepting()
-    const service = await buildService(recorderOver(append, 'required'))
+    const recorder = recorderOver(append, 'required')
+    const settle = jest.spyOn(recorder, 'settle')
+    const service = await buildService(recorder)
 
     await service.confirmChange({ token: TOKEN })
 
+    // The recorder replaces an address it cannot read, so the pair is read where it enters it.
+    expect(settle).toHaveBeenCalledWith(expect.objectContaining({ ip: '', userAgent: '' }))
     expect(recorded(append)).toEqual([
       expect.objectContaining({ type: 'email_changed', ip: 'unknown', userAgent: '' })
     ])

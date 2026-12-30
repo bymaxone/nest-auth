@@ -4,7 +4,10 @@
  * @layer utils
  */
 
-import { recordAfter } from './record-account-event'
+import type { Request } from 'express'
+
+import type { AuthEventsRecorder } from '../services/auth-events.recorder'
+import { recordAccountEvent, recordAfter, requestClient } from './record-account-event'
 
 describe('recordAfter', () => {
   // Scenario: both succeed. Expected: the rest runs, then the record.
@@ -48,5 +51,28 @@ describe('recordAfter', () => {
         () => Promise.reject(new Error('record down'))
       )
     ).rejects.toThrow('rest down')
+  })
+})
+
+describe('the client an account event stores', () => {
+  const SUBJECT = { userId: 'user-1', plane: 'dashboard' as const, tenantId: 't-1', email: 'a@b.c' }
+  const recorderOf = (settle: jest.Mock): AuthEventsRecorder =>
+    ({ settle }) as unknown as AuthEventsRecorder
+
+  // Scenario: a call with no request. Expected: the recorder receives an empty address and agent.
+  it('hands the recorder an empty address and agent when the call has no request', async () => {
+    const settle = jest.fn().mockResolvedValue(undefined)
+
+    await recordAccountEvent(recorderOf(settle), 'unlock', SUBJECT)
+
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect(settle.mock.calls[0][0]).toEqual(expect.objectContaining({ ip: '', userAgent: '' }))
+  })
+
+  // Scenario: a request that carries no user-agent header. Expected: the agent is the empty string.
+  it('reads an empty agent from a request without a user-agent header', () => {
+    const request = { ip: '203.0.113.9', headers: {}, socket: {} } as unknown as Request
+
+    expect(requestClient(request).userAgent).toBe('')
   })
 })
