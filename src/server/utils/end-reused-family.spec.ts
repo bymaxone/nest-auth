@@ -195,9 +195,9 @@ describe('endReusedFamily and the owner of the replay', () => {
     }
   )
 
-  // Scenario: an owner was read, on each plane. Expected: one append naming the owner.
+  // Scenario: an owner was read, on each plane. Expected: a sessions_revoked row, then one reuse row.
   it.each(['dashboard', 'platform'] as const)(
-    'appends once for a %s replay whose owner is known',
+    'appends one refresh_token_reuse row, after the sessions_revoked row, for a %s replay whose owner is known',
     async (kind) => {
       const events = { settle: jest.fn().mockResolvedValue(undefined) }
 
@@ -210,10 +210,40 @@ describe('endReusedFamily and the owner of the replay', () => {
         events as never
       )
 
-      expect(events.settle).toHaveBeenCalledTimes(1)
+      const types = events.settle.mock.calls.map((call) => (call[0] as { type: string }).type)
+      expect(types.filter((type) => type === 'refresh_token_reuse')).toHaveLength(1)
+      expect(types).toEqual(['sessions_revoked', 'refresh_token_reuse'])
       expect(events.settle).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'refresh_token_reuse', plane: kind, userId: 'u1' })
       )
+    }
+  )
+
+  // Scenario: an owner was read, on each plane. Expected: the sessions_revoked row names the family, the
+  // presenter's address and agent, and the reason.
+  it.each(['dashboard', 'platform'] as const)(
+    'stores a sessions_revoked row for a %s replay with the family and the presenter',
+    async (kind) => {
+      const events = { settle: jest.fn().mockResolvedValue(undefined) }
+
+      await endReusedFamily(
+        store('u1', 't1', ['h1']),
+        null,
+        new Logger(),
+        jwt,
+        { ...dashboard, kind },
+        events as never
+      )
+
+      expect(events.settle.mock.calls[0]![0]).toMatchObject({
+        type: 'sessions_revoked',
+        plane: kind,
+        userId: 'u1',
+        reason: 'refresh_reuse',
+        ip: dashboard.ip,
+        userAgent: dashboard.userAgent,
+        sessionFamily: dashboard.outcome.familyId
+      })
     }
   )
 })

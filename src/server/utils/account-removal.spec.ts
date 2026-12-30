@@ -76,10 +76,26 @@ describe('account removal', () => {
     })
   })
 
+  // Scenario: sessions ended for a removal. Expected: the sweep stores no row until the caller runs the step it got back; that step stores exactly one sessions_revoked row and raises the store's refusal.
+  it('answers the step that stores one sessions_revoked row and raises its refusal', async () => {
+    const stored = bind(null)
+    const row = await stored.removal.revokeSessions(REF)
+    expect(stored.settle).not.toHaveBeenCalled()
+    await row()
+    expect(stored.settle).toHaveBeenCalledTimes(1)
+    expect(stored.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'sessions_revoked', userId: 'u1', tenantId: 't1' })
+    )
+    const refused = bind(null, jest.fn().mockRejectedValue(new Error('store down')))
+    const refusedRow = await refused.removal.revokeSessions(REF)
+    await expect(refusedRow()).rejects.toThrow('store down')
+    expect(refused.redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+  })
+
   // Scenario: the host has no hooks, and the store refuses the sweep. Expected: no hook is needed, and the refusal reaches the caller.
   it('needs no hooks and surfaces the store refusal', async () => {
     const quiet = bind(undefined)
-    await expect(quiet.removal.revokeSessions(REF)).resolves.toBeUndefined()
+    await expect(quiet.removal.revokeSessions(REF)).resolves.toEqual(expect.any(Function))
     const refused = bind(null)
     refused.redis.revokeSessionsAndBumpEpoch.mockRejectedValue(new Error('down'))
     await expect(refused.removal.revokeSessions(REF)).rejects.toThrow('down')

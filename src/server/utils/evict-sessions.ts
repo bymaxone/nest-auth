@@ -6,14 +6,23 @@
 
 import type { Logger } from '@nestjs/common'
 
-import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type {
+  HookContext,
+  IAuthHooks,
+  SessionsRevokedEvent
+} from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { describeChannelStatus } from './describe-error'
 import { throwIfRequestCut } from './request-deadline'
 import { runDetached } from './run-detached'
 import { endSignIn } from './session-access'
-import { announceSessionsRevoked } from './session-revocation'
+import {
+  announceSessionsRevoked,
+  recordSessionsRevoked,
+  type RevocationRefusal
+} from './session-revocation'
 import { checked, pinned } from './settle'
 import { raiseFirst, settleWrites } from './settle-writes'
 
@@ -109,21 +118,28 @@ function fireEvicted(
   runDetached(logger, () => onSessionEvicted(userId, hash, context), 'onSessionEvicted')
 }
 
-/** Announces, once, every session whose refresh token the pass deleted. */
-function announceEvicted(
+/**
+ * Announces, once, every session whose refresh token the pass deleted, and stores its row.
+ *
+ * @returns The refusal of the event store, for the caller to raise once nothing else is in flight.
+ */
+async function announceEvicted(
   hooks: IAuthHooks | null,
   logger: Logger,
-  { userId, tenantId }: { userId: string; tenantId: string },
+  events: AuthEventsRecorder | null,
+  { userId, tenantId, ip, userAgent }: Omit<EvictionRequest, 'index' | 'limit' | 'jwt'>,
   evicted: ReadonlySet<string>
-): void {
-  if (evicted.size === 0) return
-  announceSessionsRevoked(hooks, logger, {
+): Promise<RevocationRefusal | undefined> {
+  if (evicted.size === 0) return undefined
+  const event: SessionsRevokedEvent = {
     userId,
     tenantId,
     plane: 'dashboard',
     reason: 'session_evicted',
     sessionIds: [...evicted]
-  })
+  }
+  announceSessionsRevoked(hooks, logger, event)
+  return checked(await pinned(recordSessionsRevoked(events, event, { ip, userAgent })))
 }
 
 /**
@@ -133,18 +149,23 @@ function announceEvicted(
  * already removed with an earlier sign-in is still reported as evicted, without a read. A chosen
  * session whose writes are all accepted fires `onSessionEvicted`; the pass then fires
  * `onSessionsRevoked` once, naming every session whose refresh token was deleted, the other
- * sessions of its sign-in included.
+ * sessions of its sign-in included, and stores its `sessions_revoked` row.
+ *
+ * A removal that fails is logged and never raised. The event store's refusal of the row is
+ * returned, not raised, so it can never replace an error already in flight; the caller raises it.
  */
 export async function evictSessions(
   redis: EvictionStore,
   hooks: IAuthHooks | null,
   logger: Logger,
   { userId, tenantId, ip, userAgent, index, limit, jwt }: EvictionRequest,
-  toEvict: ReadonlyArray<{ member: string; memberHash: string }>
-): Promise<void> {
+  toEvict: ReadonlyArray<{ member: string; memberHash: string }>,
+  events: AuthEventsRecorder | null = null
+): Promise<RevocationRefusal | undefined> {
   const context = evictionContext({ userId, tenantId, ip, userAgent })
 
   const evicted = new Set<string>()
+  let refusal: RevocationRefusal | undefined
   try {
     for (const entry of toEvict) {
       throwIfRequestCut()
@@ -170,6 +191,9 @@ export async function evictSessions(
       fireEvicted(hooks, logger, context, { userId, hash: entry.memberHash })
     }
   } finally {
-    announceEvicted(hooks, logger, { userId, tenantId }, evicted)
+    refusal = await pinned(
+      announceEvicted(hooks, logger, events, { userId, tenantId, ip, userAgent }, evicted)
+    )
   }
+  return checked(refusal)
 }

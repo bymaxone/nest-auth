@@ -95,7 +95,10 @@ async function adminRemoval(): Promise<string[]> {
   const actions = new AccountDeletionActions(
     new AdminAuditRunner({ onAdminAction: () => undefined }),
     {
-      revokeSessions: (p: { userId: string; tenantId: string }) => r.revoke(p.userId, p.tenantId),
+      revokeSessions: async (p: { userId: string; tenantId: string }) => {
+        await r.revoke(p.userId, p.tenantId)
+        return () => Promise.resolve()
+      },
       logDeleted: jest.fn(),
       withdrawInvitation: (p: { tenantId: string; email: string }) =>
         r.withdraw(p.tenantId, p.email)

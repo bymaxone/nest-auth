@@ -374,6 +374,22 @@ describe('PlatformAdminActions.reactivate', () => {
     expect(events[1]?.outcome).toBe('failed')
   })
 
+  /** A refused sweep row (503) leaves the administrator suspended with its sessions ended; a repeat completes. */
+  it('stays suspended on a refused sweep row and a repeat completes the reactivation', async () => {
+    const { actions, store, auth, events, repo } = watched()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT', 'suspended')
+    const refusal = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+    auth.revokeAllPlatformSessions.mockRejectedValueOnce(refusal)
+    await expect(actions.reactivate({ id: target.id }, SYSTEM)).rejects.toBe(refusal)
+    expect((await store.findById(target.id))?.status).toBe('suspended')
+    expect(repo.updateStatusGuarded).not.toHaveBeenCalled()
+    expect(events.at(-1)?.outcome).toBe('failed')
+    await actions.reactivate({ id: target.id }, SYSTEM)
+    expect((await store.findById(target.id))?.status).toBe('active')
+    expect(events.at(-1)?.outcome).toBe('succeeded')
+  })
+
   /** An active account keeps its sessions: the sweep is only for a suspended row. */
   it('revokes nothing for an active administrator', async () => {
     const { actions, store, auth } = watched()

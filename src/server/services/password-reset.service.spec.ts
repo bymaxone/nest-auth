@@ -119,8 +119,7 @@ const mockBruteForce = {
 }
 
 const mockSessionService = {
-  resolveLiveSession: jest.fn(),
-  revokeAllExceptCurrent: jest.fn()
+  resolveLiveSession: jest.fn()
 }
 
 const tokenDelivery = { expiresInSeconds: 3600, resendAvailableInSeconds: 60 }
@@ -186,7 +185,6 @@ describe('PasswordResetService', () => {
     mockUserRepo.findById.mockResolvedValue(null)
     mockUserRepo.updatePassword.mockResolvedValue(undefined)
     mockSessionService.resolveLiveSession.mockResolvedValue(sha256('raw-refresh'))
-    mockSessionService.revokeAllExceptCurrent.mockResolvedValue(undefined)
     mockHooks.afterPasswordReset.mockResolvedValue(undefined)
     mockEmailProvider.sendPasswordResetToken.mockResolvedValue(undefined)
     mockEmailProvider.sendPasswordResetOtp.mockResolvedValue(undefined)
@@ -199,7 +197,7 @@ describe('PasswordResetService', () => {
     mockRedis.del.mockResolvedValue(undefined)
     mockRedis.getdel.mockResolvedValue(null)
     mockRedis.setnx.mockResolvedValue(true)
-    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue({ epoch: 1, revoked: ['s1'] })
     mockRedis.bumpUserTokenEpoch.mockResolvedValue(1)
     mockSleep.mockResolvedValue(undefined)
 
@@ -255,7 +253,7 @@ describe('PasswordResetService', () => {
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
       ).rejects.toMatchObject(INVALID)
       expect(mockUserRepo.updatePassword).not.toHaveBeenCalled()
-      expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', expect.any(String))
     })
 
     // An account provisioned purely through OAuth has no local password. There is nothing to
@@ -321,13 +319,8 @@ describe('PasswordResetService', () => {
     it('ends every other session, keeping the caller signed in', async () => {
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
 
-      expect(mockSessionService.revokeAllExceptCurrent).toHaveBeenCalledWith({
-        userId: 'u1',
-        tenantId: 'tenant-1',
-        currentSessionHash: sha256('raw-refresh'),
-        reason: 'password_changed'
-      })
-      expect(revoke).not.toHaveBeenCalled()
+      expect(revoke).toHaveBeenCalledTimes(1)
+      expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', sha256('raw-refresh'))
     })
 
     // Scenario: the caller's token has rotated. Expected: the session it now stands for is kept.
@@ -337,12 +330,7 @@ describe('PasswordResetService', () => {
 
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
 
-      expect(mockSessionService.revokeAllExceptCurrent).toHaveBeenCalledWith({
-        userId: 'u1',
-        tenantId: 'tenant-1',
-        currentSessionHash: sha256('successor-token'),
-        reason: 'password_changed'
-      })
+      expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', sha256('successor-token'))
     })
 
     // The session to keep must be a live one, and that is settled BEFORE the password is written.
@@ -374,7 +362,7 @@ describe('PasswordResetService', () => {
         response: { error: { code: AUTH_ERROR_CODES.SESSION_NOT_FOUND } }
       })
       expect(mockUserRepo.updatePassword).not.toHaveBeenCalled()
-      expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', expect.any(String))
       expect(revoke).not.toHaveBeenCalled()
     })
 
@@ -403,9 +391,9 @@ describe('PasswordResetService', () => {
     // sent. Why: the password is already written, so the cleanup that makes the change safe must
     // not be aborted by the session it was told to spare.
     it('ends every session when the caller session vanishes after the check', async () => {
-      mockSessionService.revokeAllExceptCurrent.mockRejectedValue(
-        new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
-      )
+      mockSessionService.resolveLiveSession
+        .mockResolvedValueOnce(sha256('raw-refresh'))
+        .mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND))
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
@@ -419,7 +407,9 @@ describe('PasswordResetService', () => {
     // Only that one refusal is absorbed: a store failure during the sweep still fails the call, so
     // a revocation that did not happen is never reported as done.
     it('still fails when the sweep fails for any other reason', async () => {
-      mockSessionService.revokeAllExceptCurrent.mockRejectedValue(new Error('redis down'))
+      mockSessionService.resolveLiveSession
+        .mockResolvedValueOnce(sha256('raw-refresh'))
+        .mockRejectedValue(new Error('redis down'))
 
       await expect(service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')).rejects.toThrow(
         'redis down'
@@ -433,7 +423,7 @@ describe('PasswordResetService', () => {
     it('ends every session when the caller cannot be identified', async () => {
       await service.changePassword('u1', 'tenant-1', dto, undefined)
 
-      expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', expect.any(String))
       expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
     })
 
@@ -444,7 +434,7 @@ describe('PasswordResetService', () => {
     it('ends every session when the caller presents an empty token', async () => {
       await service.changePassword('u1', 'tenant-1', dto, '')
 
-      expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', expect.any(String))
       expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
     })
 

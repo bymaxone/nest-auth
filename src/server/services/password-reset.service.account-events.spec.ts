@@ -24,6 +24,7 @@ import {
 } from '../bymax-auth.constants'
 import { resolveEvents } from '../config/events-options'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
@@ -64,7 +65,7 @@ const mockRedis = {
   revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
-const mockSessions = { resolveLiveSession: jest.fn(), revokeAllExceptCurrent: jest.fn() }
+const mockSessions = { resolveLiveSession: jest.fn() }
 const mockOtp = { verify: jest.fn() }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
@@ -174,7 +175,8 @@ describe('PasswordResetService account events', () => {
           email: 'user@example.com',
           ip: '1.2.3.4',
           userAgent: 'TestBrowser'
-        })
+        }),
+        expect.objectContaining({ type: 'sessions_revoked', userId: 'u1', tenantId: 'tenant1' })
       ])
       expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
     })
@@ -271,7 +273,7 @@ describe('PasswordResetService account events', () => {
       mockBruteForce.isLockedOut.mockResolvedValue(false)
       settleDefaults(mockBruteForce)
       mockSessions.resolveLiveSession.mockResolvedValue('kept-hash')
-      mockSessions.revokeAllExceptCurrent.mockResolvedValue(undefined)
+      mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue({ epoch: 1, revoked: ['s1'] })
     })
 
     // Scenario: a change called without the client. Expected: one password_changed event with the
@@ -291,7 +293,8 @@ describe('PasswordResetService account events', () => {
           email: 'user@example.com',
           ip: 'unknown',
           userAgent: ''
-        })
+        }),
+        expect.objectContaining({ type: 'sessions_revoked', userId: 'u1', tenantId: 'tenant1' })
       ])
     })
 
@@ -311,7 +314,8 @@ describe('PasswordResetService account events', () => {
           email: 'user@example.com',
           ip: '9.8.7.6',
           userAgent: 'ChangeBrowser'
-        })
+        }),
+        expect.objectContaining({ type: 'sessions_revoked', userId: 'u1', tenantId: 'tenant1' })
       ])
     })
 
@@ -337,7 +341,7 @@ describe('PasswordResetService account events', () => {
 
       expect((caught as AuthException).getStatus()).toBe(503)
       expect(mockUserRepo.updatePassword).toHaveBeenCalledTimes(1)
-      expect(mockSessions.revokeAllExceptCurrent).toHaveBeenCalledTimes(1)
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
       expect(mockEmail.sendPasswordChangedNotification).toHaveBeenCalledTimes(1)
     })
 
@@ -346,7 +350,9 @@ describe('PasswordResetService account events', () => {
     it('answers the sweep refusal when the append is refused too', async () => {
       const append = refusing()
       const service = await buildService('token', recorderOver(append, 'required'))
-      mockSessions.revokeAllExceptCurrent.mockRejectedValue(new Error('sweep down'))
+      mockSessions.resolveLiveSession
+        .mockResolvedValueOnce('kept-hash')
+        .mockRejectedValue(new Error('sweep down'))
 
       const caught = await failureOf(service.changePassword('u1', 'tenant1', dto, 'raw-refresh'))
 
@@ -363,7 +369,7 @@ describe('PasswordResetService account events', () => {
       const call = service.changePassword('u1', 'tenant1', dto, 'raw-refresh')
       await pending.reached()
 
-      expect(mockSessions.revokeAllExceptCurrent).toHaveBeenCalledTimes(1)
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
       expect(mockEmail.sendPasswordChangedNotification).toHaveBeenCalledTimes(1)
       pending.release()
       await expect(call).resolves.toBeUndefined()
@@ -374,12 +380,60 @@ describe('PasswordResetService account events', () => {
     it('stores the event when only the sweep is refused', async () => {
       const append = accepting()
       const service = await buildService('token', recorderOver(append, 'required'))
-      mockSessions.revokeAllExceptCurrent.mockRejectedValue(new Error('sweep down'))
+      mockSessions.resolveLiveSession
+        .mockResolvedValueOnce('kept-hash')
+        .mockRejectedValue(new Error('sweep down'))
 
       const caught = await failureOf(service.changePassword('u1', 'tenant1', dto, 'raw-refresh'))
 
       expect((caught as Error).message).toContain('sweep down')
       expect(recorded(append).map((event) => event.type)).toEqual(['password_changed'])
+    })
+
+    // Scenario: the account's own row is stored and the store never answers the sweep row.
+    // Expected: the password, the sweep and the notice are done while it is pending, and the sweep
+    // row is the last one stored.
+    it('stores the sweep row last, after the write, the sweep and the notice', async () => {
+      const sweepRow = pendingAppend()
+      const append = jest.fn().mockResolvedValueOnce(undefined).mockImplementation(sweepRow.append)
+      const service = await buildService('token', recorderOver(append, 'required'))
+
+      const call = service.changePassword('u1', 'tenant1', dto, 'raw-refresh')
+      await sweepRow.reached()
+
+      expect(recorded(append).map((event) => event.type)).toEqual([
+        'password_changed',
+        'sessions_revoked'
+      ])
+      expect(mockUserRepo.updatePassword).toHaveBeenCalledTimes(1)
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+      expect(mockEmail.sendPasswordChangedNotification).toHaveBeenCalledTimes(1)
+      sweepRow.release()
+      await expect(call).resolves.toBeUndefined()
+    })
+
+    // Scenario: the sweep succeeds and the store refuses its row with the very error the fallback
+    // listens for. Expected: that error is answered as it is, and no second sweep runs.
+    it('does not end every session again when the sweep row is refused', async () => {
+      const refusal = new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
+      const settle = jest.fn(async (input: { type: string }) => {
+        if (input.type === 'sessions_revoked') throw refusal
+      })
+      const recorder = Object.assign(Object.create(AuthEventsRecorder.prototype), {
+        settle
+      }) as AuthEventsRecorder
+      const service = await buildService('token', recorder)
+
+      const caught = await failureOf(service.changePassword('u1', 'tenant1', dto, 'raw-refresh'))
+
+      expect(caught).toBe(refusal)
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith(
+        'u1',
+        'tenant1',
+        'dashboard',
+        'kept-hash'
+      )
     })
 
     // Scenario: no recorder is provided. Expected: the change completes.

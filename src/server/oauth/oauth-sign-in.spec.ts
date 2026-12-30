@@ -7,6 +7,7 @@ import { Logger } from '@nestjs/common'
 
 import { openSignIn, reopenSignIn, resolveSignIn, type SignInDeps } from './oauth-sign-in'
 import type { HandoffRecord } from './oauth-handoff-record'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 
@@ -173,6 +174,16 @@ describe('oauth sign-in halves', () => {
       )
       expect(invitation.complete).toHaveBeenCalledTimes(1)
       expect(userRepo.updateLastLogin).toHaveBeenCalledTimes(1)
+    })
+
+    it('raises the 503 of a refused session and does not record the login', async () => {
+      const resolved = await resolveSignIn(deps(), flow(), invitation)
+      const refusal = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+      sessionService.createSession.mockRejectedValue(refusal)
+
+      await expect(openSignIn(deps(), resolved, CLIENT)).rejects.toBe(refusal)
+
+      expect(userRepo.updateLastLogin).not.toHaveBeenCalled()
     })
 
     it('issues the challenge, and nothing else, for an account with a second factor', async () => {

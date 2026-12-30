@@ -52,6 +52,24 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- The authentication event port, session revocations: the module now records `sessions_revoked`, one
+  row for each revocation `onSessionsRevoked` is told of, on the dashboard and the platform plane, with the same
+  options and `events.types` as the earlier types. The row carries the reason and the session family where the
+  revocation knows it (a logout, a refresh-token reuse). A revocation the store refused is neither announced nor
+  stored, and an account without an id stores no row. With `events.mode: 'required'` a refused row answers
+  `503 auth.service_unavailable` after the sessions were ended; the caller's later writes still run and a later
+  write's own error is the one it gets, with two exceptions: a reactivation sweeps before it writes the status, so a refused
+  row leaves the account suspended and repeating the call completes it, and the refresh of a blocked or removed account
+  answers `503` in place of its own error, after the sessions ended. The scheduling and the cancelling of an account deletion store
+  their rows after the date is written or withdrawn. A login over the session limit stores its `login`
+  row, ends the older sessions and, when the eviction row is refused, removes the session it opened and answers
+  `503` with no token and without `onNewSession`; a removal that fails is logged and the session expires on its own. With `events.mode: 'required'`, a logout answers only after
+  every row it started has settled, whether it succeeds or fails, and the error it already raises is not replaced by a
+  refused row.
+  **Apply to a derived backend:** nothing is required. A host that enabled `events` receives these rows, so the
+  log grows by one row per revocation: the rows count revocations, not user actions, so a logout stores
+  `sessions_revoked` rows beside its `logout` row. A host that wants fewer rows leaves `sessions_revoked` out of
+  `events.types`.
 - The authentication event port, account events: the module now records `email_verified`, `unlock`,
   `password_changed`, `password_reset` and `email_changed` on the dashboard plane, with the same options and
   `events.types` as the earlier types. `email_changed` carries the new address and every other type the

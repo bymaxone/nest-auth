@@ -42,11 +42,22 @@ import { sendWithLocale } from '../utils/email-locale'
 import { isDateSet } from '../utils/is-date-set'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
+import { attemptInOrder, recordAfter, type AccountEventClient } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
-import { revokeEverySession } from '../utils/session-revocation'
+import { revokeEverySession, type RevocationRow } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleWrites } from '../utils/settle-writes'
-import { assertResolutionsConsistent, judgeEntry, lastOwner } from './account-deletion-resolutions'
+import {
+  assertResolutionsConsistent,
+  lastOwner,
+  planResolutions
+} from './account-deletion-resolutions'
+import {
+  assertDeletionColumns,
+  errorCode,
+  missingPort,
+  systemContext
+} from './account-deletion-support'
 import { AccountStatusService } from './account-status.service'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { InvitationService } from './invitation.service'
@@ -199,7 +210,17 @@ export class AccountDeletionService implements OnModuleInit {
         caller.sid
       )
     )
-    const plan = await pinned(this.planResolutions(caller, resolutions))
+    const plan = await pinned(
+      planResolutions(
+        {
+          group: this.options.workspaces,
+          memberships: this.memberships,
+          workspaces: this.workspaces
+        },
+        caller,
+        resolutions
+      )
+    )
     const applyResolutions = plan.apply
     await pinned(this.assertAllowed(user, context))
     if (waits) {
@@ -212,8 +233,7 @@ export class AccountDeletionService implements OnModuleInit {
   }
 
   /**
-   * The end of every deletion, whichever way it began: the memberships, every session, the
-   * library's records, the row, the second revocation and the cached status, then the news.
+   * The end of every deletion, whichever way it began: the memberships, then {@link erase}.
    * `deleteAccount` runs it at once and {@link finalizeDue} once the grace period is over.
    */
   private async removeAccount(
@@ -222,20 +242,59 @@ export class AccountDeletionService implements OnModuleInit {
     context: HookContext
   ): Promise<void> {
     await pinned(this.memberships?.removeAllForUser(tenantId, user.id, user.id, context))
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId: user.id,
-        tenantId,
-        plane: 'dashboard',
-        reason: 'account_deleted'
-      })
-    )
-    await pinned(this.dropLibraryRecords(user, tenantId))
-    await pinned(this.userRepo.delete?.({ id: user.id, tenantId }))
-    await pinned(this.revokeAgain(user.id, tenantId, 'account_deleted'))
-    await pinned(this.dropCachedStatus(user.id, tenantId))
+    await pinned(this.erase(user, tenantId, context))
+  }
 
-    await pinned(this.announce(user, tenantId, context))
+  /**
+   * Ends the sessions, removes the account and its library records, tells the host, and stores the
+   * rows last: a refused append in `required` mode must not stop the host hearing of a row that is
+   * already gone. The `account_deleted` row is stored only once the row is gone, then the
+   * `sessions_revoked` row of each sweep; the first refusal is the one raised.
+   */
+  private async erase(user: AuthUser, tenantId: string, context: HookContext): Promise<void> {
+    const client = { ip: context.ip, userAgent: context.userAgent }
+    const rows: RevocationRow[] = [
+      await pinned(this.endEverySession(user.id, tenantId, client, 'account_deleted'))
+    ]
+    let deleted = false
+    await pinned(
+      recordAfter(
+        async () => {
+          await pinned(this.dropLibraryRecords(user, tenantId))
+          await pinned(this.userRepo.delete?.({ id: user.id, tenantId }))
+          deleted = true
+          await pinned(this.revokeAgain(user.id, tenantId, client, rows, 'account_deleted'))
+          await pinned(this.dropCachedStatus(user.id, tenantId))
+          this.announce(user, tenantId, context)
+        },
+        () =>
+          attemptInOrder([
+            ...(deleted ? [(): Promise<void> => this.recordDeleted(user, tenantId, context)] : []),
+            ...rows
+          ])
+      )
+    )
+  }
+
+  /** Ends every session of the account; returns the step that stores the row. */
+  private async endEverySession(
+    userId: string,
+    tenantId: string,
+    client: AccountEventClient,
+    reason: SessionsRevokedEvent['reason']
+  ): Promise<RevocationRow> {
+    return checked(
+      await pinned(
+        revokeEverySession(
+          this.redis,
+          this.hooks,
+          this.logger,
+          { userId, tenantId, plane: 'dashboard', reason },
+          this.events ?? null,
+          client
+        )
+      )
+    )
   }
 
   /** The grace period in days; omitted means 0, which deletes at once. */
@@ -251,7 +310,8 @@ export class AccountDeletionService implements OnModuleInit {
    * allowed. Every session ends first, so a failure there leaves nothing scheduled. The date is then
    * written, and only a written date goes on: the cache drop and a second revocation (each best
    * effort), then the workspace entries, then the news. A refused or repeated schedule therefore
-   * leaves every workspace as it was.
+   * leaves every workspace as it was. The `sessions_revoked` row of each sweep that ran is stored
+   * last, whatever the rest did, and a refused row answers `503` with the sessions already ended.
    *
    * An entry that throws withdraws the date and the original error is rethrown. The withdrawal
    * names the account only and compares no date, since a store with a coarser timestamp would refuse
@@ -283,7 +343,27 @@ export class AccountDeletionService implements OnModuleInit {
     context: HookContext,
     applyResolutions: (context: HookContext) => Promise<void>
   ): Promise<AccountDeletionSchedule> {
-    await pinned(this.revokeFirst(user.id, tenantId))
+    const rows: RevocationRow[] = []
+    return checked(
+      await pinned(
+        recordAfter(
+          () => this.writeSchedule(user, tenantId, context, applyResolutions, rows),
+          () => attemptInOrder(rows)
+        )
+      )
+    )
+  }
+
+  /** The writes of {@link schedule}; the step of each sweep that ran is added to `rows`. */
+  private async writeSchedule(
+    user: AuthUser,
+    tenantId: string,
+    context: HookContext,
+    applyResolutions: (context: HookContext) => Promise<void>,
+    rows: RevocationRow[]
+  ): Promise<AccountDeletionSchedule> {
+    const client = { ip: context.ip, userAgent: context.userAgent }
+    rows.push(await pinned(this.revokeFirst(user.id, tenantId, client)))
     const deleteAfter = new Date(Date.now() + this.graceDays * DAY_MS)
     const outcome = await pinned(
       (this.userRepo.scheduleDeletion ?? missingPort('scheduleDeletion')).call(this.userRepo, {
@@ -295,7 +375,9 @@ export class AccountDeletionService implements OnModuleInit {
     )
     switch (outcome) {
       case 'scheduled':
-        await pinned(this.afterScheduling(user, tenantId, deleteAfter, context, applyResolutions))
+        await pinned(
+          this.afterScheduling(user, tenantId, deleteAfter, { context, applyResolutions, rows })
+        )
         return checked({ deleteAfter })
       case 'already_scheduled':
         return checked({ deleteAfter: await pinned(this.storedDate(user.id, tenantId)) })
@@ -324,11 +406,16 @@ export class AccountDeletionService implements OnModuleInit {
     user: AuthUser,
     tenantId: string,
     deleteAfter: Date,
-    context: HookContext,
-    applyResolutions: (context: HookContext) => Promise<void>
+    step: {
+      context: HookContext
+      applyResolutions: (context: HookContext) => Promise<void>
+      rows: RevocationRow[]
+    }
   ): Promise<void> {
+    const { context, applyResolutions, rows } = step
+    const client = { ip: context.ip, userAgent: context.userAgent }
     await pinned(this.dropCachedStatus(user.id, tenantId))
-    await pinned(this.revokeAgain(user.id, tenantId, 'all_sessions_revoked'))
+    await pinned(this.revokeAgain(user.id, tenantId, client, rows, 'all_sessions_revoked'))
     try {
       await pinned(applyResolutions(context))
     } catch (err: unknown) {
@@ -404,15 +491,17 @@ export class AccountDeletionService implements OnModuleInit {
     )
   }
 
-  /** Ends every session of the account and advances its token epoch, for a scheduling or a cancel. */
-  private async revokeFirst(userId: string, tenantId: string): Promise<void> {
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        tenantId,
-        plane: 'dashboard',
-        reason: 'all_sessions_revoked'
-      })
+  /**
+   * Ends every session of the account and advances its token epoch, for a scheduling or a cancel;
+   * returns the step that stores the row.
+   */
+  private async revokeFirst(
+    userId: string,
+    tenantId: string,
+    client: AccountEventClient
+  ): Promise<RevocationRow> {
+    return checked(
+      await pinned(this.endEverySession(userId, tenantId, client, 'all_sessions_revoked'))
     )
   }
 
@@ -444,7 +533,9 @@ export class AccountDeletionService implements OnModuleInit {
    * Only a scheduled account is touched. Its sessions end first, because the date is what kept it
    * signed out, then the date is cleared and the cached status dropped. The row's `status` is never
    * written by a schedule or by this, so a ban applied meanwhile stays. What a cancel cannot give
-   * back: the sessions it ended, and any workspace transfer or deletion the schedule applied.
+   * back: the sessions it ended, and any workspace transfer or deletion the schedule applied. The
+   * `sessions_revoked` row is stored last, whatever the rest did, and a refused row answers `503`
+   * with the sessions already ended.
    *
    * @param ref - The account.
    * @param context - Request metadata for the hook; a job's has none, so a minimal one is used. A
@@ -461,18 +552,37 @@ export class AccountDeletionService implements OnModuleInit {
     if (isDateSet(user.deletionStartedAt)) {
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
     }
-    await pinned(this.revokeFirst(user.id, ref.tenantId))
+    const rows: RevocationRow[] = []
+    return checked(
+      await pinned(
+        recordAfter(
+          () => this.withdraw(user, ref.tenantId, context ?? systemContext(user), rows),
+          () => attemptInOrder(rows)
+        )
+      )
+    )
+  }
+
+  /** The writes of {@link cancel}; the step of the sweep is added to `rows` once it ran. */
+  private async withdraw(
+    user: AuthUser,
+    tenantId: string,
+    context: HookContext,
+    rows: RevocationRow[]
+  ): Promise<CancelDeletionResult> {
+    const client = { ip: context.ip, userAgent: context.userAgent }
+    rows.push(await pinned(this.revokeFirst(user.id, tenantId, client)))
     const outcome = await pinned(
       (this.userRepo.cancelScheduledDeletion ?? missingPort('cancelScheduledDeletion')).call(
         this.userRepo,
-        { id: user.id, tenantId: ref.tenantId }
+        { id: user.id, tenantId }
       )
     )
     if (outcome === 'in_progress') throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
     if (outcome === 'not_found') throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     if (outcome !== 'cancelled') return 'not_scheduled'
-    await pinned(this.dropCachedStatus(user.id, ref.tenantId))
-    await pinned(this.announceCancelled(user, ref.tenantId, context ?? systemContext(user)))
+    await pinned(this.dropCachedStatus(user.id, tenantId))
+    await pinned(this.announceCancelled(user, tenantId, context))
     return 'cancelled'
   }
 
@@ -544,17 +654,22 @@ export class AccountDeletionService implements OnModuleInit {
     return scan !== undefined && (scan.rows.length > 0 || !scan.complete)
   }
 
-  /**
-   * Logs the removal, tells `afterAccountDeletion` without awaiting it, then records the event last: a
-   * refused append in `required` mode must not stop the host hearing of a row that is already gone.
-   */
-  private async announce(user: AuthUser, tenantId: string, context: HookContext): Promise<void> {
+  /** Logs the removal and tells `afterAccountDeletion` without awaiting it. */
+  private announce(user: AuthUser, tenantId: string, context: HookContext): void {
     logEvent(this.logger, 'AUTH_ACCOUNT_DELETED', { tenantId: user.tenantId, userId: user.id })
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
     if (after !== undefined) {
       const account = { id: user.id, tenantId, email: user.email }
       runDetached(this.logger, () => after(account, context), 'afterAccountDeletion')
     }
+  }
+
+  /** Stores the `account_deleted` row. */
+  private async recordDeleted(
+    user: AuthUser,
+    tenantId: string,
+    context: HookContext
+  ): Promise<void> {
     await pinned(
       this.events?.settle({
         type: 'account_deleted',
@@ -602,64 +717,6 @@ export class AccountDeletionService implements OnModuleInit {
   }
 
   /**
-   * Judges every named workspace and refuses the unnamed ones, writing nothing.
-   *
-   * @returns The step that carries out the entries that still apply (those naming a workspace the
-   *   account solely owns now), as the caller, and the ids of those entries. A transfer keeps the
-   *   caller a co-owner, so a later failure leaves the workspace owned and a retry completes. Nothing
-   *   to carry out is a step that does nothing.
-   */
-  private async planResolutions(
-    caller: AccountDeletionCaller,
-    resolutions: readonly WorkspaceResolution[] | undefined
-  ): Promise<ResolutionPlan> {
-    const group = this.options.workspaces
-    const { memberships, workspaces } = this
-    // The three are registered together: without the workspaces an account owns none to resolve.
-    if (group === undefined || memberships === undefined || workspaces === undefined) {
-      return checked({ apply: checked(NOTHING), applied: new Set() })
-    }
-    // A JSON `null` passes `@IsOptional()` and reaches here as no list at all.
-    const entries = resolutions ?? []
-    if (entries.length === 0) return checked({ apply: checked(NOTHING), applied: new Set() })
-    const { rows: blocking, complete } = await pinned(
-      memberships.soleOwnedBlocking(caller.tenantId, caller.sub)
-    )
-    const named = new Set(entries.map((entry) => entry.workspaceId))
-    const unnamed = blocking.filter((workspace) => !named.has(workspace.id))
-    // A read that holds more than one page of them, or that ended before the store's last page,
-    // cannot say which of the rest are named, so nothing is applied: the entries would be judged
-    // against a set that is known to be incomplete.
-    const more = blocking.length > MAX_PAGE_SIZE || !complete
-    if (unnamed.length > 0 || more) {
-      throw lastOwner(unnamed.slice(0, MAX_PAGE_SIZE), more)
-    }
-
-    const owning = new Map(blocking.map((workspace) => [workspace.id, workspace.status]))
-    const applicable = entries.filter((entry) => owning.has(entry.workspaceId))
-    const actor = { userId: caller.sub, role: group.roles.ownerRole }
-    for (const entry of applicable) {
-      const status = owning.get(entry.workspaceId)
-      await pinned(
-        judgeEntry(entry, status, { memberships, group, tenantId: caller.tenantId, actor })
-      )
-    }
-    const apply = checked(async (context: HookContext) => {
-      for (const entry of applicable) {
-        const ref = { tenantId: caller.tenantId, workspaceId: entry.workspaceId }
-        if (entry.action === 'transfer') {
-          await pinned(
-            memberships.transferOwnership(ref, actor, entry.toUserId as string, null, context)
-          )
-        } else {
-          await pinned(workspaces.scheduleDeletion(ref, actor, context))
-        }
-      }
-    })
-    return checked({ apply, applied: new Set(applicable.map((entry) => entry.workspaceId)) })
-  }
-
-  /**
    * Drops what the library keeps about the account outside its sessions.
    *
    * The one-time codes and the tenant's pending invitation are keyed by tenant and address, not by the
@@ -692,22 +749,18 @@ export class AccountDeletionService implements OnModuleInit {
    * Ends every session once more, best effort, after the row is gone or the due date is written: a
    * sign-in that finished between the first revocation and that write holds a live access token of
    * an account that may no longer act. A thrown error would report a failure for work that already
-   * succeeded, so it only logs.
+   * succeeded, so it only logs; the row of a sweep that ran is added to `rows`, for the caller to
+   * store with the others.
    */
   private async revokeAgain(
     userId: string,
     tenantId: string,
+    client: AccountEventClient,
+    rows: RevocationRow[],
     reason: SessionsRevokedEvent['reason']
   ): Promise<void> {
     try {
-      await pinned(
-        revokeEverySession(this.redis, this.hooks, this.logger, {
-          userId,
-          tenantId,
-          plane: 'dashboard',
-          reason
-        })
-      )
+      rows.push(await pinned(this.endEverySession(userId, tenantId, client, reason)))
     } catch (err: unknown) {
       logStore(this.logger, 'AUTH_STORE_FAILED', 'redis', err)
     }
@@ -727,54 +780,3 @@ export class AccountDeletionService implements OnModuleInit {
     }
   }
 }
-
-/**
- * Refuses a call whose repository method is absent. The boot check requires the three methods only
- * while `graceDays` is above 0, so rows scheduled earlier can outlive a host that lowered it to 0
- * and dropped them; a clear error beats a result that reads as "nothing to do".
- */
-function missingPort(name: string): never {
-  throw new Error(
-    `The user repository has no ${name}, which a scheduled account deletion needs: ` +
-      'implement it, or clear the scheduled rows before lowering accountDeletion.graceDays to 0.'
-  )
-}
-
-/** The stable code an {@link AuthException} carries in its body. */
-function errorCode(err: AuthException): unknown {
-  return (err.getResponse() as { error?: { code?: unknown } }).error?.code
-}
-
-/**
- * Refuses a row that was read without the deletion columns, before anything is written: a due
- * date written beside a row the library cannot read it from would never be honoured.
- */
-function assertDeletionColumns(user: AuthUser): void {
-  if (user.deletionScheduledAt === undefined || user.deletionStartedAt === undefined) {
-    throw new Error(
-      'The user repository returned a row without deletionScheduledAt and deletionStartedAt, ' +
-        'which accountDeletion.graceDays above 0 needs: return null for a row with no schedule.'
-    )
-  }
-}
-
-/** A hook context for a deletion no request made, such as a host job's. */
-function systemContext(user: AuthUser): HookContext {
-  return {
-    plane: 'dashboard',
-    userId: user.id,
-    tenantId: user.tenantId,
-    ip: '',
-    userAgent: '',
-    sanitizedHeaders: {}
-  }
-}
-
-/** The judged workspace entries: the step that carries them out, and the workspace ids it covers. */
-interface ResolutionPlan {
-  readonly apply: (context: HookContext) => Promise<void>
-  readonly applied: ReadonlySet<string>
-}
-
-/** The step of a deletion that has no workspace to resolve. */
-const NOTHING = async (): Promise<void> => undefined

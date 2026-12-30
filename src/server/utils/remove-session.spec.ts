@@ -53,7 +53,17 @@ describe('endStoredSession', () => {
     announce: (sessionIds: string[]) => void,
     target = session,
     withoutFamily?: () => Promise<unknown>
-  ): Promise<void> => endStoredSession(redis, options, target, announce, withoutFamily)
+  ): Promise<void> =>
+    endStoredSession(
+      redis,
+      options,
+      target,
+      (ids) => {
+        announce(ids)
+        return Promise.resolve(undefined)
+      },
+      withoutFamily
+    ).then(() => undefined)
 
   /** A client, with whatever the host set on it, and the service over it. */
   function connect(host: { keyPrefix?: string } = {}): void {

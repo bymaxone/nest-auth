@@ -35,7 +35,7 @@ import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { announceLogin, recordLogin } from '../utils/announce-login'
-import { logoutNotice } from '../utils/announce-logout'
+import { closeLogout, logoutNotice } from '../utils/announce-logout'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
@@ -46,15 +46,15 @@ import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout } from '../utils/pending-logout'
 import { readEpochThenLoad } from '../utils/read-epoch-then-load'
+import type { AccountEventClient } from '../utils/record-account-event'
 import { removeStoredSession } from '../utils/remove-session'
 import { claimFirstCodeCooldown, resendCooldownKey } from '../utils/resend-cooldown'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
-import { revokeEverySession } from '../utils/session-revocation'
+import { assertRevocableTenant, revokeEverySession } from '../utils/session-revocation'
 import { detached, checked, pinned, PinnedAll } from '../utils/settle'
-import { raiseFirst } from '../utils/settle-writes'
 import { readStampedEpoch } from '../utils/stamped-epoch'
 import { tenantScoped } from '../utils/tenant-scoped'
 import {
@@ -568,17 +568,14 @@ export class AuthService {
     }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst([...failures, ...unread])
 
     // The hooks name who was signed out, so they fire only when the session or the marker said who.
-    if (
-      userId !== '' &&
-      (await pinned(
+    const announced = await pinned(
+      closeLogout(notice, [...failures, ...unread], userId !== '', () =>
         settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
-      ))
-    ) {
-      await pinned(notice.completed())
-    }
+      )
+    )
+    await pinned(announced ? notice.completed() : notice.settled())
 
     return userId
   }
@@ -686,7 +683,7 @@ export class AuthService {
     if (!user) {
       // The account is gone. The session record outlived it, so end it rather than hand back
       // a token for a user nobody can look up.
-      await pinned(this.endSessions({ userId, tenantId }, 'account_unavailable'))
+      await pinned(this.endSessions({ userId, tenantId }, 'account_unavailable', { ip, userAgent }))
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
     try {
@@ -696,7 +693,7 @@ export class AuthService {
       // `assertUserNotBlocked` rather than testing `blockedStatuses` inline so there is one
       // definition of "blocked" — the inline version would have to re-implement the
       // case-insensitive comparison, and a second implementation is a second thing to drift.
-      await pinned(this.endSessions({ userId, tenantId }, 'account_unavailable'))
+      await pinned(this.endSessions({ userId, tenantId }, 'account_unavailable', { ip, userAgent }))
       throw err
     }
 
@@ -820,25 +817,14 @@ export class AuthService {
   /** {@link revokeAllSessions}, with the reason the host is told. */
   private async endSessions(
     { userId, tenantId }: RevokeAllSessionsParams,
-    reason: SessionRevocationReason
+    reason: SessionRevocationReason,
+    client?: AccountEventClient
   ): Promise<void> {
-    // A blank tenant derives `dashboard:0::{userId}` — an index and an epoch nobody writes. Both
-    // operations below would succeed against them and this method would return normally: a
-    // "sign out everywhere" reported as done while every session and access token stayed valid.
-    // Refused at the boundary, because that is where a caller can be wrong.
-    if (tenantId === '') {
-      throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
-        { field: 'tenantId', message: "tenantId is required to revoke a user's sessions" }
-      ])
-    }
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        tenantId,
-        plane: 'dashboard',
-        reason
-      })
-    )
+    assertRevocableTenant(tenantId)
+    const revocation = { userId, tenantId, plane: 'dashboard', reason } as const
+    const { redis, hooks, logger, events } = this
+    const row = await pinned(revokeEverySession(redis, hooks, logger, revocation, events, client))
+    await pinned(row())
   }
 
   // ---------------------------------------------------------------------------

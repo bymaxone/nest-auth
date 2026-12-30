@@ -274,6 +274,19 @@ describe('reactivate', () => {
     expect(s.events.at(-1)?.outcome).toBe('failed')
   })
 
+  // Scenario: the sweep ended the sessions and the store refused its sessions_revoked row (503). Expected: the status is not written and the call raises that refusal, and a repeat writes it.
+  it('stays suspended on a refused sweep row and a repeat completes the reactivation', async () => {
+    const refusal = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+    const s = build({ found: row({ status: 'suspended' }) })
+    s.auth.revokeAllSessions.mockRejectedValueOnce(refusal)
+    await expect(s.actions.reactivate(REF, DASH)).rejects.toBe(refusal)
+    expect(s.directory?.updateStatusGuarded).not.toHaveBeenCalled()
+    expect(s.events.at(-1)?.outcome).toBe('failed')
+    await s.actions.reactivate(REF, DASH)
+    expect(s.directory?.updateStatusGuarded).toHaveBeenCalledTimes(1)
+    expect(s.events.at(-1)?.outcome).toBe('succeeded')
+  })
+
   // Scenario: another write wins the race and the re-read row is still suspended. Expected: it sweeps again.
   it('sweeps again when a lost race re-reads a row that is still suspended', async () => {
     const updateStatusGuarded = jest

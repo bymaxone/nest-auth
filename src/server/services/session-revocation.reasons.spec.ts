@@ -213,17 +213,19 @@ describe('the flows that end every session', () => {
     const enable = build(MfaService, {}, {}, null, redis, {}, {}, {}, {}, {}, {}, {}, {}, hooks)
     const disable = build(MfaManagementService, {}, null, redis, {}, records, {}, hooks)
 
-    await enable['endSessionsForNewFactor']('u1', 't1', 'dashboard')
-    await enable['endSessionsForNewFactor']('a1', undefined, 'platform')
+    await enable['endSessionsForNewFactor']('u1', 't1', 'dashboard', '', '')
+    await enable['endSessionsForNewFactor']('a1', undefined, 'platform', '', '')
     await disable['removeFactor'](
       { userId: 'u1', tenantId: 't1', context: 'dashboard' },
       () => undefined,
-      () => Promise.resolve()
+      () => Promise.resolve(),
+      { ip: '', userAgent: '' }
     )
     await disable['removeFactor'](
       { userId: 'a1', tenantId: undefined, context: 'platform' },
       () => undefined,
-      () => Promise.resolve()
+      () => Promise.resolve(),
+      { ip: '', userAgent: '' }
     )
 
     expect(events()).toStrictEqual([
@@ -255,7 +257,8 @@ describe('the flows that end every session', () => {
       await disable['removeFactor'](
         { userId: 'u1', tenantId: 't1', context: 'dashboard' },
         announce,
-        record
+        record,
+        { ip: '', userAgent: '' }
       )
 
       expect(announce).toHaveBeenCalledTimes(told)

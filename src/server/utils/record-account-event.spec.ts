@@ -43,6 +43,29 @@ describe('recordAfter', () => {
     expect(record).toHaveBeenCalledTimes(1)
   })
 
+  // Scenario: the rest answers a value and the record succeeds. Expected: the caller gets the value.
+  it('returns what the rest returned', async () => {
+    const answer = { due: 'soon' }
+
+    await expect(
+      recordAfter(
+        async () => answer,
+        async () => undefined
+      )
+    ).resolves.toBe(answer)
+  })
+
+  // Scenario: the rest answers a value and the record is refused. Expected: the refusal is raised
+  // and the value is not returned.
+  it('raises the refusal of the record instead of returning the value', async () => {
+    await expect(
+      recordAfter(
+        async () => 'value',
+        () => Promise.reject(new Error('record down'))
+      )
+    ).rejects.toThrow('record down')
+  })
+
   // Scenario: both are refused. Expected: the rest's error wins.
   it('raises the error of the rest when both are refused', async () => {
     await expect(

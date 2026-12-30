@@ -93,6 +93,7 @@ function build(outcome = 'scheduled'): Rig {
   revokeEverySession.mockReset()
   revokeEverySession.mockImplementation(async (_r, _h, _l, input: { reason: string }) => {
     calls.push(`revoke:${input.reason}`)
+    return async () => undefined
   })
   const repo = userRepository(calls, outcome)
   const hooks = {

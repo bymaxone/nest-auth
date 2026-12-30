@@ -16,7 +16,8 @@ import { AuthException } from '../errors/auth-exception'
 import type {
   HookContext,
   IAuthHooks,
-  SessionRevocationReason
+  SessionRevocationReason,
+  SessionsRevokedEvent
 } from '../interfaces/auth-hooks.interface'
 import type {
   MfaChallengeResult,
@@ -31,23 +32,26 @@ import type {
 } from '../interfaces/platform-user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { logoutNotice, type LogoutNotice } from '../utils/announce-logout'
+import { closeLogout, logoutNotice, type LogoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { readLogoutOwner } from '../utils/logout-owner'
 import { platformUserAsSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout, type LogoutWrites } from '../utils/pending-logout'
 import { isMfaEnrollmentRequired } from '../utils/platform-mfa-policy'
+import type { AccountEventClient } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
 import {
   announceSessionsRevoked,
+  raiseRefusal,
+  recordSessionsRevoked,
   revokeEverySession,
   revokeSparingOne
 } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
-import { raiseFirst, settleAfter, settleTogether, settleWrites } from '../utils/settle-writes'
+import { settleAfter, settleTogether, settleWrites } from '../utils/settle-writes'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
@@ -425,17 +429,18 @@ export class PlatformAuthService {
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst([...failures, ...unread])
 
-    if (
-      userId !== '' &&
-      (await pinned(
+    const announced = await pinned(
+      closeLogout(notice, [...failures, ...unread], userId !== '', () =>
         settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
-      ))
-    ) {
+      )
+    )
+    if (announced) {
       const noted = notice.completed()
       this.emitPlatformLogout(userId)
       await pinned(noted)
+    } else {
+      await pinned(notice.settled())
     }
 
     return userId
@@ -552,7 +557,7 @@ export class PlatformAuthService {
     if (!admin) {
       // The account was deleted while the session outlived it. Clear what is left rather than
       // leaving the freshly rotated records to be rotated again.
-      await pinned(this.endSessions(result.session.userId, 'account_unavailable'))
+      await pinned(this.endUnavailable(result.session.userId, { ip, userAgent }))
       throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
     }
 
@@ -561,7 +566,7 @@ export class PlatformAuthService {
     } catch (err: unknown) {
       // Compensated, not merely refused: the rotation above already minted a live pair, and
       // leaving it would hand back exactly the access this gate exists to end.
-      await pinned(this.endSessions(admin.id, 'account_unavailable'))
+      await pinned(this.endUnavailable(admin.id, { ip, userAgent }))
       throw err
     }
 
@@ -720,12 +725,14 @@ export class PlatformAuthService {
       if (kept === undefined) continue
       const done = await pinned(revokeSparingOne(this.redis, userId, undefined, kept, 'platform'))
       if (done !== null) {
-        announceSessionsRevoked(this.hooks, this.logger, {
+        const event: SessionsRevokedEvent = {
           userId,
           plane: 'platform',
           reason,
           sessionIds: done.revoked
-        })
+        }
+        announceSessionsRevoked(this.hooks, this.logger, event)
+        raiseRefusal(await pinned(recordSessionsRevoked(this.events, event)))
         return
       }
     }
@@ -756,16 +763,32 @@ export class PlatformAuthService {
     }
   }
 
-  /** {@link revokeAllPlatformSessions}, with the reason the host is told. */
-  private async endSessions(userId: string, reason: SessionRevocationReason): Promise<void> {
+  /** Ends the sessions of an account a refresh found unusable, raising the store's refusal of the row. */
+  private async endUnavailable(userId: string, client: AccountEventClient): Promise<void> {
+    await pinned(this.endSessions(userId, 'account_unavailable', client))
+  }
+
+  /**
+   * {@link revokeAllPlatformSessions}, with the reason the host is told. The row is stored once the
+   * sessions are gone, and the event store's refusal of it is raised.
+   */
+  private async endSessions(
+    userId: string,
+    reason: SessionRevocationReason,
+    client?: AccountEventClient
+  ): Promise<void> {
     // The platform plane carries no tenant: its admins are cross-tenant by definition, which
     // is the same asymmetry `userSubject` encodes for every other user-derived key.
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        plane: 'platform',
-        reason
-      })
+    const row = await pinned(
+      revokeEverySession(
+        this.redis,
+        this.hooks,
+        this.logger,
+        { userId, plane: 'platform', reason },
+        this.events,
+        client
+      )
     )
+    await pinned(row())
   }
 }
