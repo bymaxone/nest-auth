@@ -329,6 +329,19 @@ export const OPERATION_ERRORS: Readonly<
       'auth.session_not_found',
       'auth.password_compromised'
     ],
+    'PasswordResetController.setPassword': [
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      'jwt',
+      'accountStatus',
+      'auth.feature_not_configured',
+      'auth.password_already_set',
+      'auth.reauthentication_required',
+      'auth.session_not_found',
+      'auth.password_compromised'
+    ],
     'PasswordResetController.verifyOtp': [
       'origin',
       'encoding',

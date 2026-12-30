@@ -28,6 +28,7 @@ import { withdrawInvitation } from '../redis/withdraw-invitation.script'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
+import { toAccountView } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
@@ -740,7 +741,7 @@ export class InvitationService {
     // from flowing into the AuthResult.user field that is serialized in the response.
     const { passwordHash: _ph, mfaSecret: _ms, mfaRecoveryCodes: _mrc, ...safeUser } = authUser
     const result = await pinned(
-      this.tokenManager.issueTokens(safeUser, ip, userAgent, epoch, {
+      this.tokenManager.issueTokens(toAccountView(authUser), ip, userAgent, epoch, {
         ...CREDENTIAL_PROVED,
         refusedWith: AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN
       })

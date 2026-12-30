@@ -239,6 +239,13 @@ export const AUTH_ERROR_CODES = {
    */
   REAUTHENTICATION_REQUIRED: 'auth.reauthentication_required',
 
+  /**
+   * `POST password/set` was called for an account that already stores a password. The route only
+   * creates a first password; the caller changes an existing one through `password/change`. It is
+   * also the answer to the loser of two concurrent first-password writes, and nothing was written.
+   */
+  PASSWORD_ALREADY_SET: 'auth.password_already_set',
+
   // ---------------------------------------------------------------------------
   // Invitations
   // ---------------------------------------------------------------------------
@@ -484,6 +491,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.too_many_requests': 429,
   'auth.untrusted_origin': 403,
   'auth.reauthentication_required': 403,
+  'auth.password_already_set': 409,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
   'auth.oauth_origin_not_allowed': 400,
@@ -564,6 +572,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.too_many_requests': 'Too many requests. Please try again shortly.',
   'auth.untrusted_origin': 'Request origin not allowed',
   'auth.reauthentication_required': 'Please sign in again to change your security settings.',
+  'auth.password_already_set': 'This account already has a password. Change it instead.',
   'auth.invalid_invitation_token': 'Invalid or expired invitation token',
   'auth.oauth_failed': 'OAuth authentication failed',
   'auth.oauth_origin_not_allowed': 'The origin host is not allowed to start an OAuth sign-in',

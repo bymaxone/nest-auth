@@ -39,6 +39,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { guardRepository } from '../utils/host-read'
 import { USER_REPOSITORY_CONTRACT } from '../utils/repository-contracts'
 import { BruteForceService } from './brute-force.service'
+import { ReauthenticationService } from './reauthentication.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
@@ -122,7 +123,8 @@ async function buildService(
       { provide: PasswordService, useValue: {} },
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: SessionService, useValue: {} },
-      { provide: BruteForceService, useValue: {} }
+      { provide: BruteForceService, useValue: {} },
+      { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
     ]
   }).compile()
   return module.get(PasswordResetService)

@@ -258,6 +258,20 @@ export class PrismaUserRepository implements IUserRepository {
     await this.prisma.user.updateMany({ where: { id, tenantId }, data: { passwordHash } })
   }
 
+  // The compare-and-set behind `POST /password/set`: one conditional write, so two concurrent
+  // calls cannot both store a hash. `count` says whether this call was the one that did.
+  async setPasswordIfAbsent({
+    id,
+    tenantId,
+    passwordHash
+  }: UpdatePasswordParams): Promise<boolean> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id, tenantId, passwordHash: null },
+      data: { passwordHash }
+    })
+    return count === 1
+  }
+
   async updateMfa({ id, tenantId, data }: UpdateMfaParams): Promise<void> {
     await this.prisma.user.updateMany({
       where: { id, tenantId },
@@ -3083,6 +3097,7 @@ Conditionally registered controllers (mfa, sessions, platform, invitations, oaut
 | POST   | `/platform/mfa/disable`        | `JwtPlatformGuard`                                       | Disable the admin's MFA, proving a fresh OTP                  |
 | POST   | `/platform/mfa/recovery-codes` | `JwtPlatformGuard`                                       | Replace the admin's recovery codes                            |
 | POST   | `/password/change`             | `JwtAuthGuard` + `UserStatusGuard`                       | Change the password, proving the current one                  |
+| POST   | `/password/set`                | `JwtAuthGuard` + `UserStatusGuard`                       | Create the first password of an account that has none         |
 | GET    | `/oauth/:provider`             | Public + `@SkipMfa()`                                    | Initiate OAuth authorization redirect                         |
 | GET    | `/oauth/:provider/callback`    | Public + `@SkipMfa()`                                    | Handle OAuth callback, exchange code, issue tokens            |
 | GET    | `/oauth/handoff`               | Public + `@SkipMfa()`                                    | Redeem a central-callback handoff code and sign in            |
@@ -3177,6 +3192,23 @@ it here to keep its session.
 | `POST /password/resend-otp`      | `{ email }`                                                                      |
 | `POST /password/reset-password`  | `{ email, newPassword }` **plus exactly one** of `token`, `otp`, `verifiedToken` |
 | `POST /password/change`          | `{ currentPassword, newPassword }` — optional `refreshToken`, see below          |
+| `POST /password/set`             | `{ newPassword }` — optional `refreshToken`, see below                           |
+
+**Create a password for an account that has none.** An account that signed up through a provider
+holds no password. `POST /password/set` gives it one: the caller holds a live session whose sign-in
+is recent (the same `dashboard` re-authentication the other sensitive routes ask for), and the
+route answers `204`. The account view of every sign-in, refresh and `GET /me` carries
+`hasPassword`, so a client knows which form to show. An account that already has a password
+answers `409 auth.password_already_set` before the re-authentication is asked, and the stored hash
+is never replaced; changing one is `POST /password/change`. The write is a compare-and-set through
+the optional `IUserRepository.setPasswordIfAbsent({ id, tenantId, passwordHash })`, which stores
+the hash only while none is stored and answers whether it did. A host without the method answers
+`501 auth.feature_not_configured`, so two concurrent calls can never both write. Like a change, a
+set ends every other session of the account and keeps the caller's, then sends the
+password-changed notice and records the event. The notice goes out before a refused session sweep
+raises, on `POST /password/change` as well. The same account asks no current password to change its
+address: `POST /email/change` accepts a missing `currentPassword` for an account with no password
+and asks the recent sign-in instead.
 
 Three constraints are worth stating because they are not visible from the field names:
 
@@ -3361,7 +3393,7 @@ chosen at the throw site — `AuthException` takes no status argument. A client 
 |  `401` | `auth.invalid_credentials` · `auth.token_invalid` · `auth.refresh_token_invalid` · `auth.mfa_invalid_code` · `auth.mfa_temp_token_invalid` · `auth.otp_invalid` · `auth.oauth_failed` · `auth.platform_auth_required` · `auth.api_key_invalid` · `auth.token_expired` · `auth.token_revoked` · `auth.token_missing` · `auth.otp_expired` · `auth.otp_max_attempts`                                                                                                                                                                                                    |
 |  `403` | `auth.account_inactive` · `auth.account_suspended` · `auth.account_banned` · `auth.account_pending_deletion` · `auth.pending_approval` · `auth.email_not_verified` · `auth.mfa_required` · `auth.mfa_enrollment_required` · `auth.insufficient_role` · `auth.forbidden` · `auth.untrusted_origin` · `auth.reauthentication_required` · `auth.api_key_scope_insufficient` · `auth.invitation_email_mismatch` · `auth.registration_closed` · `auth.workspace_limit_reached` · `auth.insufficient_workspace_role` · `auth.workspace_suspended` · `auth.tenant_suspended` |
 |  `404` | `auth.session_not_found` · `auth.email_change_not_pending` · `auth.api_key_not_found` · `auth.workspace_not_found` · `auth.user_not_found` · `auth.tenant_not_found`                                                                                                                                                                                                                                                                                                                                                                                                  |
-|  `409` | `auth.email_already_exists` · `auth.mfa_already_enabled` · `auth.mfa_state_conflict` · `auth.oauth_email_mismatch` · `auth.last_owner` · `auth.already_member` · `auth.workspace_pending_deletion` · `auth.api_key_limit_reached` · `auth.last_admin` · `auth.account_state_conflict` · `auth.tenant_conflict` · `auth.workspace_status_conflict`                                                                                                                                                                                                                     |
+|  `409` | `auth.email_already_exists` · `auth.password_already_set` · `auth.mfa_already_enabled` · `auth.mfa_state_conflict` · `auth.oauth_email_mismatch` · `auth.last_owner` · `auth.already_member` · `auth.workspace_pending_deletion` · `auth.api_key_limit_reached` · `auth.last_admin` · `auth.account_state_conflict` · `auth.tenant_conflict` · `auth.workspace_status_conflict`                                                                                                                                                                                       |
 |  `429` | `auth.account_locked` · `auth.too_many_requests`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 |  `501` | `auth.feature_not_configured`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 |  `500` | `auth.internal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -3492,12 +3524,12 @@ Everything the server entry exports that the sections above do not describe. The
 Separate factories, so a frontend that does not use one ships none of it. Each takes the same
 configuration as `createAuthClient` (pass the same `authFetch` to share one refresh).
 
-| Factory                    | Calls                                                                                                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createMfaClient()`        | `setup({ password? })`, `verifyEnable(code)`, `disable(code)`, `regenerateRecoveryCodes(code)`                                                                                                                |
-| `createSessionsClient()`   | `list()`, `revoke(sessionHash)`, `revokeOthers(refreshToken?)`                                                                                                                                                |
-| `createAccountClient()`    | `requestEmailChange({ newEmail, currentPassword })`, `confirmEmailChange({ token })`, `getPendingEmailChange()`, `cancelEmailChange()`, `resendEmailChange()` → `{ pending }`, `deleteAccount({ password? })` |
-| `createInvitationClient()` | `invite({ email, role, tenantName? })`, `revoke({ email })`, `accept({ token, name, password })` → `AuthResult`                                                                                               |
+| Factory                    | Calls                                                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMfaClient()`        | `setup({ password? })`, `verifyEnable(code)`, `disable(code)`, `regenerateRecoveryCodes(code)`                                                                                                                                                                |
+| `createSessionsClient()`   | `list()`, `revoke(sessionHash)`, `revokeOthers(refreshToken?)`                                                                                                                                                                                                |
+| `createAccountClient()`    | `setPassword({ newPassword, refreshToken? })`, `requestEmailChange({ newEmail, currentPassword? })`, `confirmEmailChange({ token })`, `getPendingEmailChange()`, `cancelEmailChange()`, `resendEmailChange()` → `{ pending }`, `deleteAccount({ password? })` |
+| `createInvitationClient()` | `invite({ email, role, tenantName? })`, `revoke({ email })`, `accept({ token, name, password })` → `AuthResult`                                                                                                                                               |
 
 `createAuthClient()` also has `verifyEmail()`, `changePassword()`, `verifyResetOtp()`, `getWsTicket()`,
 `updateProfile(name)` and `oauthUrl(provider, { tenantId?, workspaceInvitation? })`, which builds the URL

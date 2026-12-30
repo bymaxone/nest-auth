@@ -31,7 +31,7 @@ import type { LockoutVerdict } from '../utils/lockout-verdict'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { assertDashboardTenant } from '../utils/mfa-plane-tenant'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
-import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
+import { platformUserAsSafeUser, toAccountView, toSafePlatformUser } from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
 import { recordAccountEvent } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
@@ -451,7 +451,7 @@ export class MfaChallengeService {
     userAgent: string,
     expectedEpoch: number
   ): Promise<AuthResult> {
-    const safeUser = toSafeUser(user)
+    const safeUser = toAccountView(user)
     const result = await pinned(
       this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch, {
         mfaVerified: true,

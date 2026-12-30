@@ -24,6 +24,7 @@ import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface
 import type { AuthResult } from '../interfaces/auth-result.interface'
 import type { IMembershipRepository } from '../interfaces/membership-repository.interface'
 import type {
+  AccountView,
   AuthUser,
   IUserRepository,
   SafeAuthUser
@@ -40,7 +41,7 @@ import { logEvent } from '../observability/log-event'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { freezeObject, hasOwn } from '../utils/captured-builtins'
 import { ownMembership } from '../utils/host-scope'
-import { toSafeUser } from '../utils/mfa-safe-user'
+import { toAccountView, toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
 import { runDetached } from '../utils/run-detached'
@@ -286,7 +287,7 @@ export class WorkspaceInvitationAcceptService {
     const accepted = await pinned(this.finish(loaded, created, context, hostAsked))
     await pinned(recordSignedIn(this.authEvents, created, client))
     return checked({
-      result: await pinned(this.signIn(toSafeUser(created), request, context, epoch)),
+      result: await pinned(this.signIn(toAccountView(created), request, context, epoch)),
       accepted
     })
   }
@@ -581,7 +582,7 @@ export class WorkspaceInvitationAcceptService {
 
   /** Issues the new account's session as a sign-in does, and fires the host's hook. */
   private async signIn(
-    user: SafeAuthUser,
+    user: AccountView,
     request: SignupRequest,
     context: HookContext,
     epoch: number

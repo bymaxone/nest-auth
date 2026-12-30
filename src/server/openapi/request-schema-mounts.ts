@@ -28,6 +28,7 @@ export const REQUEST_SCHEMAS_BY_CONTROLLER: Readonly<
     'ForgotPasswordDto',
     'ResetPasswordDto',
     'ChangePasswordDto',
+    'SetPasswordDto',
     'VerifyOtpDto',
     'ResendOtpDto'
   ],

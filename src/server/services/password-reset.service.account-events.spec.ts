@@ -32,6 +32,7 @@ import { pendingAppend } from './__tests__/pending-append'
 import { storedResetRecord } from './__tests__/reset-record-fixtures'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
+import { ReauthenticationService } from './reauthentication.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
@@ -124,6 +125,7 @@ async function buildService(
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: SessionService, useValue: mockSessions },
       { provide: BruteForceService, useValue: mockBruteForce },
+      { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } },
       { provide: AuthEventsRecorder, useValue: recorder }
     ]
   }).compile()

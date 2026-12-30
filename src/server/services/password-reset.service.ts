@@ -17,6 +17,7 @@ import type { ChangePasswordDto } from '../dto/change-password.dto'
 import type { ForgotPasswordDto } from '../dto/forgot-password.dto'
 import type { ResendOtpDto } from '../dto/resend-otp.dto'
 import type { ResetPasswordDto } from '../dto/reset-password.dto'
+import type { SetPasswordDto } from '../dto/set-password.dto'
 import type { VerifyOtpDto } from '../dto/verify-otp.dto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -32,6 +33,7 @@ import { classifyResetProof } from '../utils/classify-reset-proof'
 import { describeChannelStatus } from '../utils/describe-error'
 import { sendDetached } from '../utils/detached-send'
 import { sendWithLocale } from '../utils/email-locale'
+import { hasPassword, passwordHashOrNull } from '../utils/has-password'
 import { settleReproof } from '../utils/lockout-verdict'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
@@ -57,6 +59,7 @@ import { BruteForceService } from './brute-force.service'
 import { codeLifetimeSeconds } from './code-delivery.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
+import { ReauthenticationService } from './reauthentication.service'
 import { SessionService } from './session.service'
 import { TenantGateService } from './tenant-gate.service'
 
@@ -125,6 +128,7 @@ export class PasswordResetService {
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(SessionService) private readonly sessionService: SessionService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
+    @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
     @Inject(TenantGateService)
     @Optional()
     private readonly tenantGate: TenantGateService | null = null,
@@ -548,22 +552,105 @@ export class PasswordResetService {
     const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
 
-    // The rows follow the sweep and the notice, so a store that hangs or refuses never delays them.
+    await pinned(this.afterPasswordWritten(user, keptHash, client))
+  }
+
+  /**
+   * Stores the FIRST password of an account that has none, so it can sign in with an address and a
+   * password as well as through its provider.
+   *
+   * The order is part of the contract. The port method is checked before the account is read, so a
+   * host without it answers the same 501 whatever the account. An account that already has a password
+   * is refused before any proof is asked for: the answer reveals nothing the caller's own account
+   * view does not, and a caller who cannot set a password has no use for the re-proof. The proof is
+   * the recent real sign-in of the caller's own session, because there is no password to re-prove
+   * and a session alone is what a stolen token carries. The write is a compare-and-set, so a
+   * password stored by another writer after the read is never overwritten.
+   *
+   * @param userId - The authenticated account, taken from the verified token.
+   * @param tenantId - The tenant of that token.
+   * @param sid - The caller's session id, from its token; the recent-sign-in mark is bound to it.
+   * @param dto - The validated new password.
+   * @param currentRefreshToken - The caller's raw refresh token, when the request carried one.
+   * @param client - The caller's address and agent.
+   * @throws {@link AuthException} `FEATURE_NOT_CONFIGURED` when the host's repository has no
+   *   `setPasswordIfAbsent`; `PASSWORD_ALREADY_SET` when the account has a password or another
+   *   writer stored one first; `REAUTHENTICATION_REQUIRED` without a recent real sign-in;
+   *   `PASSWORD_COMPROMISED` when the breach checker refuses the password.
+   */
+  async setPassword(
+    userId: string,
+    tenantId: string,
+    sid: string | undefined,
+    dto: SetPasswordDto,
+    currentRefreshToken?: string,
+    client?: AccountEventClient
+  ): Promise<void> {
+    const setIfAbsent = this.userRepo.setPasswordIfAbsent?.bind(this.userRepo)
+    if (setIfAbsent === undefined) {
+      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    }
+    const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
+    if (!user) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    if (hasPassword(user)) throw new AuthException(AUTH_ERROR_CODES.PASSWORD_ALREADY_SET)
+
+    await pinned(
+      this.reauthentication.assertReauthenticated(
+        'dashboard',
+        userId,
+        passwordHashOrNull(user),
+        undefined,
+        tenantId,
+        sid
+      )
+    )
+    const keptHash = await pinned(
+      this.resolveCurrentSession(userId, user.tenantId, currentRefreshToken)
+    )
+
+    await pinned(this.passwordService.assertAcceptable(dto.newPassword, 'newPassword'))
+    const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
+    const stored = await pinned(setIfAbsent({ id: userId, tenantId, passwordHash }))
+    // Another writer stored a password after the read: nothing changed, so nothing is swept, said or recorded.
+    if (!stored) throw new AuthException(AUTH_ERROR_CODES.PASSWORD_ALREADY_SET)
+
+    await pinned(this.afterPasswordWritten(user, keptHash, client))
+  }
+
+  /**
+   * What follows a stored password, for the change and the first set alike: every other session
+   * ends, the owner is told, and the event is stored.
+   *
+   * The notice and the event follow whatever the sweep does, and the sweep's own error is raised
+   * after them: the password did change, so the owner must hear it and the log must say so even when
+   * a session could not be ended. The rows follow the sweep and the notice, so a store that hangs or
+   * refuses never delays them.
+   */
+  private async afterPasswordWritten(
+    user: AuthUser,
+    keptHash: string | undefined,
+    client: AccountEventClient | undefined
+  ): Promise<void> {
     await pinned(
       recordAfterSweeps(
         () =>
           recordAccountEvent(
             this.events,
             'password_changed',
-            { userId, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
+            { userId: user.id, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
             client
           ),
         async (rows) => {
-          // End every other session, and the access tokens with them. The sweep bumps the epoch
-          // itself, which is what reaches the stateless access tokens — the ones a session sweep
-          // alone leaves valid until they expire.
-          rows.push(await pinned(this.endOtherSessions(userId, user.tenantId, keptHash, client)))
+          // The sweep bumps the epoch itself, which is what reaches the stateless access tokens that
+          // a session sweep alone leaves valid until they expire.
+          let refused: { error: unknown } | undefined
+          try {
+            rows.push(await pinned(this.endOtherSessions(user.id, user.tenantId, keptHash, client)))
+          } catch (error: unknown) {
+            refused = { error }
+          }
           await pinned(this.notifyPasswordChanged(user))
+          if (refused) throw refused.error
         }
       )
     )

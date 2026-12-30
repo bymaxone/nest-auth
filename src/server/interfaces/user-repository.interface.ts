@@ -108,6 +108,17 @@ export interface AuthUser {
 export type SafeAuthUser = Omit<AuthUser, 'passwordHash' | 'mfaSecret' | 'mfaRecoveryCodes'>
 
 /**
+ * The account as the dashboard's own responses carry it: a {@link SafeAuthUser} plus whether the
+ * account stores a password.
+ *
+ * `hasPassword` is how a client decides between "create a password" and "change it" without ever
+ * seeing the hash. It is computed from the stored record and placed last, so a field of that name
+ * on a host's own record cannot override it. Hooks and the account provisioner still receive
+ * {@link SafeAuthUser}: only the bodies that leave the library to a signed-in user carry this one.
+ */
+export type AccountView = SafeAuthUser & { hasPassword: boolean }
+
+/**
  * Data required to create a new local (email + password) user.
  *
  * @remarks
@@ -413,6 +424,35 @@ export interface IUserRepository {
    * @param params - See {@link UpdatePasswordParams}.
    */
   updatePassword(params: UpdatePasswordParams): Promise<void>
+
+  /**
+   * Stores a FIRST password for an account that has none, and only then.
+   *
+   * A compare-and-set: the write happens only while no password is stored, "no password" meaning
+   * whatever the host uses for it (`NULL`, and an empty string where the host stores one). The check
+   * and the write are one atomic step in the store, so of two concurrent callers exactly one gets
+   * `true`. A read followed by {@link updatePassword} cannot give that, and is not an acceptable
+   * implementation. It is what keeps `POST password/set` from overwriting a password that another
+   * writer, the reset flow or the host's own code, stored between the read and the write.
+   *
+   * Scope the update by both the id and the tenant, as {@link updatePassword} does. A relational
+   * store adapts the statement to its own representation of "none":
+   *
+   * ```sql
+   * UPDATE users SET password_hash = $1
+   *  WHERE id = $2 AND tenant_id = $3 AND (password_hash IS NULL OR password_hash = '')
+   * ```
+   *
+   * and answers `true` when one row was affected.
+   *
+   * Optional: without it `POST password/set` answers `501 auth.feature_not_configured`, and nothing
+   * else in the library calls it.
+   *
+   * @param params - See {@link UpdatePasswordParams}.
+   * @returns `true` when this call stored the password; `false` when the account already had one
+   *   or another writer got there first. Never throws for "already set".
+   */
+  setPasswordIfAbsent?(params: UpdatePasswordParams): Promise<boolean>
 
   /**
    * Updates the user's TOTP MFA configuration.

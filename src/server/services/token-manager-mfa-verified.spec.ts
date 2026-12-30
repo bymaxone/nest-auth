@@ -69,6 +69,7 @@ const USER = {
   tenantId: 'tenant-1',
   emailVerified: true,
   mfaEnabled: true,
+  hasPassword: true,
   lastLoginAt: null,
   createdAt: new Date('2026-01-01')
 }

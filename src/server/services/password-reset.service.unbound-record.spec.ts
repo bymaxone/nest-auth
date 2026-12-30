@@ -32,6 +32,7 @@ import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { storedResetRecord } from './__tests__/reset-record-fixtures'
 import { BruteForceService } from './brute-force.service'
+import { ReauthenticationService } from './reauthentication.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
@@ -100,7 +101,8 @@ async function buildService(method: 'token' | 'otp'): Promise<PasswordResetServi
       { provide: PasswordService, useValue: mockPasswordService },
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: SessionService, useValue: {} },
-      { provide: BruteForceService, useValue: {} }
+      { provide: BruteForceService, useValue: {} },
+      { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } }
     ]
   }).compile()
   return module.get(PasswordResetService)

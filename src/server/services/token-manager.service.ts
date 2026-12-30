@@ -25,7 +25,7 @@ import type {
   PlatformJwtPayload
 } from '../interfaces/jwt-payload.interface'
 import type { SafeAuthPlatformUser } from '../interfaces/platform-user-repository.interface'
-import type { SafeAuthUser } from '../interfaces/user-repository.interface'
+import type { AccountView, SafeAuthUser } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { markingPlane, observed } from '../observability/observed-outcome'
 import { AuthRedisService } from '../redis/auth-redis.service'
@@ -176,7 +176,7 @@ export class TokenManagerService {
    * @throws {@link AuthException} `refusedWith` when a revocation finished since `expectedEpoch` was read.
    */
   async issueTokens(
-    user: SafeAuthUser,
+    user: AccountView,
     ip: string,
     userAgent: string,
     expectedEpoch: number,

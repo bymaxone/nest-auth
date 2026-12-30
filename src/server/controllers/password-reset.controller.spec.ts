@@ -37,6 +37,7 @@ const mockPasswordResetService = {
   initiateReset: jest.fn(),
   resetPassword: jest.fn(),
   changePassword: jest.fn(),
+  setPassword: jest.fn(),
   verifyOtp: jest.fn(),
   resendOtp: jest.fn()
 }
@@ -200,6 +201,55 @@ describe('PasswordResetController', () => {
           mockReq
         )
       ).resolves.toBeUndefined()
+    })
+  })
+
+  // ---------------------------------------------------------------------------
+  // setPassword
+  // ---------------------------------------------------------------------------
+
+  describe('setPassword', () => {
+    const dto = { newPassword: 'gliding-walnut-forecast' }
+    const claims = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' } as DashboardJwtPayload
+
+    // Scenario: the caller's own claims decide whose password is set and which session proves it.
+    // Expected: subject, tenant and session come from the claims, never from the body.
+    it('should set the password of the authenticated caller from their own claims', async () => {
+      mockTokenDelivery.extractRefreshToken.mockReturnValue('current-refresh')
+      mockPasswordResetService.setPassword.mockResolvedValue(undefined)
+
+      await controller.setPassword(claims, dto, mockReq)
+
+      expect(mockPasswordResetService.setPassword).toHaveBeenCalledWith(
+        'user-1',
+        'tenant-1',
+        'sid-1',
+        dto,
+        'current-refresh',
+        { ip: '1.2.3.4', userAgent: 'TestBrowser' }
+      )
+    })
+
+    it('should pass an absent refresh token through unchanged', async () => {
+      mockTokenDelivery.extractRefreshToken.mockReturnValue(undefined)
+      mockPasswordResetService.setPassword.mockResolvedValue(undefined)
+
+      await controller.setPassword(claims, dto, mockReq)
+
+      expect(mockPasswordResetService.setPassword).toHaveBeenCalledWith(
+        'user-1',
+        'tenant-1',
+        'sid-1',
+        dto,
+        undefined,
+        { ip: '1.2.3.4', userAgent: 'TestBrowser' }
+      )
+    })
+
+    it('should return undefined (HTTP 204 No Content)', async () => {
+      mockPasswordResetService.setPassword.mockResolvedValue(undefined)
+
+      await expect(controller.setPassword(claims, dto, mockReq)).resolves.toBeUndefined()
     })
   })
 

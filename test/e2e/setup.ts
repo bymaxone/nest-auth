@@ -87,6 +87,19 @@ export const MFA_ENCRYPTION_KEY = 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='
 // ---------------------------------------------------------------------------
 
 /**
+ * The compare-and-set of the port: stores the hash only while none is stored, and says whether it did.
+ * One synchronous step, so two concurrent callers cannot both see an absent hash.
+ */
+function compareAndSetPassword(users: Map<string, AuthUser>) {
+  return async ({ id, tenantId, passwordHash }: UpdatePasswordParams): Promise<boolean> => {
+    const user = users.get(id)
+    if (!user || user.tenantId !== tenantId || user.passwordHash) return false
+    users.set(id, { ...user, passwordHash })
+    return true
+  }
+}
+
+/**
  * In-memory mock for {@link IUserRepository}.
  *
  * Stores users in a Map keyed by `id` and maintains a secondary Map of
@@ -276,7 +289,7 @@ export function createMockUserRepository(): MockUserRepository {
     }
   }
 
-  return repo
+  return Object.assign(repo, { setPasswordIfAbsent: compareAndSetPassword(users) })
 }
 
 /**

@@ -9,7 +9,8 @@ import type {
   AuthPlatformUser,
   SafeAuthPlatformUser
 } from '../interfaces/platform-user-repository.interface'
-import type { AuthUser, SafeAuthUser } from '../interfaces/user-repository.interface'
+import type { AccountView, AuthUser, SafeAuthUser } from '../interfaces/user-repository.interface'
+import { hasPassword } from './has-password'
 
 /**
  * Returns a `SafeAuthUser` projection of a dashboard user, stripping credentials
@@ -21,6 +22,17 @@ import type { AuthUser, SafeAuthUser } from '../interfaces/user-repository.inter
 export function toSafeUser(user: AuthUser): SafeAuthUser {
   const { passwordHash: _ph, mfaSecret: _ms, mfaRecoveryCodes: _mrc, ...safe } = user
   return safe
+}
+
+/**
+ * Returns the account as a signed-in user's own responses carry it: the safe projection plus
+ * `hasPassword`, computed before the hash is stripped.
+ *
+ * @param user - The full account record.
+ * @returns The record without credential fields, and a boolean that no host field can override.
+ */
+export function toAccountView(user: AuthUser): AccountView {
+  return { ...toSafeUser(user), hasPassword: hasPassword(user) }
 }
 
 /**

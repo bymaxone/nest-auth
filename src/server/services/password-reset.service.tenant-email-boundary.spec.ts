@@ -30,6 +30,7 @@ describe('PasswordResetService tenant and address boundary', () => {
       {} as never,
       { setnx } as never,
       {} as never,
+      {} as never,
       {} as never
     )
 

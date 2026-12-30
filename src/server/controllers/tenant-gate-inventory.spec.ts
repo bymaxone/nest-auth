@@ -121,6 +121,7 @@ const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
   'POST /mfa/disable': exempt(AUTHENTICATED),
   'POST /mfa/recovery-codes': exempt(AUTHENTICATED),
   'POST /password/change': exempt(AUTHENTICATED),
+  'POST /password/set': exempt(AUTHENTICATED),
   'GET /sessions': exempt(AUTHENTICATED),
   'DELETE /sessions/:id': exempt(AUTHENTICATED),
   'POST /sessions/revoke-all': exempt(AUTHENTICATED),

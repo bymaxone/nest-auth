@@ -9,7 +9,7 @@
  */
 
 import type { SafeAuthPlatformUser } from './platform-user-repository.interface'
-import type { SafeAuthUser } from './user-repository.interface'
+import type { AccountView } from './user-repository.interface'
 
 /**
  * Result returned after a successful dashboard user login.
@@ -26,8 +26,8 @@ import type { SafeAuthUser } from './user-repository.interface'
  * module configuration.
  */
 export interface AuthResult {
-  /** The authenticated user (credential fields omitted). */
-  user: SafeAuthUser
+  /** The authenticated user (credential fields omitted, `hasPassword` computed from them). */
+  user: AccountView
   /** Short-lived JWT access token. */
   accessToken: string
   /**
@@ -126,7 +126,7 @@ export interface RotatedTokenResult {
  */
 export interface DashboardRefreshResult extends RotatedTokenResult {
   /** The account behind the rotated session, re-read and re-checked during the rotation. */
-  user: SafeAuthUser
+  user: AccountView
 }
 
 /**

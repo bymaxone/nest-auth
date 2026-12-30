@@ -41,7 +41,7 @@ const CALLER_CONTEXT = expect.objectContaining({
   userAgent: 'jest-agent'
 })
 
-const JWT_PAYLOAD = { sub: 'user-1', tenantId: 'tenant-1' } as DashboardJwtPayload
+const JWT_PAYLOAD = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' } as DashboardJwtPayload
 
 describe('EmailChangeController', () => {
   let controller: EmailChangeController
@@ -83,7 +83,8 @@ describe('EmailChangeController', () => {
         'user-1',
         JWT_PAYLOAD.tenantId,
         dto,
-        CALLER_CONTEXT
+        CALLER_CONTEXT,
+        'sid-1'
       )
     })
 

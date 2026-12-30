@@ -24,6 +24,7 @@ import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { EmailChangeService } from './email-change.service'
 import { BruteForceService } from './brute-force.service'
+import { ReauthenticationService } from './reauthentication.service'
 import { PasswordService } from './password.service'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { expectNothingQuotes, relayRejection } from '../__tests__/relay-rejection'
@@ -60,6 +61,7 @@ const mockEmailProvider = {
   sendEmailChangedNotification: jest.fn()
 }
 
+const mockReauth = { assertReauthenticated: jest.fn() }
 const mockPasswordService = {
   compare: jest.fn()
 }
@@ -115,7 +117,8 @@ describe('EmailChangeService', () => {
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BruteForceService, useValue: mockBruteForce }
+        { provide: BruteForceService, useValue: mockBruteForce },
+        { provide: ReauthenticationService, useValue: mockReauth }
       ]
     }).compile()
 
@@ -138,7 +141,8 @@ describe('EmailChangeService', () => {
         providerWithout,
         mockPasswordService as never,
         mockRedis as never,
-        mockBruteForce as never
+        mockBruteForce as never,
+        { assertReauthenticated: jest.fn() } as never
       )
 
       // Both halves of the message: it has to name the flag that turned the flow on AND the
@@ -166,7 +170,8 @@ describe('EmailChangeService', () => {
         { sendEmailChangeVerification: sender } as never,
         mockPasswordService as never,
         mockRedis as never,
-        mockBruteForce as never
+        mockBruteForce as never,
+        { assertReauthenticated: jest.fn() } as never
       )
 
       expect(() => withNonCallable.onModuleInit()).toThrow(/sendEmailChangeVerification/)
@@ -384,14 +389,96 @@ describe('EmailChangeService', () => {
 
     // An account that cannot prove a password it does not have, and a subject that no longer
     // exists, answer identically — the caller learns nothing either way.
-    it.each([
-      ['the account no longer exists', null],
-      ['the account has no local password', { ...USER, passwordHash: null }]
-    ])('refuses when %s', async (_label, found) => {
-      mockUserRepo.findById.mockResolvedValue(found)
+    it('refuses when the account no longer exists', async () => {
+      mockUserRepo.findById.mockResolvedValue(null)
 
-      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toThrow(AuthException)
+      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toMatchObject(INVALID)
       expect(mockRedis.eval).not.toHaveBeenCalled()
+      expect(mockReauth.assertReauthenticated).not.toHaveBeenCalled()
+    })
+
+    // An account with a password that leaves the field out is answered like one that got it wrong:
+    // it pays the same derivation, counts the same failure and says the same thing.
+    it.each([[undefined], ['']])(
+      'treats a current password of %p as a wrong one on an account with a password',
+      async (currentPassword) => {
+        mockPasswordService.compare.mockResolvedValue(false)
+
+        await expect(
+          service.requestChange('user-1', 'tenant-1', {
+            newEmail: NEW_EMAIL,
+            ...(currentPassword === undefined ? {} : { currentPassword })
+          })
+        ).rejects.toMatchObject(INVALID)
+
+        expect(mockPasswordService.compare).toHaveBeenCalledWith('', USER.passwordHash)
+        expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
+        expect(mockReauth.assertReauthenticated).not.toHaveBeenCalled()
+        expect(mockRedis.eval).not.toHaveBeenCalled()
+      }
+    )
+
+    describe('an account with no password', () => {
+      beforeEach(() => {
+        mockUserRepo.findById.mockResolvedValue({ ...USER, passwordHash: null })
+        mockReauth.assertReauthenticated.mockResolvedValue(undefined)
+      })
+
+      // Scenario: a recent real sign-in stands in for the password. Expected: the request is stored
+      // with an empty fingerprint, no password is compared and no failure is counted.
+      it('stores the request with an empty fingerprint after a recent sign-in', async () => {
+        await service.requestChange(
+          'user-1',
+          'tenant-1',
+          { newEmail: NEW_EMAIL },
+          undefined,
+          'sid-1'
+        )
+
+        expect(mockReauth.assertReauthenticated).toHaveBeenCalledWith(
+          'dashboard',
+          'user-1',
+          null,
+          undefined,
+          'tenant-1',
+          'sid-1'
+        )
+        const [, , [, value = ''] = []] = mockRedis.eval.mock.calls[0] as string[][]
+        expect(JSON.parse(value)).toMatchObject({ passwordFingerprint: '' })
+        expect(mockPasswordService.compare).not.toHaveBeenCalled()
+        expect(mockBruteForce.settleFailure).not.toHaveBeenCalled()
+      })
+
+      // Scenario: an empty stored hash is the same as none. Expected: the same path.
+      it.each([[''], [undefined]])('treats a stored hash of %p as no password', async (stored) => {
+        mockUserRepo.findById.mockResolvedValue({ ...USER, passwordHash: stored })
+
+        await service.requestChange('user-1', 'tenant-1', { newEmail: NEW_EMAIL })
+
+        expect(mockReauth.assertReauthenticated).toHaveBeenCalledWith(
+          'dashboard',
+          'user-1',
+          null,
+          undefined,
+          'tenant-1',
+          undefined
+        )
+      })
+
+      // Scenario: no recent sign-in. Expected: the refusal reaches the caller and nothing is stored.
+      it('stores nothing when the sign-in is not recent', async () => {
+        mockReauth.assertReauthenticated.mockRejectedValue(
+          new AuthException(AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED)
+        )
+
+        await expect(
+          service.requestChange('user-1', 'tenant-1', { newEmail: NEW_EMAIL })
+        ).rejects.toMatchObject({
+          response: { error: { code: AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED } }
+        })
+
+        expect(mockRedis.eval).not.toHaveBeenCalled()
+      })
     })
 
     // Moving to an address someone else holds would put two accounts on one recovery
@@ -727,7 +814,8 @@ describe('EmailChangeService', () => {
         { sendEmailChangeVerification: jest.fn(), sendEmailChangedNotification: 'yes' } as never,
         mockPasswordService as never,
         mockRedis as never,
-        mockBruteForce as never
+        mockBruteForce as never,
+        { assertReauthenticated: jest.fn() } as never
       )
 
       await expect(odd.confirmChange({ token: TOKEN })).resolves.toBeUndefined()
@@ -746,7 +834,8 @@ describe('EmailChangeService', () => {
         { sendEmailChangeVerification: jest.fn() } as never,
         mockPasswordService as never,
         mockRedis as never,
-        mockBruteForce as never
+        mockBruteForce as never,
+        { assertReauthenticated: jest.fn() } as never
       )
 
       await expect(silent.confirmChange({ token: TOKEN })).resolves.toBeUndefined()
