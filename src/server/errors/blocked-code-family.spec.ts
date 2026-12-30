@@ -30,6 +30,12 @@ const EXCEPTIONS: Readonly<Record<string, string>> = {
   'src/server/utils/assert-not-blocked.ts::BLOCKED_STATUS_CODES': 'a status to code map, not a list'
 }
 
+/** A route that lists a banned account without the pending code, keyed by the route. */
+const CANCEL_ROUTES: Readonly<Record<string, string>> = {
+  'POST /account/delete/cancel':
+    'a pending account is what the route cancels, so it is never refused'
+}
+
 interface Literal {
   readonly file: string
   readonly owner: string
@@ -106,6 +112,7 @@ describe('lists of the blocked-account codes', () => {
     ) as { operations: Record<string, Record<string, string[]>> }
     const missing = Object.entries(artifact.operations)
       .filter(([route]) => !/^[A-Z]+ \/platform\//.test(route))
+      .filter(([route]) => !(route in CANCEL_ROUTES))
       .filter(([, byStatus]) => (byStatus['403'] ?? []).includes('auth.account_banned'))
       .filter(([, byStatus]) => !(byStatus['403'] ?? []).includes('auth.account_pending_deletion'))
       .map(([route]) => route)

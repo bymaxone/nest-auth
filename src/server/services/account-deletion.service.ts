@@ -617,11 +617,11 @@ export class AccountDeletionService implements OnModuleInit {
     const { memberships, workspaces } = this
     // The three are registered together: without the workspaces an account owns none to resolve.
     if (group === undefined || memberships === undefined || workspaces === undefined) {
-      return { apply: checked(NOTHING), applied: new Set() }
+      return checked({ apply: checked(NOTHING), applied: new Set() })
     }
     // A JSON `null` passes `@IsOptional()` and reaches here as no list at all.
     const entries = resolutions ?? []
-    if (entries.length === 0) return { apply: checked(NOTHING), applied: new Set() }
+    if (entries.length === 0) return checked({ apply: checked(NOTHING), applied: new Set() })
     const { rows: blocking, complete } = await pinned(
       memberships.soleOwnedBlocking(caller.tenantId, caller.sub)
     )
@@ -656,7 +656,7 @@ export class AccountDeletionService implements OnModuleInit {
         }
       }
     })
-    return { apply, applied: new Set(applicable.map((entry) => entry.workspaceId)) }
+    return checked({ apply, applied: new Set(applicable.map((entry) => entry.workspaceId)) })
   }
 
   /**

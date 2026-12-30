@@ -170,9 +170,7 @@ describe('POST /account/delete with a grace period and workspaces (E2E)', () => 
   // write that can refuse, not the other way round.
   it('leaves the workspace active when the schedule is refused', async () => {
     const s = await scenario()
-    jest
-      .spyOn(s.repo as never as { scheduleDeletion: () => Promise<string> }, 'scheduleDeletion')
-      .mockResolvedValue('status_changed')
+    s.repo.scheduleDeletion = async () => 'status_changed'
 
     const res = await deleteWithWorkspace(s)
     const status = await workspaceStatus(s)
