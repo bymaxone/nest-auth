@@ -258,4 +258,24 @@ describe('SessionService and the sessions_revoked row', () => {
 
     expect(rowsOf(append)).toMatchObject([{ type: 'sessions_revoked', userId: 'user-1', reason }])
   })
+
+  // Scenario: the others are revoked with no tenant. Expected: a validation refusal before anything
+  // is read or removed in Redis, and no row. Why: a later check could refuse the same tenant, so
+  // the assertion is on what never ran.
+  it('refuses an empty tenant before it reads or removes anything', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    const { service, redis } = build({}, [`rt:${HASH}`], append)
+
+    const error: unknown = await service
+      .revokeAllExceptCurrent({ userId: 'user-1', tenantId: '', currentSessionHash: HASH })
+      .then(
+        () => undefined,
+        (rejected: unknown) => rejected
+      )
+
+    expect(error).toBeInstanceOf(AuthException)
+    expect((error as AuthException).getStatus()).toBe(400)
+    for (const call of Object.values(redis)) expect(call).not.toHaveBeenCalled()
+    expect(append).not.toHaveBeenCalled()
+  })
 })

@@ -543,4 +543,26 @@ describe('MfaService — the factor changes record events', () => {
       expect(mockHooks.afterMfaDisabled).not.toHaveBeenCalled()
     }
   )
+
+  // Scenario: the write that clears the factor is refused after the first session sweep ran.
+  // Expected: the write's own error reaches the caller, the sweep's row is stored, and no
+  // mfa_disabled or mfa_reset row is, because the factor was never cleared.
+  it.each(REMOVALS)(
+    'stores no %s event when the write that clears the factor fails',
+    async (removal) => {
+      const { code, stored } = totp()
+      const record = storeAccount('dashboard', true, stored)
+      mockUserRepo.updateMfa.mockRejectedValue(new Error('write down'))
+
+      const refused =
+        removal === 'disable'
+          ? service.disable('user-1', code, 'ip', 'ua', 'dashboard', 'tenant-1')
+          : service.resetMfa('user-1', 'dashboard', 'tenant-1')
+      await expect(refused).rejects.toThrow('write down')
+
+      expect(typesRecorded()).toEqual(['sessions_revoked'])
+      expect(record['mfaEnabled']).toBe(true)
+      expect(mockHooks.afterMfaDisabled).not.toHaveBeenCalled()
+    }
+  )
 })

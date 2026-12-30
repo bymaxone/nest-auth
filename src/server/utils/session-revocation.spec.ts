@@ -307,6 +307,16 @@ describe('recordSessionsRevoked', () => {
     })
   })
 
+  // Scenario: a dashboard event that names no tenant. Expected: the stored tenant is the empty
+  // string, the key a dashboard row without a tenant carries.
+  it('stores an empty tenant for a dashboard event that names none', async () => {
+    const { events, settle } = recorder()
+
+    await recordSessionsRevoked(events, base)
+
+    expect(settle.mock.calls[0]?.[0]).toMatchObject({ plane: 'dashboard', tenantId: '' })
+  })
+
   // Scenario: no account, or the event store off. Expected: nothing is stored and nothing is raised.
   it('stores nothing without an account or an event store', async () => {
     const { events, settle } = recorder()

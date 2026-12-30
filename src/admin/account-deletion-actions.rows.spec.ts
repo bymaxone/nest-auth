@@ -77,6 +77,7 @@ describe('deleteUser sessions_revoked rows', () => {
 
   // Scenario: the row cannot be removed and the first sweep's row is refused too. Expected: the removal's own error is raised, the sweep row was still attempted once, and no account_deleted row is stored.
   it('stores one sweep row and no account_deleted when the row is not removed', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     const s = build()
     const failure = new Error('directory down')
     ;(s.directory?.deleteGuarded as jest.Mock).mockRejectedValueOnce(failure)
@@ -86,5 +87,7 @@ describe('deleteUser sessions_revoked rows', () => {
     expect(first).toHaveBeenCalledTimes(1)
     expect(s.removal.revokeSessions).toHaveBeenCalledTimes(1)
     expect(s.removal.logDeleted).not.toHaveBeenCalled()
+    expect(warn.mock.calls).toStrictEqual([['AUTH_STORE_FAILED sessions_revoked_row']])
+    warn.mockRestore()
   })
 })

@@ -7,6 +7,7 @@
 import { Logger } from '@nestjs/common'
 
 import { logoutNotice } from './announce-logout'
+import { AuthEventsRecorder } from '../services/auth-events.recorder'
 
 const ended = { userId: 'u1', tenantId: 't1', sessionHash: 'h1' }
 
@@ -99,5 +100,57 @@ describe('logoutNotice — the end of the sign-in', () => {
     logoutNotice(hooks, new Logger(), ended).signInEnded([])
 
     expect(hooks.onSessionsRevoked).not.toHaveBeenCalled()
+  })
+})
+
+describe('logoutNotice — the logout row', () => {
+  /** An event store whose `settle` records what it is asked to store, and refuses the rows of `only`. */
+  const store = (refuse?: Error, only?: string) => {
+    const settle = jest.fn(async (row: unknown) => {
+      if (refuse && (only === undefined || (row as { type: string }).type === only)) throw refuse
+    })
+    const events = Object.assign(
+      Object.create(AuthEventsRecorder.prototype) as AuthEventsRecorder,
+      { settle }
+    )
+    return { events, settle }
+  }
+
+  // Scenario: a logout completes with the event store on. Expected: the `logout` row names the
+  // account, tenant and family, and carries an empty address and agent because the session routes
+  // hand the notice no request.
+  it('stores the logout row with an empty address and agent', async () => {
+    const { events, settle } = store()
+
+    await logoutNotice(
+      recording(),
+      new Logger(),
+      { ...ended, familyId: 'fam-1' },
+      'dashboard',
+      events
+    ).completed()
+
+    expect(settle.mock.calls.map(([row]) => row)).toContainEqual({
+      type: 'logout',
+      plane: 'dashboard',
+      tenantId: 't1',
+      userId: 'u1',
+      ip: '',
+      userAgent: '',
+      sessionFamily: 'fam-1'
+    })
+  })
+
+  // Scenario: the store refuses the `logout` row alone and accepts the `sessions_revoked` row.
+  // Expected: the refusal is the store's own error, raised by `completed`, after the hooks were told.
+  it('raises the refusal of the logout row', async () => {
+    const refused = new Error('append refused')
+    const { events } = store(refused, 'logout')
+    const hooks = recording()
+
+    await expect(
+      logoutNotice(hooks, new Logger(), ended, 'dashboard', events).completed()
+    ).rejects.toBe(refused)
+    expect(hooks.afterLogout).toHaveBeenCalledTimes(1)
   })
 })
