@@ -30,14 +30,16 @@ export interface OAuthCentralCallbackOptions {
    * knows its `oauth_state` value: the cookie check at the handoff stops other browsers, not the host that
    * started the flow. Allow only hosts whose traffic reaches your own deployment and nobody else's server (a
    * custom domain only while its DNS points to you), and in a multi-tenant app set a `tenantIdResolver` that reads
-   * the host, which confines a flow to the tenant of the host it started on.
+   * the host, which confines a flow to the tenant of the host it started on. With a `registryTenantResolver`, a
+   * domain a tenant lists in the registry is admitted too, on the default port of the scheme only, so list it
+   * there only while its DNS points to your deployment.
    */
   allowedHosts?: readonly string[]
   /**
    * Decides a host `allowedHosts` does not hold. Called with the normalised host and port as written (`host[:port]`)
    * and only after the list missed; a throw, a rejection or a value other than `true` is a refusal, and the
-   * refusal is logged without the host or the error. A host it admits has the same reach as a listed one: see
-   * {@link allowedHosts}.
+   * refusal is logged without the host or the error. When it is given, its answer is final: the registry is not asked
+   * about a host it refuses. A host it admits has the same reach as a listed one: see {@link allowedHosts}.
    */
   isAllowedHost?: (host: string) => boolean | Promise<boolean>
   /** How long a handoff code lives, in seconds: an integer from 10 to 120. Defaults to 60. */

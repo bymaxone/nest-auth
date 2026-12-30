@@ -2178,7 +2178,7 @@ of a tenant row for a client.
 `AUTH_TENANT_UNREGISTERED` once per tenant per cache window and counted in
 `bymax_auth_tenant_refusals_total{reason="unregistered_observed"}`. A tenant that is suspended or pending deletion is let
 through too, logged as `AUTH_TENANT_UNUSABLE` (fields `tenantId` and `reason`) once per tenant, reason and cache window, and
-counted as `reason="suspended_observed"` or `reason="pending_deletion_observed"`; a tenant that changes reason inside a window
+counted, once for each lookup, as `reason="suspended_observed"` or `reason="pending_deletion_observed"`; a tenant that changes reason inside a window
 is logged again. A registry that cannot answer is logged, counted as `reason="registry_unavailable"` and let through; so is a
 row whose `status` is not one of `TENANT_STATUSES`. A slow registry can delay a credential request by up to 3 seconds per registry read that misses the cache in observe
 mode, apart from the Redis commands, which the
@@ -2268,13 +2268,18 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
   for the request: without `trust proxy`, `X-Forwarded-Host` and `X-Forwarded-Proto` are ignored, so a client
   cannot choose them. `*.example.com` matches
   exactly one label. `isAllowedHost(host)` may replace or extend the list, and only a strict `true` allows a host;
-  a throw, a rejection or any other value refuses it.
+  a throw, a rejection or any other value refuses it. With a `registryTenantResolver` as `tenantIdResolver`, a host
+  that resolves to a registered tenant, whatever its status, is allowed too, on the default port of the scheme
+  only: a tenant host written with another port is refused. The registry is asked after `allowedHosts` and only
+  when you give no `isAllowedHost`; when you give one, its answer is final and the registry is not asked. The host of
+  a suspended tenant is admitted too; in `observe` its sign-in goes on and is counted.
 - **Allow only hosts that reach your own deployment.** A host you allow can start a flow through the backend
   itself, so it also knows the `oauth_state` value, and the cookie check at the handoff stops other browsers, not
   the host that started the flow. A host run by someone else could therefore receive the handoff of a visitor it
   sent to the provider and redeem it. This holds for every allowed host, whether it is listed or admitted by
-  `isAllowedHost`: allow only hosts whose traffic reaches your deployment and nobody else's server. A custom
-  domain qualifies only while its DNS points to you. In a multi-tenant app, set a `tenantIdResolver` that reads the
+  `isAllowedHost`, and for a host admitted by the registry: a domain a tenant lists in the registry is admitted, so
+  list it there only while its DNS points to your deployment. Allow only hosts whose traffic reaches your deployment
+  and nobody else's server. A custom domain qualifies only while its DNS points to you. In a multi-tenant app, set a `tenantIdResolver` that reads the
   host: a flow is then confined to the tenant of the host it started on, and a start that names a tenant is refused.
 - **An account can outlive a flow that never finishes.** The account is created or linked at the central callback,
   before the browser is checked at the handoff, so a flow finished in another browser can leave an account and no
@@ -2283,8 +2288,8 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
   `*.co.uk` or `*.vercel.app`: anyone can register a name under them. A wildcard over a single-label host is
   refused at boot, except `*.localhost`.
 - **Boot refuses the mode** unless the redirect URLs, where set, are paths; `tokenDelivery` is `cookie` or `both`;
-  every provider's `callbackUrl` has the same host; the `allowedHosts` entries parse; there is an `allowedHosts` or an
-  `isAllowedHost`; `handoffPath`, when set, is a path with no `//` that ends in `/oauth/handoff`; and, with
+  every provider's `callbackUrl` has the same host; the `allowedHosts` entries parse; there is an `allowedHosts`, an
+  `isAllowedHost`, or a `registryTenantResolver` as `tenantIdResolver`; `handoffPath`, when set, is a path with no `//` that ends in `/oauth/handoff`; and, with
   `handoffPath` unset, no `callbackUrl` path contains `//` or ends in `/oauth/<provider>/callback` after a mount other
   than `/<routePrefix>`. A provider named `handoff` is refused in every mode.
 - **Refusals.** A start from a host that is not allowed answers `400 auth.oauth_origin_not_allowed`. A handoff
@@ -2293,14 +2298,18 @@ auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the
   `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A start refused with `auth.oauth_origin_not_allowed` always logs
   `AUTH_OAUTH_ORIGIN_REFUSED` with `not_allowed`, which is how a missing `trust proxy` shows: the host the server
   read is not the one the browser asked for. When `isAllowedHost` threw or rejected, a `host_check_failed` row comes
-  before it. `host_check_failed` can also appear at the central callback and at the handoff, since both ask the
-  function again. Neither the host
+  before it. A sign-in start with a `registryTenantResolver` answers `503 auth.tenant_registry_unavailable` from the
+  resolver when the registry cannot answer, before the host is checked. At the central callback and at the handoff,
+  a registry that cannot answer refuses the host, logs `host_check_failed` and counts
+  `registry_unavailable` for each lookup; both also ask the function again, so `host_check_failed` can appear there
+  when it threw or rejected. Neither the host
   nor the error of your function is logged. A store outage is not turned into `auth.oauth_failed`, and nothing is
   signed in.
 - **`errorRedirectUrl`.** A failure at the central callback after the origin is validated goes to the origin
   host's error page, with the short code of the failure: `error=oauth_failed` for a provider error or a missing
-  code, and the code of an account refusal as it is (for example `error=account_banned`). An invalid state, which
-  names no origin, is answered on the central host.
+  code, and the code of an account refusal as it is (for example `error=account_banned`). The handoff route
+  does the same when `errorRedirectUrl` is set. An invalid state, which names no origin, is answered on the central
+  host.
 - **Invitations and `events.mode: 'required'`.** A workspace invitation is vetted at the callback and completed at
   the handoff, before the sign-in is recorded. If the event store is down at that moment under `required`, the
   handoff answers `503`, the membership is already written, no session exists and the code is spent; a new

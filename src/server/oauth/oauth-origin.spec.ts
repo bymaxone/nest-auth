@@ -10,6 +10,7 @@ function rules(central: Partial<OriginRules['central']> = {}, secureCookies = tr
   return {
     logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
     secureCookies,
+    tenantGate: null,
     central: {
       enabled: true,
       allowedHosts: ['app.example.com', '*.tenants.example.com', 'dev.example.com:3000'],
@@ -217,5 +218,112 @@ describe('vetStoredOrigin', () => {
     ['a scheme that is not http(s)', 'ftp://app.example.com']
   ])('refuses %s', async (_name, stored) => {
     await expect(vetStoredOrigin(rules(), stored)).resolves.toBeNull()
+  })
+})
+
+describe('vetOrigin with the registry', () => {
+  const gateOf = (answer: () => Promise<boolean>) => {
+    const isHostAllowed = jest.fn(answer)
+    return { isHostAllowed }
+  }
+  const registryRules = (
+    tenantGate: OriginRules['tenantGate'],
+    central: Partial<OriginRules['central']> = {}
+  ): OriginRules => ({ ...rules({ allowedHosts: ['app.example.com'], ...central }), tenantGate })
+
+  it('admits a host a tenant owns and answers its canonical origin', async () => {
+    const gate = gateOf(() => Promise.resolve(true))
+
+    await expect(vetOrigin(registryRules(gate), 'https', 'ACME.app.example.com:443')).resolves.toBe(
+      'https://acme.app.example.com'
+    )
+    expect(gate.isHostAllowed).toHaveBeenCalledWith('acme.app.example.com')
+  })
+
+  it('refuses a host no tenant owns', async () => {
+    const gate = gateOf(() => Promise.resolve(false))
+
+    await expect(
+      vetOrigin(registryRules(gate), 'https', 'ghost.app.example.com')
+    ).resolves.toBeNull()
+  })
+
+  it('does not ask the registry about a listed host', async () => {
+    const gate = gateOf(() => Promise.resolve(false))
+
+    await expect(vetOrigin(registryRules(gate), 'https', 'app.example.com')).resolves.toBe(
+      'https://app.example.com'
+    )
+    expect(gate.isHostAllowed).not.toHaveBeenCalled()
+  })
+
+  it('refuses without asking when no gate is wired', async () => {
+    await expect(
+      vetOrigin(registryRules(null), 'https', 'acme.app.example.com')
+    ).resolves.toBeNull()
+  })
+
+  it.each([
+    ['a port other than the scheme default', 'https', 'acme.app.example.com:8443'],
+    ['the port of the other scheme', 'https', 'acme.app.example.com:80'],
+    ['a port on plain http', 'http', 'acme.app.example.com:8080']
+  ])('refuses a tenant host with %s, and never asks the registry', async (_name, scheme, host) => {
+    const gate = gateOf(() => Promise.resolve(true))
+
+    await expect(vetOrigin(registryRules(gate), scheme, host)).resolves.toBeNull()
+    expect(gate.isHostAllowed).not.toHaveBeenCalled()
+  })
+
+  it('refuses an http tenant host while cookies are secure, even on port 80', async () => {
+    const gate = gateOf(() => Promise.resolve(true))
+
+    await expect(
+      vetOrigin(registryRules(gate), 'http', 'acme.app.example.com:80')
+    ).resolves.toBeNull()
+  })
+
+  it('admits a tenant host on the default port, written out', async () => {
+    const gate = gateOf(() => Promise.resolve(true))
+
+    await expect(
+      vetOrigin({ ...registryRules(gate), secureCookies: false }, 'http', 'acme.app.example.com:80')
+    ).resolves.toBe('http://acme.app.example.com')
+  })
+
+  it.each([
+    ['false', () => Promise.resolve(false)],
+    ['a throw', () => Promise.reject(new Error('boom'))],
+    ['a value that is not true', () => Promise.resolve<boolean>(JSON.parse('"yes"'))]
+  ])('keeps the decision with the host function when it answers %s', async (_name, answer) => {
+    const gate = gateOf(() => Promise.resolve(true))
+    const isAllowedHost = jest.fn(answer)
+
+    await expect(
+      vetOrigin(registryRules(gate, { isAllowedHost }), 'https', 'acme.app.example.com')
+    ).resolves.toBeNull()
+    expect(isAllowedHost).toHaveBeenCalledTimes(1)
+    expect(gate.isHostAllowed).not.toHaveBeenCalled()
+  })
+
+  it('admits what the host function admits, without asking the registry', async () => {
+    const gate = gateOf(() => Promise.resolve(false))
+    const isAllowedHost = jest.fn(() => true)
+
+    await expect(
+      vetOrigin(registryRules(gate, { isAllowedHost }), 'https', 'acme.app.example.com')
+    ).resolves.toBe('https://acme.app.example.com')
+    expect(gate.isHostAllowed).not.toHaveBeenCalled()
+  })
+
+  it('refuses and logs once as host_check_failed when the registry cannot answer', async () => {
+    const gate = gateOf(() => Promise.reject(new Error('db down')))
+    const origin = registryRules(gate)
+
+    await expect(vetOrigin(origin, 'https', 'acme.app.example.com')).resolves.toBeNull()
+
+    expect(origin.logger.warn).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify((origin.logger.warn as jest.Mock).mock.calls)).toContain(
+      'host_check_failed'
+    )
   })
 })

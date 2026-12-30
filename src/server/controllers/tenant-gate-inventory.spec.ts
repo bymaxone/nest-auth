@@ -23,7 +23,7 @@ import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants'
 import { Test } from '@nestjs/testing'
 import RedisMock from 'ioredis-mock'
 import request from 'supertest'
-import type { Test as SuperTest } from 'supertest'
+import type { Response as SuperResponse } from 'supertest'
 
 import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
 import { completeEmailProvider } from '../__tests__/complete-email-provider'
@@ -39,6 +39,8 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { AuthExceptionFilter } from '../filters/auth-exception.filter'
 import type { AuthTenant, NewAuthTenant } from '../interfaces/tenant-registry.interface'
 import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
+import { sha256 } from '../crypto/secure-token'
+import { AuthRedisService } from '../redis/auth-redis.service'
 import { TenantGateService } from '../services/tenant-gate.service'
 
 type Constructor = new (...args: never[]) => object
@@ -86,6 +88,10 @@ const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
   'GET /oauth/:provider': decided('OAuthService.initiateOAuth'),
   'POST /oauth/:provider/nonce': decided('OAuthService.issueIdTokenNonce'),
   'POST /oauth/:provider/token': decided('OAuthService.signInWithIdToken'),
+  'GET /oauth/:provider/callback': decided(
+    'OAuthService.handleCallback, OAuthService.handleCentralCallback'
+  ),
+  'GET /oauth/handoff': decided('OAuthService.redeemHandoff'),
   'POST /account/delete/cancel': decided('AccountDeletionCancelService.cancel'),
 
   'POST /refresh': recorded('the tenant of the refresh session being rotated'),
@@ -95,8 +101,6 @@ const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
   'POST /workspaces/invitations/preview': recorded('the tenant of the workspace invitation'),
   'POST /workspaces/invitations/accept': recorded('the tenant of the workspace invitation'),
   'POST /workspaces/invitations/accept-signup': recorded('the tenant of the workspace invitation'),
-  'GET /oauth/:provider/callback': recorded('the tenant of the OAuth state record'),
-  'GET /oauth/handoff': recorded('the tenant of the handoff record'),
 
   'POST /logout': exempt('Ending a session must keep working for a tenant that was suspended.'),
   'GET /capabilities': exempt('Reports what the module offers and names no tenant.'),
@@ -155,8 +159,6 @@ const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
  * tenant. A route cannot leave this list, or join it, without this file changing.
  */
 const UNWIRED: readonly string[] = [
-  'GET /oauth/:provider/callback',
-  'GET /oauth/handoff',
   'POST /email/change/confirm',
   'POST /invitations/accept',
   'POST /mfa/challenge',
@@ -395,6 +397,21 @@ function watchedUsers(): { repo: Record<string, jest.Mock>; calls: jest.Mock[] }
   return { repo, calls: Object.values(repo) }
 }
 
+/** Stands in for the host's cookie parsing. */
+function cookieParsing(
+  req: { headers: { cookie?: string }; cookies?: Record<string, string> },
+  _res: unknown,
+  next: () => void
+): void {
+  req.cookies = Object.fromEntries(
+    (req.headers.cookie ?? '')
+      .split(';')
+      .map((pair) => pair.trim().split('='))
+      .filter((pair): pair is [string, string] => pair[0] !== '' && pair[1] !== undefined)
+  )
+  next()
+}
+
 /** Boots the module over a registry, then sets the resolved mode to `enforce`. */
 async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Promise<Booted> {
   const redis = new RedisMock()
@@ -415,7 +432,8 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
           clientSecret: 'web-secret',
           callbackUrl: 'https://app.example.com/oauth/google/callback',
           idTokenAudiences: [GOOGLE_AUDIENCE]
-        }
+        },
+        centralCallback: { enabled: true, isAllowedHost: () => true, handoffPath: '/oauth/handoff' }
       }
     }),
     controllers: { auth: true, passwordReset: true, oauth: true, accountDeletion: true },
@@ -429,6 +447,7 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
   const module = await Test.createTestingModule({ imports: [auth] }).compile()
   const app = module.createNestApplication({ logger: false })
   app.useGlobalFilters(new AuthExceptionFilter())
+  app.use(cookieParsing)
   await app.init()
   // The option validator refuses `enforce`, so it is set on the resolved options, which the gate
   // reads on every call.
@@ -444,7 +463,9 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
 }
 
 /** A request for each wired route, naming `tenantId`. */
-const REQUESTS: Readonly<Record<string, (app: INestApplication, tenantId: string) => SuperTest>> = {
+const REQUESTS: Readonly<
+  Record<string, (app: INestApplication, tenantId: string) => PromiseLike<SuperResponse>>
+> = {
   'POST /register': (app, tenantId) =>
     request(app.getHttpServer())
       .post('/register')
@@ -485,10 +506,56 @@ const REQUESTS: Readonly<Record<string, (app: INestApplication, tenantId: string
     request(app.getHttpServer())
       .post('/oauth/google/token')
       .send({ idToken: 'not-a-token', nonce: 'a'.repeat(32), tenantId }),
+  'GET /oauth/:provider/callback': (app, tenantId) => callbackFor(app, tenantId),
+  'GET /oauth/handoff': (app, tenantId) => handoffFor(app, tenantId),
   'POST /account/delete/cancel': (app, tenantId) =>
     request(app.getHttpServer())
       .post('/account/delete/cancel')
       .send({ email: 'a@example.com', password: 'Passw0rd!long', tenantId })
+}
+
+const BROWSER_STATE = 's'.repeat(64)
+const BROWSER_HOST = 'app.example.com'
+
+/** Seeds the record a started flow left for the callback, then asks the callback to finish it. */
+async function callbackFor(app: INestApplication, tenantId: string): Promise<SuperResponse> {
+  const state = BROWSER_STATE
+  await app.get(AuthRedisService).set(
+    `os:${sha256(state)}`,
+    JSON.stringify({
+      provider: 'google',
+      tenantId,
+      codeVerifier: 'v'.repeat(43),
+      originHost: `http://${BROWSER_HOST}`
+    }),
+    600
+  )
+  return await request(app.getHttpServer())
+    .get('/oauth/google/callback')
+    .query({ code: 'provider-code', state })
+    .set('Cookie', `oauth_state=${state}`)
+}
+
+/** Seeds the record the central callback left for the browser's own host, then redeems it there. */
+async function handoffFor(app: INestApplication, tenantId: string): Promise<SuperResponse> {
+  const code = 'a'.repeat(64)
+  const record = {
+    v: 1,
+    userId: 'user-1',
+    tenantId,
+    provider: 'google',
+    originHost: `http://${BROWSER_HOST}`,
+    stateHash: sha256(BROWSER_STATE),
+    epoch: 0,
+    created: false,
+    oauthLogin: { linkedBySubject: true, emailClaimed: true }
+  }
+  await app.get(AuthRedisService).setIfAbsent(`oh:${sha256(code)}`, JSON.stringify(record), 45)
+  return await request(app.getHttpServer())
+    .get('/oauth/handoff')
+    .query({ code })
+    .set('Host', BROWSER_HOST)
+    .set('Cookie', `oauth_state=${BROWSER_STATE}`)
 }
 
 const WIRED = Object.entries(TENANT_GATE_INVENTORY)

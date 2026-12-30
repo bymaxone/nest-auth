@@ -12,6 +12,7 @@ import type {
 } from '../interfaces/oauth-options.interface'
 import { parseAllowedHost } from '../utils/allowed-host'
 import { URLOf } from '../utils/captured-builtins'
+import { registrySlotOf } from '../utils/registry-tenant-resolver'
 import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
 import { OAUTH_NON_PROVIDER_KEYS } from './oauth-id-token-options'
@@ -72,7 +73,7 @@ export function validateOAuthCentralCallback(userOptions: BymaxAuthModuleOptions
         `redirect, which discards a response body.`
     )
   }
-  validateAllowList(central)
+  validateAllowList(central, registrySlotOf(userOptions.tenantIdResolver) !== undefined)
   validateProviderHosts({ ...userOptions.oauth })
   const routePrefix = userOptions.routePrefix ?? DEFAULT_OPTIONS.routePrefix
   if (central.handoffPath === undefined) {
@@ -141,12 +142,13 @@ function validateCallbackMounts(oauth: object, routePrefix: string): void {
   }
 }
 
-function validateAllowList(central: OAuthCentralCallbackOptions): void {
+function validateAllowList(central: OAuthCentralCallbackOptions, registryDecides: boolean): void {
   const hosts = central.allowedHosts ?? []
-  if (hosts.length === 0 && central.isAllowedHost === undefined) {
+  if (hosts.length === 0 && central.isAllowedHost === undefined && !registryDecides) {
     throw new Error(
       `[BymaxAuthModule] oauth.centralCallback.allowedHosts must list at least one host, or ` +
-        `oauth.centralCallback.isAllowedHost must be set: without either, no sign-in could start.`
+        `oauth.centralCallback.isAllowedHost must be set, or tenantIdResolver must be a ` +
+        `registryTenantResolver: without any of them, no sign-in could start.`
     )
   }
   const bad = hosts.findIndex((entry) => parseAllowedHost(entry) === null)

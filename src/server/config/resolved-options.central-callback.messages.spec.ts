@@ -6,6 +6,7 @@
  */
 
 import { resolveOptions } from './resolved-options'
+import { registryTenantResolver } from '../utils/registry-tenant-resolver'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 
 const GOOGLE = {
@@ -79,11 +80,36 @@ describe('oauth.centralCallback — what a refusal says', () => {
       expect(() => resolveOptions(given(central))).toThrow(
         new Error(
           `[BymaxAuthModule] oauth.centralCallback.allowedHosts must list at least one host, or ` +
-            `oauth.centralCallback.isAllowedHost must be set: without either, no sign-in could start.`
+            `oauth.centralCallback.isAllowedHost must be set, or tenantIdResolver must be a ` +
+            `registryTenantResolver: without any of them, no sign-in could start.`
         )
       )
     }
   )
+
+  it.each([[{ allowedHosts: undefined }], [{ allowedHosts: [] }]])(
+    'accepts the empty allow-list when the registry decides (%j)',
+    (central) => {
+      const resolved = resolveOptions(
+        given(
+          central,
+          {},
+          { tenantIdResolver: registryTenantResolver({ baseDomain: 'app.example.com' }) }
+        )
+      )
+
+      expect(resolved.oauth?.centralCallback?.enabled).toBe(true)
+    }
+  )
+
+  it.each([
+    ['a resolver that is not a registry resolver', () => 'tenant-1'],
+    ['no resolver', undefined]
+  ])('still refuses the empty allow-list with %s', (_name, tenantIdResolver) => {
+    expect(() => resolveOptions(given({ allowedHosts: [] }, {}, { tenantIdResolver }))).toThrow(
+      /must list at least one host/
+    )
+  })
 
   it('names the entry that is no host', () => {
     expect(() => resolveOptions(given({ allowedHosts: ['a.example.com', 'bad host'] }))).toThrow(

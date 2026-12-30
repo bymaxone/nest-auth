@@ -262,6 +262,30 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Answers whether a host belongs to a tenant the registry holds, for the origin check of the central OAuth
+   * callback: a tenant of any status owns its host, so a suspended tenant's person returns to their own address
+   * and meets the refusal there.
+   *
+   * Answers `false` without reading the registry when no `registryTenantResolver` is bound to this gate: a
+   * registry that no resolver reads decides nothing about which hosts reach this deployment.
+   *
+   * @param host - A host from {@link normaliseHost}, port removed.
+   * @returns `true` when a tenant owns the host.
+   * @throws {AuthException} `auth.tenant_registry_unavailable` when the registry cannot answer; the failure is
+   *   counted once under `registry_unavailable`.
+   */
+  @Pinned()
+  async isHostAllowed(host: string): Promise<boolean> {
+    if (this.bound === null) return false
+    try {
+      return (await pinned(this.resolveHost(host, this.bound.baseDomain))) !== null
+    } catch (error: unknown) {
+      this.tally?.tenantRefusal('registry_unavailable')
+      throw error
+    }
+  }
+
+  /**
    * Answers a `GET tenants/probe` with its cache headers.
    *
    * A value that is not a string, or is longer than a host name can be, answers `{ exists: false }`
