@@ -10,12 +10,20 @@ import { Logger } from '@nestjs/common'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
+import { logStore as logStore_ } from '../observability/log-event'
 import { revokeEverySession as revokeEverySession_ } from '../utils/session-revocation'
 import { AccountDeletionService } from './account-deletion.service'
 
 jest.mock('../utils/session-revocation', () => ({ revokeEverySession: jest.fn() }))
+jest.mock('../observability/log-event', () => {
+  const actual = jest.requireActual<typeof import('../observability/log-event')>(
+    '../observability/log-event'
+  )
+  return { ...actual, logStore: jest.fn(actual.logStore) }
+})
 
 const revokeEverySession = jest.mocked(revokeEverySession_)
+const logStore = jest.mocked(logStore_)
 
 const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' }
 const CONTEXT = { ip: '1.1.1.1', userAgent: 'ua', sanitizedHeaders: {} } as HookContext
@@ -242,6 +250,21 @@ describe('AccountDeletionService, workspace entries around the schedule write', 
     )
     expect(rig.calls.slice(-1)).toEqual(['drop-cache'])
     expect(rig.mail).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the repository has no `cancelScheduledDeletion` and an entry fails. Expected: the
+  // original error is rethrown and the withdrawal's failure names the missing port. Why: the log
+  // redacts the message, so the error handed to it is what says which port is absent.
+  it('names the missing port when the repository cannot withdraw', async () => {
+    const rig = build()
+    const failure = new AuthException(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+    rig.workspaces.scheduleDeletion.mockRejectedValueOnce(failure)
+    ;(rig.repo as { cancelScheduledDeletion?: unknown }).cancelScheduledDeletion = undefined
+
+    await expect(rig.service.deleteAccount(CALLER, 'pw', CONTEXT, DELETE_W1)).rejects.toBe(failure)
+
+    const logged = logStore.mock.calls.at(-1)?.[3]
+    expect((logged as Error).message).toContain('cancelScheduledDeletion')
   })
 
   // Scenario: the account solely owns a workspace and the body names none. Expected: last_owner
