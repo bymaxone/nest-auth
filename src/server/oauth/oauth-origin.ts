@@ -41,14 +41,16 @@ function hostAsWritten(host: NormalisedHost): string {
 }
 
 /** Whether the host's own function allows it; only a strict `true` does, and a failure is a refusal. */
-async function askHost(rules: OriginRules, host: NormalisedHost): Promise<boolean> {
-  const ask = rules.central.isAllowedHost
-  if (ask === undefined) return false
+async function askHost(
+  ask: (host: string) => boolean | Promise<boolean>,
+  logger: OriginRules['logger'],
+  host: NormalisedHost
+): Promise<boolean> {
   try {
     return (await awaiting(ask(hostAsWritten(host)) as PromiseLike<unknown>)) === true
   } catch {
     // Neither the host nor the error is logged: both come from the host's function and its callers.
-    logEvent(rules.logger, 'AUTH_OAUTH_ORIGIN_REFUSED', { reason: 'host_check_failed' })
+    logEvent(logger, 'AUTH_OAUTH_ORIGIN_REFUSED', { reason: 'host_check_failed' })
     return false
   }
 }
@@ -84,7 +86,8 @@ async function admits(
   })
   if (listed) return true
   // The host's own function, when given, keeps the decision: the registry is not asked behind it.
-  if (rules.central.isAllowedHost !== undefined) return await pinned(askHost(rules, host))
+  const ask = rules.central.isAllowedHost
+  if (ask !== undefined) return await pinned(askHost(ask, rules.logger, host))
   return await pinned(ownedByTenant(rules, host, defaultPort))
 }
 
