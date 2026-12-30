@@ -429,17 +429,24 @@ export class PlatformAuthService {
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst([...failures, ...unread])
 
-    if (
-      userId !== '' &&
-      (await pinned(
-        settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
-      ))
-    ) {
+    const announced = await pinned(
+      notice.guard(async () => {
+        raiseFirst([...failures, ...unread])
+        return (
+          userId !== '' &&
+          (await pinned(
+            settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
+          ))
+        )
+      })
+    )
+    if (announced) {
       const noted = notice.completed()
       this.emitPlatformLogout(userId)
       await pinned(noted)
+    } else {
+      await pinned(notice.settled())
     }
 
     return userId

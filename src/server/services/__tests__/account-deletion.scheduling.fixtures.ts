@@ -77,7 +77,7 @@ export function buildHooks(): Record<string, jest.Mock> {
   }
 }
 
-/** The service wired over doubles for `row`; returns it with the call log and every double, which `over` can replace or switch off. */
+/** The service wired over doubles for `row`, with the call log and the doubles the specs assert on; `over` adjusts the setup. */
 export function build(
   row: Record<string, unknown> | null,
   over: {

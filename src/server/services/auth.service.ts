@@ -569,17 +569,20 @@ export class AuthService {
     }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst([...failures, ...unread])
 
     // The hooks name who was signed out, so they fire only when the session or the marker said who.
-    if (
-      userId !== '' &&
-      (await pinned(
-        settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
-      ))
-    ) {
-      await pinned(notice.completed())
-    }
+    const announced = await pinned(
+      notice.guard(async () => {
+        raiseFirst([...failures, ...unread])
+        return (
+          userId !== '' &&
+          (await pinned(
+            settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
+          ))
+        )
+      })
+    )
+    await pinned(announced ? notice.completed() : notice.settled())
 
     return userId
   }

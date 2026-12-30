@@ -154,3 +154,46 @@ describe('logoutNotice — the logout row', () => {
     expect(hooks.afterLogout).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('logoutNotice — the revocation rows', () => {
+  /** An event store whose `sessions_revoked` rows answer in turn: the first is refused, the second waits. */
+  const turns = () => {
+    const refused = new Error('first row refused')
+    const waiting: Array<() => void> = []
+    let calls = 0
+    const settle = jest.fn((row: unknown) => {
+      if ((row as { type: string }).type !== 'sessions_revoked') return Promise.resolve()
+      calls += 1
+      if (calls === 1) return Promise.reject(refused)
+      return new Promise<void>((resolve) => {
+        waiting.push(resolve)
+      })
+    })
+    const events = Object.assign(
+      Object.create(AuthEventsRecorder.prototype) as AuthEventsRecorder,
+      { settle }
+    )
+    return { events, refused, release: (): void => waiting.forEach((resolve) => resolve()) }
+  }
+
+  // Scenario: the first revocation row is refused while the second is still being stored.
+  // Expected: `completed` waits for the second and then raises the first refusal.
+  it('waits for every row after one is refused, then raises the first refusal', async () => {
+    const { events, refused, release } = turns()
+    const notice = logoutNotice(recording(), new Logger(), ended, 'dashboard', events)
+    notice.signInEnded(['h2'])
+    notice.signInEnded(['h3'])
+
+    let outcome: unknown = 'pending'
+    const call = notice.completed().then(
+      () => (outcome = 'resolved'),
+      (error: unknown) => (outcome = error)
+    )
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(outcome).toBe('pending')
+
+    release()
+    await call
+    expect(outcome).toBe(refused)
+  })
+})

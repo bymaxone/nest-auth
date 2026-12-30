@@ -43,12 +43,22 @@ export interface LogoutNotice {
   /**
    * For a completed logout: tells `onSessionsRevoked` unless this call already did, then
    * `afterLogout` on the dashboard plane, then records the logout: detached in best-effort,
-   * awaited in required, where a refused append answers after the hooks were told. The
-   * `sessions_revoked` row of each firing is stored when the firing happens, so a logout that
-   * fails later still leaves it; `completed` raises the first refusal, the logout row's own
+   * awaited in required, where a refused append answers after the hooks were told. It waits for
+   * every `sessions_revoked` row started so far and raises the first refusal, the logout row's own
    * refusal ahead of the rows'.
    */
   completed(): Promise<void>
+  /**
+   * Waits for every `sessions_revoked` row started so far and raises the first refusal, for a
+   * logout that is not announced. A row is stored when its firing happens, so a logout that ends
+   * any other way must still wait for it. Call it after the last write: no write waits for a row.
+   */
+  settled(): Promise<void>
+  /**
+   * Runs `work`, the last writes of a logout; when it throws, waits for every row started so far
+   * and then throws the same error, which a refused row never replaces.
+   */
+  guard<T>(work: () => Promise<T>): Promise<T>
 }
 
 /**
@@ -79,6 +89,14 @@ export function logoutNotice(
     announceSessionsRevoked(hooks, logger, event)
     rows.push(recordSessionsRevoked(events, event, undefined, ended.familyId || null))
   }
+  const refusalOfRows = async (): Promise<RevocationRefusal | undefined> => {
+    let first: RevocationRefusal | undefined
+    for (const row of rows) {
+      const refusal = await pinned(row)
+      first ??= refusal
+    }
+    return checked(first)
+  }
   const tell = (): void => {
     if (told) return
     told = true
@@ -96,9 +114,20 @@ export function logoutNotice(
     completed: async (): Promise<void> => {
       tell()
       if (plane === 'dashboard') announceLogout(hooks, logger, ended)
-      let refusal = await pinned(settleLogoutRow(events, plane, ended))
-      for (const row of rows) refusal ??= await pinned(row)
-      raiseRefusal(checked(refusal))
+      const own = await pinned(settleLogoutRow(events, plane, ended))
+      const others = await pinned(refusalOfRows())
+      raiseRefusal(checked(own ?? others))
+    },
+    settled: async (): Promise<void> => {
+      raiseRefusal(checked(await pinned(refusalOfRows())))
+    },
+    guard: async <T>(work: () => Promise<T>): Promise<T> => {
+      try {
+        return await pinned(work())
+      } catch (error: unknown) {
+        await pinned(refusalOfRows())
+        throw error
+      }
     }
   }
 }
