@@ -6,11 +6,20 @@
  */
 
 import { settleDefaults, settleMocks } from '../../__tests__/settle-mocks'
-import type { AuthRedisService } from '../../redis/auth-redis.service'
-import type { BruteForceService } from '../brute-force.service'
+import { resolveOptions } from '../../config/resolved-options'
+import { AuthRedisService } from '../../redis/auth-redis.service'
+import { BruteForceService } from '../brute-force.service'
 import { MfaFlowLockoutService } from '../mfa-flow-lockout.service'
-import type { PasswordService } from '../password.service'
+import { PasswordService } from '../password.service'
 import { ReauthenticationService } from '../reauthentication.service'
+
+/** A class instance whose named members are the doubles and whose other members are absent. */
+function fake<T extends object>(
+  type: { prototype: T },
+  members: Partial<Record<keyof T, jest.Mock>>
+): T {
+  return Object.assign(Object.create(type.prototype), members)
+}
 
 /** The real service, with the password check the test drives. */
 export interface RealReauthentication {
@@ -25,19 +34,23 @@ export interface RealReauthentication {
  * @param compare - What the password check answers.
  */
 export function realReauthentication(recentSignIn: boolean, compare = false): RealReauthentication {
-  const redis = {
+  const redis = fake(AuthRedisService, {
     get: jest.fn(async (key: string) => (recentSignIn && key.startsWith('ra:') ? '1' : null))
-  }
-  const brute = { isLockedOut: jest.fn().mockResolvedValue(false), ...settleMocks() }
-  settleDefaults(brute)
-  const password = { compare: jest.fn().mockResolvedValue(compare) }
-  const options = { hmacKey: 'k'.repeat(48) } as never
-  const lockout = new MfaFlowLockoutService(options, brute as unknown as BruteForceService)
-  const service = new ReauthenticationService(
-    options,
-    redis as unknown as AuthRedisService,
-    password as unknown as PasswordService,
-    lockout
-  )
-  return { service, compare: password.compare }
+  })
+  const settle = settleMocks()
+  settleDefaults(settle)
+  const brute = fake(BruteForceService, {
+    isLockedOut: jest.fn().mockResolvedValue(false),
+    ...settle
+  })
+  const compareMock = jest.fn().mockResolvedValue(compare)
+  const password = fake(PasswordService, { compare: compareMock })
+  const options = resolveOptions({
+    jwt: { secret: 'kT3vQ8mZp1Lx9RwYb6NcHs2EdUo7GfJa5VnMiXq4tBeKy0AzWr' },
+    roles: { hierarchy: { ADMIN: [] } },
+    rateLimit: { enabled: true, clientIpSource: 'peer' }
+  })
+  const lockout = new MfaFlowLockoutService(options, brute)
+  const service = new ReauthenticationService(options, redis, password, lockout)
+  return { service, compare: compareMock }
 }

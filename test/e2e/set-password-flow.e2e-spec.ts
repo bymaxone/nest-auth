@@ -31,8 +31,10 @@ const NEW_PASSWORD = 'Set-Password-Flow-Passphrase'
 describe('set password flow (E2E)', () => {
   let app: INestApplication
   let repo: MockUserRepository
+  const sendEmailChangeVerification = jest.fn(async (): Promise<void> => undefined)
 
   beforeEach(async () => {
+    sendEmailChangeVerification.mockClear()
     const boot = await bootstrapTestApp(
       {},
       {
@@ -42,7 +44,7 @@ describe('set password flow (E2E)', () => {
             provide: BYMAX_AUTH_EMAIL_PROVIDER,
             useValue: {
               ...createMockEmailProvider(),
-              sendEmailChangeVerification: async (): Promise<void> => undefined,
+              sendEmailChangeVerification,
               sendEmailChangedNotification: async (): Promise<void> => undefined
             }
           }
@@ -191,6 +193,11 @@ describe('set password flow (E2E)', () => {
       .send({ newEmail: 'moved@example.com' })
 
     expectAuthError(res, 'auth.reauthentication_required')
+    const pending = await request(app.getHttpServer())
+      .get('/email/change')
+      .set('Authorization', `Bearer ${minted.accessToken}`)
+    expect(pending.body).toEqual({ pending: null })
+    expect(sendEmailChangeVerification).not.toHaveBeenCalled()
     expect(repo.users.get(id)!.email).toBe(EMAIL)
   })
 
