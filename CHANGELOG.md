@@ -48,7 +48,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
-- The authentication event port, fourth part (account events): the module now records `email_verified`, `unlock`,
+- The authentication event port, account events: the module now records `email_verified`, `unlock`,
   `password_changed`, `password_reset` and `email_changed` on the dashboard plane, with the same options and
   `events.types` as the earlier types. `email_changed` carries the new address and every other type the
   account's own. The address and agent are those of the request, as `rateLimit.clientIpSource` resolves them;
