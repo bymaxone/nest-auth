@@ -182,7 +182,7 @@ describe('SessionService and the sessions_revoked row', () => {
   const OWNED = { userId: 'user-1', tenantId: 'tenant-1', sessionHash: HASH }
 
   // Scenario: the owner ends one session, or one of the others, with a healthy store. Expected: one row
-  // per call, under the reason `session_revoked`, naming the account, the tenant and the ended session.
+  // per call, under the reason `session_revoked`, naming the account and the tenant.
   it.each([
     ['revokeSession', (s: SessionService) => s.revokeSession(OWNED)],
     ['revokeOtherSession', (s: SessionService) => s.revokeOtherSession(OWNED)]

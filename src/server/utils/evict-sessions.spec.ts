@@ -432,10 +432,14 @@ describe('evictSessions', () => {
       controller.abort(reason)
     })
 
+    const events = recorder('refused')
+
     await expect(
       underDeadline(controller.signal, () =>
-        evictSessions(redis, null, new Logger(), request, entries, recorder('refused'))
+        evictSessions(redis, null, new Logger(), request, entries, events)
       )
     ).rejects.toBe(reason)
+
+    expect(events.settle).toHaveBeenCalledTimes(1)
   })
 })

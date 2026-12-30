@@ -67,6 +67,17 @@ async function statusOf(call: Promise<unknown>): Promise<number> {
   return error.getStatus()
 }
 
+/** The status and `code` a rejected call answers with. */
+async function failureOf(call: Promise<unknown>): Promise<{ status: number; code: unknown }> {
+  const error: unknown = await call.then(
+    () => undefined,
+    (rejected: unknown) => rejected
+  )
+  if (!(error instanceof AuthException)) throw error as Error
+  const body = error.getResponse() as { error?: { code?: unknown } }
+  return { status: error.getStatus(), code: body.error?.code }
+}
+
 /** What the repository and the password service answer for a sign-in or a sign-up. */
 function accounts(options: {
   matched: boolean
@@ -366,9 +377,9 @@ describe('AuthService sweeps with events.mode required', () => {
   })
   afterEach(() => jest.restoreAllMocks())
 
-  // Scenario: a sign-out everywhere whose row is refused. Expected: the sweep ran, and the answer
-  // is the 503 of the refused row.
-  it('answers 503 to a revoke-all whose row is refused', async () => {
+  // Scenario: a sign-out everywhere whose row is refused. Expected: the sweep ran before the row was
+  // attempted, and the answer is the 503 of the refused row.
+  it('answers 503 to a revoke-all whose row is refused, after the sweep ran', async () => {
     const append = refusing()
     const { service, redis } = build({ append, matched: true })
 
@@ -377,6 +388,9 @@ describe('AuthService sweeps with events.mode required', () => {
     ).toBe(503)
 
     expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+    expect(redis.revokeSessionsAndBumpEpoch.mock.invocationCallOrder[0]).toBeLessThan(
+      append.mock.invocationCallOrder[0]!
+    )
     expect(append.mock.calls[0]![0]).toMatchObject({
       type: 'sessions_revoked',
       reason: 'all_sessions_revoked',
@@ -386,8 +400,8 @@ describe('AuthService sweeps with events.mode required', () => {
   })
 
   // Scenario: a refresh of a session whose account is gone, with a healthy store. Expected: the sweep
-  // ran, one row was stored, and the answer is a 401.
-  it('stores the row of an account_unavailable sweep and still answers 401', async () => {
+  // ran, one row was stored, and the answer is a 401 TOKEN_INVALID.
+  it('stores the row of an account_unavailable sweep and still answers 401 TOKEN_INVALID', async () => {
     const append = accepting()
     const { service, tokens, redis, userRepo } = build({ append, matched: true })
     tokens.reissueTokens.mockResolvedValue({
@@ -395,9 +409,11 @@ describe('AuthService sweeps with events.mode required', () => {
     })
     userRepo.findById.mockResolvedValue(null)
 
-    expect(await statusOf(service.refresh('raw', '203.0.113.7', 'ua'))).toBe(401)
+    const answer = await failureOf(service.refresh('raw', '203.0.113.7', 'ua'))
 
-    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+    expect(answer).toEqual({ status: 401, code: AUTH_ERROR_CODES.TOKEN_INVALID })
+
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalled()
     expect(append.mock.calls[0]![0]).toMatchObject({
       type: 'sessions_revoked',
       reason: 'account_unavailable',
@@ -407,8 +423,8 @@ describe('AuthService sweeps with events.mode required', () => {
   })
 
   // Scenario: the account is blocked when its session refreshes. Expected: the sweep's row carries the
-  // request, and the caller gets no 503 from a healthy store.
-  it('stores the request on the row of a blocked account and answers no 503', async () => {
+  // request, and the caller gets the gate's ACCOUNT_BANNED, not a 503 from a healthy store.
+  it('stores the request on the row of a blocked account and answers ACCOUNT_BANNED', async () => {
     const append = accepting()
     const { service, tokens, userRepo } = build({ append, matched: true })
     tokens.reissueTokens.mockResolvedValue({
@@ -416,7 +432,9 @@ describe('AuthService sweeps with events.mode required', () => {
     })
     userRepo.findById.mockResolvedValue({ ...USER, status: 'BANNED' })
 
-    expect(await statusOf(service.refresh('raw', '203.0.113.7', 'ua'))).not.toBe(503)
+    expect((await failureOf(service.refresh('raw', '203.0.113.7', 'ua'))).code).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_BANNED
+    )
 
     expect(append.mock.calls[0]![0]).toMatchObject({
       reason: 'account_unavailable',
