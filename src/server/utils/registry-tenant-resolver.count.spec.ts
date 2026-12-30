@@ -8,6 +8,8 @@
 import { Logger } from '@nestjs/common'
 import type { Request } from 'express'
 
+import { expectEvent } from '../__tests__/log-events'
+import { stubOf } from '../__tests__/stub-of'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import {
   brokenRegistry,
@@ -109,7 +111,28 @@ describe('registryTenantResolver counts what it refuses', () => {
     expect(tally.snapshot().tenantRefusals.not_found).toBe(2)
   })
 
-  it('answers the same 404 when the event cannot be written', async () => {
+  it.each([
+    [0, 1],
+    [30, 30]
+  ])(
+    'holds the window marker under its own key for the cache window (%d s asked, %d s held)',
+    async (asked, held) => {
+      const redis = memoryRedis()
+      const base = gateOptions('enforce', true)
+      const options = {
+        ...base,
+        tenants: stubOf<typeof base.tenants>({ ...base.tenants, cacheTtlSeconds: asked })
+      }
+      await realGate(options, 'active', undefined, redis)
+
+      await codeOf(options.tenantIdResolver?.(REQ('ghost.app.example.com')) as Promise<string>)
+
+      expect(redis.setIfAbsent).toHaveBeenCalledWith('tn:host_unknown', '1', held)
+    }
+  )
+
+  it('answers the same 404 when the event cannot be written, and says the store is degraded', async () => {
+    const degraded = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     const redis = memoryRedis()
     jest.spyOn(redis, 'setIfAbsent').mockRejectedValue(new Error('redis down'))
     const options = gateOptions('enforce', true)
@@ -121,6 +144,10 @@ describe('registryTenantResolver counts what it refuses', () => {
 
     expect(code).toContain(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
     expect(tally.snapshot().tenantRefusals.not_found).toBe(1)
+    expectEvent(degraded, 'AUTH_STORE_DEGRADED', {
+      operation: 'tenant_registry_observe',
+      detail: '<error>'
+    })
   })
 })
 

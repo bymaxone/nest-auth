@@ -49,7 +49,8 @@ const PAYLOAD = {
 function build(
   options: Pick<ResolvedOptions, 'tenants' | 'tenantIdResolver'>,
   gate: TenantGateService | null,
-  tokenTenant: string = TENANT_ID
+  tokenTenant: string = TENANT_ID,
+  enforceTenantBinding = true
 ): AuthTokenVerifierService {
   const jwt = stubOf<JwtService>({
     verify: jest.fn().mockReturnValue({ ...PAYLOAD, tenantId: tokenTenant })
@@ -62,7 +63,7 @@ function build(
   })
   const full = stubOf<ResolvedOptions>({
     ...options,
-    enforceTenantBinding: true,
+    enforceTenantBinding,
     jwt: stubOf<ResolvedOptions['jwt']>({
       algorithm: 'HS256',
       issuer: 'iss',
@@ -149,6 +150,15 @@ describe('AuthTokenVerifierService checks the tenant of the token', () => {
     }
 
     await expect(codeOf(verify(build(options, null)))).resolves.toBe(code)
+  })
+
+  it('asks nothing of the gate when the binding is off, whatever request was passed', async () => {
+    const options = gateOptions('enforce', true)
+    const { gate, tally } = await realGate(options, 'suspended')
+    const verifier = build(options, gate, TENANT_ID, false)
+
+    await expect(codeOf(verify(verifier))).resolves.toBeNull()
+    expect(tally.snapshot().tenantRefusals.suspended).toBe(0)
   })
 
   it('asks nothing of the gate when no request was passed', async () => {

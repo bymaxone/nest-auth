@@ -177,6 +177,44 @@ describe.each<[string, GuardClass]>([
     failures.mockRestore()
   })
 
+  it('writes the outage of the binding lookup under the name of the guard', async () => {
+    const options = gateOptions('enforce', true)
+    const { gate } = await realGate(options, 'active', await brokenRegistry())
+    const guard = build(Guard, options, gate, TENANT_ID)
+    const names: unknown[] = []
+    const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(function (
+      this: Logger,
+      line: unknown
+    ) {
+      if ((line as { operation?: string }).operation === 'tenant_binding_lookup') {
+        names.push(Reflect.get(this, 'context'))
+      }
+    })
+
+    await codeOf(guard.canActivate(contextFor(HOST)))
+
+    expect(names).toEqual(['JwtAuthGuard'])
+    failures.mockRestore()
+  })
+
+  it('writes nothing about a resolver that fails for a reason that is not an outage', async () => {
+    const base = gateOptions('enforce', true)
+    const options = {
+      ...base,
+      tenantIdResolver: (): never => {
+        throw new Error('resolver bug')
+      }
+    }
+    const { gate } = await realGate(options)
+    const guard = build(Guard, options, gate, TENANT_ID)
+    const failures = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+
+    await expect(guard.canActivate(contextFor(HOST))).rejects.toThrow('resolver bug')
+
+    expect(storeFailures(failures)).toEqual([])
+    failures.mockRestore()
+  })
+
   it('does not ask the gate when the token names another tenant than the host', async () => {
     const options = gateOptions('enforce', true)
     const { gate, tally } = await realGate(options)

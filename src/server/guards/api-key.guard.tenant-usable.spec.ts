@@ -13,6 +13,7 @@ import { Reflector } from '@nestjs/core'
 
 import { stubOf } from '../__tests__/stub-of'
 import { ApiKeyScopes } from '../decorators/api-key-scopes.decorator'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import type { ApiKeyAccessEvent } from '../interfaces/auth-hooks.interface'
 import {
   brokenRegistry,
@@ -142,6 +143,22 @@ describe('ApiKeyGuard asks the tenant gate about a tenant it cannot resolve', ()
     expect(storeFailures(failures)).toEqual(mode === 'enforce' ? ['tenant_registry_lookup'] : [])
     failures.mockRestore()
     expect(events[0]?.reason).toBe(answer === true ? null : 'store_error')
+  })
+
+  it('asks the gate nothing about a key that belongs to another tenant than the request', async () => {
+    const side = gateOptions('enforce', true)
+    const { gate, tally } = await realGate(side)
+    const { guard, events } = build(
+      side,
+      gate,
+      makeRow({ tenantId: 'someone-else', scopes: ['read'] })
+    )
+
+    await expect(outcome(guard.canActivate(contextFor('read')))).resolves.toBe(
+      AUTH_ERROR_CODES.API_KEY_INVALID
+    )
+    expect(events.map((event) => event.reason)).toEqual(['tenant_mismatch'])
+    expect(tally.snapshot().tenantRefusals.not_found).toBe(0)
   })
 
   it.each<[Mode, string | true]>([

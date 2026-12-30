@@ -203,7 +203,10 @@ describe('the tenant gate beside a hooks class of the host', () => {
       await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
       await gate.assertUsable('acme-id')
       const said = warn.mock.calls.filter((call) => String(call[0]).includes('not a singleton'))
-      expect(said).toHaveLength(1)
+      expect(said.map((call) => call[0])).toEqual([
+        'BYMAX_AUTH_HOOKS is not a singleton provider, so the tenant gate cannot deliver ' +
+          'auth.tenant.deletion_due to it. Declare the hooks class without a request or transient scope.'
+      ])
     }
   )
 })
