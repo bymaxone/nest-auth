@@ -26,8 +26,8 @@
     "src/server/services/platform-auth.service.spec.ts": 1007,
     "src/server/services/session.service.spec.ts": 2491,
     "src/server/services/session.service.ts": 801,
-    "src/server/services/token-delivery.service.spec.ts": 1176,
-    "src/server/services/token-manager.service.spec.ts": 2657,
+    "src/server/services/token-delivery.service.spec.ts": 1174,
+    "src/server/services/token-manager.service.spec.ts": 2656,
     "src/server/services/token-manager.service.ts": 1174,
     "test/e2e/oauth-flow.e2e-spec.ts": 1289
   }

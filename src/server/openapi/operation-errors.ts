@@ -25,6 +25,7 @@ export {
   errorResponses,
   isLayer
 } from './operation-error-responses'
+/** The shapes of the error bodies a route declares. */
 export type {
   ErrorBodies,
   ErrorLayer,
