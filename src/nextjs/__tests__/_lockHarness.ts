@@ -214,6 +214,12 @@ export class Origin {
     }
   }
 
+  /** A write by a document the test does not model, announced to every tab as a `storage` event. */
+  writeAnnounced(key: string, value: string): void {
+    this.storage.set(key, value)
+    for (const listener of this.listeners.values()) queueMicrotask(() => listener({ key }))
+  }
+
   /** Takes a lock the way a tab that never closes would; the returned function releases it. */
   hold(name: string): () => void {
     let release!: () => void

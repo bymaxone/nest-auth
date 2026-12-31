@@ -66,6 +66,13 @@ const STORAGE_KEY_PREFIX = '@bymax-one/nest-auth:refreshed:'
 const STARTED_KEY_PREFIX = '@bymax-one/nest-auth:started:'
 const HEDGED_KEY_PREFIX = '@bymax-one/nest-auth:hedged:'
 
+/**
+ * How often a waiting tab reads the records of the other tabs again. A `storage` event is the fast
+ * path to the same read, and a tab that does not receive one still learns of an attempt or a
+ * success within this long.
+ */
+export const RECHECK_MS = 1000
+
 /** Largest value the server accepts for `jwt.refreshGraceWindowSeconds`. */
 export const GRACE_MAX_SECONDS = 300
 
@@ -89,9 +96,12 @@ export const GRACE_MAX_SECONDS = 300
  * after the attempt's id and presents the cookie once more, from a third of the grace window
  * (1.5 s at least, 10 s at most) after the start until the later of the window minus 2 s and two
  * thirds of the window; a tab that arrives later inside that span presents at once, and the span
- * is checked again once the lock is granted. A success leaves every tab, the holder included. A
- * refusal leaves nobody presenting for that attempt. No page presents while that request is in
- * flight: a tab granted the main lock, and a tab sent to the plain route, first wait on the lock of
+ * is checked again once the lock is granted. A waiting tab reads the holder's record, and the
+ * record of a success, again every {@link RECHECK_MS} (sooner when the extra presentation is due),
+ * and a `storage` event for the success record reads them at once, so a tab that receives no event
+ * still presents on time and leaves within that long of a success. A success leaves every tab, the
+ * holder included. A refusal leaves nobody presenting for that attempt. No page presents while
+ * that request is in flight: a tab granted the main lock, and a tab sent to the plain route, first wait on the lock of
  * the last recorded attempt. A grace window below 3 s, which makes the latest moment fall before
  * the earliest, and a page without `localStorage` get no extra presentation. A refresh that is
  * refused or fails (a network error, or a redirect, which the `redirect` option turns into a
@@ -138,6 +148,7 @@ export const LOCK_SCRIPT = `(function () {
   function go(url) {
     if (left) return;
     left = true;
+    clearTimeout(timer);
     location.replace(url);
   }
   function plain() {
@@ -202,12 +213,12 @@ export const LOCK_SCRIPT = `(function () {
     clearTimeout(timer);
     if (left) return;
     if (succeeded()) return done();
+    var wait = ${RECHECK_MS};
     var r = started();
-    if (holding || !r) return;
-    var age = Date.now() - r.t;
-    if (age < 0) return;
-    if (age < first) timer = setTimeout(tick, first - age);
-    else hedge(r);
+    var age = r ? Date.now() - r.t : NaN;
+    if (!holding && age >= first) hedge(r);
+    else if (age < first) wait = Math.min(wait, first - age);
+    timer = setTimeout(tick, wait);
   }
   function fail(id) {
     write(hedgedKey, id);
@@ -232,7 +243,7 @@ export const LOCK_SCRIPT = `(function () {
     return barrier(prior && prior.id).then(attempt);
   }).catch(plain);
   addEventListener('storage', function (e) {
-    if (e.key === key || e.key === startKey) tick();
+    if (e.key === key) tick();
   });
   tick();
 })();
