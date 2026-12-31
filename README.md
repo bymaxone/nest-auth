@@ -1018,6 +1018,11 @@ available the script still refreshes under the lock and only loses the skip.
   waiting for its own request.
   The same holds when the holder was refused and the extra presentation never answers: every tab
   waits for it.
+- A tab whose own request is in flight leaves only on the success of that request, never on one an
+  earlier tab recorded, however late it becomes visible. So a tab making the extra presentation
+  stays until its own answer arrives, even when the holder succeeded first: when the holder's
+  request answers after the extra presentation was sent and the extra one never answers, the
+  holder and the tabs behind it leave on the holder's success and that one tab keeps waiting.
 - A host rate limit on `silent-refresh` counts the page, the script and the plain request of one
   navigation separately.
 - A script request that connects and never answers keeps the browser's load event from firing, and

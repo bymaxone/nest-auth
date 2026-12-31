@@ -53,8 +53,9 @@ export const PAGE_DEADLINE_SECONDS = 60
 export const PAGE_TITLE = 'Restoring your session'
 
 /**
- * Prefix of the key under which a tab records the time of its last successful refresh. The lock
- * name is appended, so two refresh endpoints on one origin keep separate records.
+ * Prefix of the key under which a tab records its last successful refresh as `<id> <time>`: the id
+ * of the attempt that succeeded and the time. The lock name is appended, so two refresh endpoints
+ * on one origin keep separate records. A bare time, as an earlier script wrote it, reads as id ''.
  */
 const STORAGE_KEY_PREFIX = '@bymax-one/nest-auth:refreshed:'
 
@@ -120,6 +121,13 @@ export const GRACE_MAX_SECONDS = 300
  * always refreshes. A success recorded after the script started, followed by a logout in another
  * tab, can still cause a skip; the destination then answers for the missing session as usual.
  *
+ * In flight rule: a tab whose own presentation is in flight leaves only on a success of that
+ * presentation. The holder leaves on a record that carries its own attempt's id (its own answer, or
+ * the extra presentation of that attempt, which writes the id of the attempt it belongs to); the
+ * success of an earlier holder, however late it becomes visible, does not count. A tab making the
+ * extra presentation leaves on nothing but its own answer: a success then writes the record, a
+ * refusal or failure reads the records again. A tab that has left never starts a presentation.
+ *
  * A script request that connects and never answers keeps the browser's load event from firing,
  * and the page's refresh deadline does not run before it does; `async` does not change that
  * (measured in Chrome 158). A script that is blocked or fails fast does not have that effect.
@@ -138,6 +146,9 @@ export const LOCK_SCRIPT = `(function () {
   var holdMs = ${HOLD_MAX_MS};
   var left = false;
   var holding = false;
+  var sent = '';
+  var hedging = false;
+  var hedged;
   var timer = 0;
   function noop() {}
   function sameOriginPath(p) {
@@ -174,9 +185,15 @@ export const LOCK_SCRIPT = `(function () {
   var last = Math.max(grace - 2, grace * 2 / 3) * 1000;
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function write(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function success() {
+    var p = (read(key) || '').split(' ');
+    var t = Number(p[p.length - 1]);
+    return t ? { id: p.length > 1 ? p[0] : '', t: t } : null;
+  }
   function succeeded() {
-    var t = Number(read(key));
-    return t > startedAt && t <= Date.now();
+    var r = success();
+    if (!r || !(r.t > startedAt && r.t <= Date.now())) return false;
+    return !hedging && (!sent || r.id === sent);
   }
   function started() {
     var p = (read(startKey) || '').split(' ');
@@ -194,8 +211,8 @@ export const LOCK_SCRIPT = `(function () {
       headers: { accept: 'application/json' }
     });
   }
-  function succeed() {
-    write(key, String(Date.now()));
+  function succeed(id) {
+    write(key, id + ' ' + Date.now());
     done();
   }
   function barrier(id) {
@@ -204,9 +221,17 @@ export const LOCK_SCRIPT = `(function () {
   function hedge(r) {
     navigator.locks.request(name + ':hedge:' + r.id, { ifAvailable: true }, function (lock) {
       var cur = started() || {};
-      if (!lock || holding || cur.id !== r.id || read(hedgedKey) === r.id) return;
+      if (!lock || left || holding || cur.id !== r.id || read(hedgedKey) === r.id) return;
       if (!(Date.now() - cur.t <= last) || !write(hedgedKey, r.id)) return;
-      return present().then(function (res) { if (res.ok) succeed(); }, noop);
+      hedging = true;
+      hedged = present().then(function (res) {
+        hedging = false;
+        if (res.ok) succeed(r.id); else tick();
+      }, function () {
+        hedging = false;
+        tick();
+      });
+      return hedged;
     }).catch(noop);
   }
   function tick() {
@@ -221,6 +246,7 @@ export const LOCK_SCRIPT = `(function () {
     timer = setTimeout(tick, wait);
   }
   function fail(id) {
+    sent = '';
     write(hedgedKey, id);
     return barrier(id).then(function () {
       retire();
@@ -228,19 +254,21 @@ export const LOCK_SCRIPT = `(function () {
     });
   }
   function attempt() {
+    if (left) return;
     if (succeeded()) return done();
     var id = Math.random().toString(36).slice(2);
     write(startKey, id + ' ' + Date.now());
+    sent = id;
     return present().then(function (res) {
       if (!res.ok) return fail(id);
       retire();
-      return succeed();
+      return succeed(id);
     }, function () { return fail(id); });
   }
   navigator.locks.request(name, function () {
     holding = true;
     var prior = started();
-    return barrier(prior && prior.id).then(attempt);
+    return barrier(prior && prior.id).then(function () { return hedged; }).then(attempt);
   }).catch(plain);
   addEventListener('storage', function (e) {
     if (e.key === key) tick();

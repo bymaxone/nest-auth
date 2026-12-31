@@ -167,6 +167,11 @@ export class Origin {
   /** The time of each refresh request, in the order sent, with the tab that sent it. */
   readonly sent: Array<{ at: number; tab: number }> = []
   private readonly listeners = new Map<number, (event: { key: string | null }) => void>()
+  /**
+   * What a tab still reads for a key whose newer value has not reached it yet, as a second
+   * process of the browser can lag behind a write: `null` is an absent value.
+   */
+  private readonly lagging = new Map<string, string | null>()
   private readonly busy = new Map<string, number>()
   private tabs = 0
   /** How long a lock request that finds the lock free waits before it is granted. */
@@ -218,6 +223,18 @@ export class Origin {
   writeAnnounced(key: string, value: string): void {
     this.storage.set(key, value)
     for (const listener of this.listeners.values()) queueMicrotask(() => listener({ key }))
+  }
+
+  /** From now on `tab` reads the value `key` holds at this moment, whatever is written later. */
+  lag(tab: number, key: string): void {
+    this.lagging.set(`${tab} ${key}`, this.storage.get(key) ?? null)
+  }
+
+  /** The newer value of `key` reaches `tab`, which is told by a `storage` event. */
+  catchUp(tab: number, key: string, announce = true): void {
+    this.lagging.delete(`${tab} ${key}`)
+    const listener = this.listeners.get(tab)
+    if (announce && listener) queueMicrotask(() => listener({ key }))
   }
 
   /** Takes a lock the way a tab that never closes would; the returned function releases it. */
@@ -280,6 +297,8 @@ export class Origin {
     return {
       getItem: (k: string): string | null => {
         if (this.storageThrows) throw new Error('denied')
+        const seen = `${tab} ${k}`
+        if (this.lagging.has(seen)) return this.lagging.get(seen) ?? null
         return this.storage.get(k) ?? null
       },
       setItem: (k: string, v: string): void => {

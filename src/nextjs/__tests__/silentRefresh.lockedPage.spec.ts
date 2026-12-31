@@ -215,7 +215,7 @@ describe.each([
     await settle()
     expect(tab.requested).toEqual(['/api/auth/client-refresh'])
     expect(tab.replaced).toEqual(['/dashboard'])
-    expect(Number(origin.storage.get(SKIP_KEY))).toBeGreaterThan(0)
+    expect(origin.storage.get(SKIP_KEY)).toMatch(/^\S+ [1-9]\d*$/)
   })
 
   describe('with the clock under the test', () => {
