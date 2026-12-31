@@ -1,6 +1,6 @@
 /**
  * @fileoverview Public entry of `@bymax-one/nest-auth/testing`: the workspace, API key, user directory,
- * tenant registry and platform user conformance kits and their in-memory reference stores (not for production).
+ * tenant registry, platform user and authentication event conformance kits and their in-memory reference stores (not for production).
  *
  * @layer Testing
  */
@@ -116,3 +116,23 @@ export type {
   UserDeletionRepository,
   UserDeletionSeed
 } from './user-deletion-conformance.types'
+
+// Authentication events: the port's conformance kit and an in-memory reference store.
+export {
+  authEventConformanceCaseNames,
+  authEventPortConformanceCases,
+  runAuthEventPortConformance
+} from './auth-event-conformance'
+export { AuthEventCaseSkipped } from './auth-event-case-kit'
+export { createInMemoryAuthEventStore } from './in-memory-auth-event-store'
+/** The in-memory authentication event store's type. */
+export type { InMemoryAuthEventStore } from './in-memory-auth-event-store'
+/** The authentication event kit's result, case, option, report and adapter types. */
+export type {
+  AuthEventCaseResult,
+  AuthEventCaseStatus,
+  AuthEventConformanceCase,
+  AuthEventConformanceOptions,
+  AuthEventConformanceReport,
+  AuthEventPortAdapter
+} from './auth-event-conformance.types'
