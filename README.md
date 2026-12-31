@@ -1036,7 +1036,7 @@ available the script still refreshes under the lock and only loses the skip.
   closed. A client refresh waits only for an extra presentation whose tab still holds its lock: if
   that tab is closed while its request is in transit, the lock is released at once, the client sends
   and rotates the token, and the server then reads the old cookie of the request still in transit as
-  a replay and revokes the family. The client cannot detect it. The extra presentation also uses the one more presentation the window allows.
+  a replay and revokes the family. The client cannot detect it.
 - A refresh that never answers keeps the holder on the blank page with no deadline: the script's
   request has no timeout of its own, so the browser's or the server's decides. The tabs queued
   behind it leave after the extra presentation succeeds, and otherwise stay until it is decided.
@@ -1049,9 +1049,9 @@ available the script still refreshes under the lock and only loses the skip.
   late it becomes visible. So a tab making the extra presentation stays until its own answer
   arrives, even when the holder succeeded first. When the holder's request answers after the extra
   presentation was sent and the extra one never answers, the holder and the tabs that were already
-  waiting leave on the holder's success and that one tab keeps waiting. It also holds the lock:
-  a tab that loads later, and a client refresh on the same lock (which gives up after its own
-  timeout and keeps the session), wait until that request ends. The lock is not released early
+  waiting leave on the holder's success and that one tab keeps waiting. It also holds its extra-presentation
+  lock: a client refresh (which gives up after its own timeout and keeps the session) waits until
+  that request ends. The lock is not released early
   because the next tab's refresh would rotate the successor away from the grace pointer, and the
   pending request, read after that, would be answered as reuse and revoke the family. The extra
   presentation is made under its own lock, named like the refresh lock with `:hedge:` and the id of
