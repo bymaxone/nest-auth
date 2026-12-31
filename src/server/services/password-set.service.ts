@@ -1,3 +1,10 @@
+/**
+ * @fileoverview The write path for the first password of an account: the order of its refusals, the
+ * proof it asks for and the conditional store.
+ *
+ * @layer Service
+ */
+
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {

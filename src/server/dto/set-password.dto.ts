@@ -1,3 +1,9 @@
+/**
+ * @fileoverview The request body of the set-password route and the password rules it enforces.
+ *
+ * @layer DTO
+ */
+
 import { IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
 
 /**

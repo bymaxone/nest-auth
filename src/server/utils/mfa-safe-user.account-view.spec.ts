@@ -1,3 +1,9 @@
+/**
+ * @fileoverview The account view carries `hasPassword` and never the stored hash or the MFA secrets.
+ *
+ * @layer Test
+ */
+
 import type { AuthUser } from '../interfaces/user-repository.interface'
 import { toAccountView, toSafeUser } from './mfa-safe-user'
 

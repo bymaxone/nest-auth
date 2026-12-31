@@ -1,3 +1,10 @@
+/**
+ * @fileoverview The predicate for "this account has a password" treats null, undefined and an empty
+ * string as none, and the hash helper answers the stored hash or null.
+ *
+ * @layer Test
+ */
+
 import type { AuthUser } from '../interfaces/user-repository.interface'
 import { hasPassword, passwordHashOrNull } from './has-password'
 
