@@ -11,11 +11,7 @@ import { GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
-import type {
-  AccountView,
-  IUserRepository,
-  SafeAuthUser
-} from '../interfaces/user-repository.interface'
+import type { AccountView, IUserRepository } from '../interfaces/user-repository.interface'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { toAccountView, toSafeUser } from '../utils/mfa-safe-user'
 import { runDetached } from '../utils/run-detached'
