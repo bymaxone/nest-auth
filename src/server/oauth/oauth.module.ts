@@ -169,10 +169,12 @@ function standaloneHooksRef(): Provider {
 @Module({})
 export class OAuthModule {
   /**
-   * Returns the provider array for inline inclusion in `BymaxAuthModule`.
+   * Returns the provider array for inclusion in a host module's own `providers`.
    *
-   * Includes `OAUTH_PLUGINS` (value provider), `OAuthService` and the guarded view of the host's user repository
-   * that `OAuthService` reads, built from the repository the host provides under `BYMAX_AUTH_USER_REPOSITORY`.
+   * Includes `OAUTH_PLUGINS` (value provider), `OAuthService`, the hooks reference `OAuthService` reads (it
+   * answers with the host's optional `BYMAX_AUTH_HOOKS`, or no hooks when none is bound) and the guarded view of
+   * the host's user repository that `OAuthService` reads, built from the repository the host provides under
+   * `BYMAX_AUTH_USER_REPOSITORY`.
    * All other dependencies (`AuthRedisService`, etc.) are expected to be present in the parent module's own
    * providers array.
    *
@@ -189,12 +191,13 @@ export class OAuthModule {
         BYMAX_AUTH_USER_REPOSITORY,
         GUARDED_USER_REPOSITORY,
         USER_REPOSITORY_CONTRACT
-      )
+      ),
+      standaloneHooksRef()
     ]
   }
 
   /**
-   * Returns the controller array for inline inclusion in `BymaxAuthModule`.
+   * Returns the controller array for inclusion in a host module's own `controllers`.
    *
    * @returns Controller array containing `OAuthController`.
    */
@@ -213,7 +216,7 @@ export class OAuthModule {
   static register(options: ResolvedOptions): DynamicModule {
     return {
       module: OAuthModule,
-      providers: [...OAuthModule.getOAuthProviders(options), standaloneHooksRef()],
+      providers: OAuthModule.getOAuthProviders(options),
       controllers: OAuthModule.getOAuthControllers(),
       exports: [OAuthService]
     }

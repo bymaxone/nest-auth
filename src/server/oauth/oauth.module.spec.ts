@@ -10,6 +10,7 @@
  */
 
 import {
+  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
@@ -26,6 +27,7 @@ import {
   oauthOptionFactories,
   oauthRegisteredProviders
 } from './oauth.module'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAuthService } from './oauth.service'
 
@@ -209,13 +211,13 @@ describe('oauthRegisteredProviders', () => {
 // ---------------------------------------------------------------------------
 
 describe('OAuthModule.getOAuthProviders', () => {
-  // Verifies the providers returned: the OAUTH_PLUGINS value provider, OAuthService and the guarded view of the
-  // host's user repository that OAuthService injects. Any deviation would cause injection errors when a parent
-  // module spreads them or when the module is registered on its own.
-  it('should return the OAUTH_PLUGINS value provider, OAuthService, its flow and the guarded user repository', () => {
+  // Verifies the providers returned: the OAUTH_PLUGINS value provider, OAuthService, its flow, the guarded view of
+  // the host's user repository and the hooks reference that OAuthService injects. Any deviation would cause
+  // injection errors when a host module spreads them or when the module is registered on its own.
+  it('should return the OAUTH_PLUGINS value provider, OAuthService, its flow, the guarded user repository and the hooks reference', () => {
     const providers = OAuthModule.getOAuthProviders(makeOptions())
 
-    expect(providers).toHaveLength(5)
+    expect(providers).toHaveLength(6)
 
     // First element must be the OAUTH_PLUGINS value provider.
     const first = providers[0] as { provide: symbol; useValue: unknown }
@@ -235,6 +237,11 @@ describe('OAuthModule.getOAuthProviders', () => {
     const fifth = providers[4] as { provide: symbol; inject: symbol[] }
     expect(fifth.provide).toBe(GUARDED_USER_REPOSITORY)
     expect(fifth.inject).toEqual([BYMAX_AUTH_USER_REPOSITORY])
+
+    // Sixth element is the hooks reference, built from the host's optional hooks binding.
+    const sixth = providers[5] as { provide: unknown; inject: unknown[] }
+    expect(sixth.provide).toBe(AuthHooksRef)
+    expect(sixth.inject).toEqual([{ token: BYMAX_AUTH_HOOKS, optional: true }])
   })
 
   // Verifies that the OAUTH_PLUGINS.useValue contains a GoogleOAuthPlugin when google is configured,
