@@ -42,7 +42,6 @@ describe('createAuthProxy — a protected URL left with the refresh counter at t
 
       const location = new URL(response.headers.get('location') ?? '', 'https://app.example.com')
       expect(location.pathname).toBe('/auth/login')
-      expect(location.pathname).not.toBe('/api/auth/silent-refresh')
       expect(location.searchParams.get('reason')).toBe('expired')
       expect(response.headers.getSetCookie()).toEqual([])
       expect(fetchSpy).not.toHaveBeenCalled()

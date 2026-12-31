@@ -159,7 +159,7 @@ describe('a transient refresh failure ends the redirect chain', () => {
 
     expect(settled.outcome).toBe('rendered')
     expect(settled.finalUrl.pathname).toBe('/about')
-    expect(fetchSpy.mock.calls.length).toBeLessThanOrEqual(1)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
   it('does not refresh again when a public URL left with a spent counter is reloaded', async () => {

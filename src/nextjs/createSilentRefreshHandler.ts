@@ -273,7 +273,7 @@ export function createSilentRefreshHandler(
   const lockedPage = makeLockedPage(config.clientRefreshPath, config.serializeTabRefresh)
 
   return async function silentRefreshHandler(request: NextRequest): Promise<NextResponse> {
-    // Refused before anything else, because every refusal from this handler ends in
+    // Refused before anything else, because every refresh the upstream refuses ends in
     // `buildLogoutRedirect`, which writes three `Max-Age=0` cookies. An attacker's
     // `<img src="/api/auth/silent-refresh">` is a cross-site subresource GET: `Lax` withholds
     // the session cookie, the upstream refresh 401s, and the handler answered with the clears.
