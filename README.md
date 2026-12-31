@@ -972,7 +972,8 @@ undecided, one waiting tab presents the same cookie once more, from a third of t
 two thirds of the window; a tab that arrives after the first moment and inside the span presents at
 once. A waiting tab reads the holder's record and the record of a success again every second, and a
 `storage` event for the success reads them at once, so a tab that receives no event still presents
-on time and leaves within a second of a success. A success leaves every tab, the holder included. A
+on time and leaves within a second of a success. A success leaves every tab that has no request of
+its own in flight; a tab with one is the exception named under "What it does not cover". A
 refusal leaves nobody presenting for that attempt, and no page presents while that request is in
 flight: a tab granted the lock, and a tab on its way to the plain handler, first wait for it, and a
 tab whose own request was refused keeps the attempt on record until that wait is over. A window
@@ -1018,11 +1019,16 @@ available the script still refreshes under the lock and only loses the skip.
   waiting for its own request.
   The same holds when the holder was refused and the extra presentation never answers: every tab
   waits for it.
-- A tab whose own request is in flight leaves only on the success of that request, never on one an
-  earlier tab recorded, however late it becomes visible. So a tab making the extra presentation
-  stays until its own answer arrives, even when the holder succeeded first: when the holder's
-  request answers after the extra presentation was sent and the extra one never answers, the
-  holder and the tabs behind it leave on the holder's success and that one tab keeps waiting.
+- A tab whose own request is in flight leaves only on the success of that request, or of the extra
+  presentation of the same attempt for the holder, never on one an earlier tab recorded, however
+  late it becomes visible. So a tab making the extra presentation stays until its own answer
+  arrives, even when the holder succeeded first. When the holder's request answers after the extra
+  presentation was sent and the extra one never answers, the holder and the tabs that were already
+  waiting leave on the holder's success and that one tab keeps waiting. It also holds the lock:
+  a tab that loads later, and a client refresh on the same lock (which gives up after its own
+  timeout and keeps the session), wait until that request ends. The lock is not released early
+  because the next tab's refresh would rotate the successor away from the grace pointer, and the
+  pending request, read after that, would be answered as reuse and revoke the family.
 - A host rate limit on `silent-refresh` counts the page, the script and the plain request of one
   navigation separately.
 - A script request that connects and never answers keeps the browser's load event from firing, and

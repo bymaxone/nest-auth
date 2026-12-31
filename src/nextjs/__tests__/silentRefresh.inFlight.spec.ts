@@ -214,4 +214,24 @@ describe.each([
       expect(origin.sent.map((s) => s.tab)).toEqual([1, 2])
     }
   )
+
+  it('holds a tab that loads after the success while the extra presentation of another is undecided', async () => {
+    const origin = new Origin()
+    origin.script = [OK(1_800), { delay: 4_000, status: 401 }]
+    const holder = origin.tab({ script, grace: 3 })
+    const hedger = origin.tab({ script, grace: 3 })
+    holder.run()
+    hedger.run()
+    await elapse(2_500)
+    expect(holder.replaced).toEqual(['/dashboard'])
+    expect(origin.sent.map((s) => s.tab)).toEqual([1, 2])
+    const late = origin.tab({ script, grace: 3 })
+    late.run()
+    await elapse(2_000)
+    expect(late.replaced).toEqual([])
+    expect(origin.sent.map((s) => s.tab)).toEqual([1, 2])
+    await elapse(2_000)
+    expect(late.replaced).toEqual(['/dashboard'])
+    expect(origin.sent.map((s) => s.tab)).toEqual([1, 2, 3])
+  })
 })

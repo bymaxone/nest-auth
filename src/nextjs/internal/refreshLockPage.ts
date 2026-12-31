@@ -100,8 +100,8 @@ export const GRACE_MAX_SECONDS = 300
  * again once the lock is granted. A waiting tab reads the holder's record, and the record of a
  * success, again every {@link RECHECK_MS} (sooner when the extra presentation is due), and a
  * `storage` event for the success record reads them at once, so a tab that receives no event still
- * presents on time and leaves within that long of a success. A success leaves every tab, the holder
- * included. A refusal leaves nobody presenting for that attempt. No page presents while that
+ * presents on time and leaves within that long of a success. A success leaves every tab that has no
+ * request of its own in flight; the in flight rule below makes the exception. A refusal leaves nobody presenting for that attempt. No page presents while that
  * request is in flight: a tab granted the main lock, and a tab sent to the plain route, first wait
  * on the lock of the last recorded attempt. A grace window below 3 s, which makes the latest moment
  * fall before the earliest, and a page without `localStorage` get no extra presentation. A refresh

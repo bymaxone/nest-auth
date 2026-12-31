@@ -364,15 +364,18 @@ export class Origin {
       this.sent.push({ at: Date.now(), tab })
       const step = this.script.shift() ?? { delay: this.refreshDelay, status: this.refreshStatus }
       let answered = false
+      let gone = false
       await new Promise<void>((resolve) => {
         if (step.delay !== Infinity) {
           globalThis.setTimeout(() => {
+            if (gone) return
             answered = true
             resolve()
           }, step.delay)
         }
         // A document that went away runs nothing more: its request never settles for it.
         void unloaded.then(() => {
+          gone = true
           if (answered) return
           this.aborted += 1
         })
