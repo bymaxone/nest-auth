@@ -25,6 +25,17 @@ function thrownBy(run: () => unknown): unknown {
   throw new Error('expected the call to throw')
 }
 
+/** The whole refusal for a hooks provider that is not a singleton; it tells the host what to do. */
+const SINGLETON_MESSAGE =
+  '[BymaxAuthModule] BYMAX_AUTH_HOOKS must be a singleton provider: it is request scoped, ' +
+  'transient, or depends on a provider that is. Read per-request data from the HookContext ' +
+  'argument, or from an AsyncLocalStorage that your own middleware fills.'
+
+/** The whole refusal for a read made while the providers are still being built. */
+const NOT_READY_MESSAGE =
+  '[BymaxAuthModule] BYMAX_AUTH_HOOKS is not ready: the hooks are not available while the ' +
+  'providers are still being built, so a provider factory must not call a library service.'
+
 function refOver(get: jest.Mock): AuthHooksRef {
   return new AuthHooksRef(stubOf<ModuleRef>({ get }))
 }
@@ -83,6 +94,7 @@ describe('AuthHooksRef', () => {
 
     expect(() => ref.onApplicationBootstrap()).toThrow(/BYMAX_AUTH_HOOKS must be a singleton/)
     expect(thrownBy(() => ref.get())).toHaveProperty('cause', cause)
+    expect(thrownBy(() => ref.get())).toHaveProperty('message', SINGLETON_MESSAGE)
   })
 
   // Scenario: the binding answers nothing, as a provider still being built does, then the providers
@@ -91,6 +103,7 @@ describe('AuthHooksRef', () => {
     const ref = refOver(jest.fn().mockReturnValue(undefined))
 
     expect(() => ref.get()).toThrow(/BYMAX_AUTH_HOOKS is not ready/)
+    expect(thrownBy(() => ref.get())).toHaveProperty('message', NOT_READY_MESSAGE)
     ref.onModuleInit()
     expect(ref.get()).toBeNull()
     expect(() => ref.onApplicationBootstrap()).not.toThrow()
