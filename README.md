@@ -1003,16 +1003,16 @@ available the script still refreshes under the lock and only loses the skip.
   the first request longer than the grace window before it rotates the token, the extra one
   is read first and the held one is then a replay. No extra presentation is made after the latest
   moment (the window minus 2 seconds, or two thirds of a short window), so a tab that arrives
-  after it gets none; the same holds with a window below 3 seconds or without `localStorage`. One case is known to remain: the holder is closed, the next holder is slow, and an
-  extra presentation follows, which makes three presentations of one cookie. The extra presentation
-  also uses the one more presentation the window allows.
+  after it gets none; the same holds with a window below 3 seconds or without `localStorage`. Two
+  cases are known to remain, and both make three presentations of one cookie: the holder is closed,
+  the next holder is slow, and an extra presentation follows; or the holder's request and the extra
+  presentation are both refused and the holder's tab is closed, so the next holder presents once
+  more. The extra presentation also uses the one more presentation the window allows.
 - A refresh that never answers keeps the holder on the blank page with no deadline: the script's
   request has no timeout of its own, so the browser's or the server's decides. The tabs queued
   behind it leave after the extra presentation succeeds, and otherwise stay until it is decided.
   The same holds when the holder was refused and the extra presentation never answers: every tab
-  waits for it (600 seconds in the test harness, with no answer at all).
-- When the holder's request and the extra presentation are both refused and the holder's tab is
-  closed, the next holder presents once more, which makes three presentations of one cookie.
+  waits for it.
 - A host rate limit on `silent-refresh` counts the page, the script and the plain request of one
   navigation separately.
 - A script request that connects and never answers keeps the browser's load event from firing, and

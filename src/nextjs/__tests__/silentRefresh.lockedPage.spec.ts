@@ -218,37 +218,40 @@ describe.each([
     expect(Number(origin.storage.get(SKIP_KEY))).toBeGreaterThan(0)
   })
 
-  it('lets the second tab skip only when the first succeeded after the second started', async () => {
-    const origin = new Origin()
-    origin.refreshDelay = 5
-    const first = origin.tab({ script })
-    const second = origin.tab({ script })
-    first.run()
-    await new Promise((resolve) => setTimeout(resolve, 2))
-    second.run()
-    await new Promise((resolve) => setTimeout(resolve, 30))
-    await settle()
-    expect(origin.refreshes).toBe(1)
-    expect(first.replaced).toEqual(['/dashboard'])
-    expect(second.replaced).toEqual(['/dashboard'])
-  })
+  describe('with the clock under the test', () => {
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
 
-  it('does not skip after a failed refresh in the first tab', async () => {
-    const origin = new Origin()
-    origin.refreshStatus = 401
-    origin.refreshDelay = 5
-    const first = origin.tab({ script })
-    const second = origin.tab({ script })
-    first.run()
-    await new Promise((resolve) => setTimeout(resolve, 2))
-    second.run()
-    await new Promise((resolve) => setTimeout(resolve, 40))
-    await settle()
-    expect(origin.refreshes).toBe(2)
-    expect(origin.storage.has(SKIP_KEY)).toBe(false)
-    const plain = '/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'
-    expect(first.replaced).toEqual([plain])
-    expect(second.replaced).toEqual([plain])
+    it('lets the second tab skip only when the first succeeded after the second started', async () => {
+      const origin = new Origin()
+      origin.refreshDelay = 5
+      const first = origin.tab({ script })
+      const second = origin.tab({ script })
+      first.run()
+      await jest.advanceTimersByTimeAsync(2)
+      second.run()
+      await jest.advanceTimersByTimeAsync(30)
+      expect(origin.refreshes).toBe(1)
+      expect(first.replaced).toEqual(['/dashboard'])
+      expect(second.replaced).toEqual(['/dashboard'])
+    })
+
+    it('does not skip after a failed refresh in the first tab', async () => {
+      const origin = new Origin()
+      origin.refreshStatus = 401
+      origin.refreshDelay = 5
+      const first = origin.tab({ script })
+      const second = origin.tab({ script })
+      first.run()
+      await jest.advanceTimersByTimeAsync(2)
+      second.run()
+      await jest.advanceTimersByTimeAsync(40)
+      expect(origin.refreshes).toBe(2)
+      expect(origin.storage.has(SKIP_KEY)).toBe(false)
+      const plain = '/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'
+      expect(first.replaced).toEqual([plain])
+      expect(second.replaced).toEqual([plain])
+    })
   })
 
   it.each([

@@ -103,12 +103,15 @@ describe.each([
     it('is not tried by a tab that holds the lock, which leaves it to a waiter', async () => {
       const origin = new Origin()
       origin.grantDelay = 1_000
-      origin.script = [REFUSED(1_000), NEVER, OK(100)]
+      origin.script = [NEVER, NEVER, OK(100)]
       const [first, holder, waiter] = tabs(origin, 3)
       first?.run()
       holder?.run()
+      await elapse(2_000)
+      first?.close()
+      await elapse(9_000)
       waiter?.run()
-      await elapse(14_000)
+      await elapse(3_000)
       expect(senders(origin)).toEqual([1, 2, 3])
       expect(waiter?.replaced).toEqual(['/dashboard'])
     })
@@ -165,7 +168,7 @@ describe.each([
     })
   })
 
-  describe('a waiter that was never told a clock', () => {
+  describe('a tab that is leaving, and lock requests that are rejected', () => {
     it('is not sent through the plain route a second time after it left with a success', async () => {
       const origin = new Origin()
       origin.script = [REFUSED(12_000), OK(100)]
