@@ -217,3 +217,29 @@ export interface AuthEventsConfig {
   /** The most rows one export returns. */
   maxExportRows: number
 }
+
+/** The parameters of a purge of one tenant's events. */
+export interface PurgeAuthEventsInput {
+  /** The tenant to purge; `''` is the platform plane, which no tenant owns. */
+  tenantId: string
+  /** An ISO-8601 instant, not in the future: the events older than it are deleted. */
+  before: string
+  /** The most events to delete: 1 to 10,000. Call again for the rest. */
+  limit: number
+}
+
+/** The parameters of a purge across every tenant and the platform plane. */
+export interface PurgeAuthEventsAcrossTenantsInput {
+  /** An ISO-8601 instant, not in the future: the events older than it are deleted. */
+  before: string
+  /** The most events to delete: 1 to 10,000. Call again for the rest. */
+  limit: number
+}
+
+/** What a purge did. */
+export interface PurgeAuthEventsResult {
+  /** How many events were deleted. */
+  deleted: number
+  /** `true` when fewer than `limit` went, so no event older than `before` remains in the scope. */
+  isComplete: boolean
+}

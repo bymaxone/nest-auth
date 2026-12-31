@@ -39,6 +39,8 @@ import { openCursor, sealCursor } from './auth-events-admin-cursor'
 import type { EventScope } from './auth-events-admin-cursor'
 import { readEventQuery } from './auth-events-admin-input'
 import type { EventQuery } from './auth-events-admin-input'
+import { purgeEvents, readPurgeQuery } from './auth-events-admin-purge'
+import type { PurgeDeps } from './auth-events-admin-purge'
 import { projectAcrossPage, projectPage } from './auth-events-admin-rows'
 import type { ProjectedPage } from './auth-events-admin-rows'
 import { readStore } from './auth-events-admin-store-read'
@@ -54,7 +56,10 @@ import type {
   CountAuthEventsByIpInput,
   CountAuthEventsInput,
   ListAuthEventsAcrossTenantsInput,
-  ListAuthEventsInput
+  ListAuthEventsInput,
+  PurgeAuthEventsAcrossTenantsInput,
+  PurgeAuthEventsInput,
+  PurgeAuthEventsResult
 } from './auth-events-admin.types'
 
 /** The audit action of a read of the log. */
@@ -295,6 +300,55 @@ export class AuthEventsAdminService {
     const query = this.countQuery(params, { across: true, byIp: true })
     const auditActor = assertActor(actor, { platformOnly: true })
     return countAddresses(this.countDeps(), query, auditActor, acrossWhere(query))
+  }
+
+  /**
+   * Deletes the events of one tenant, or of the platform plane (`tenantId: ''`), older than `before`, at most `limit` of them.
+   * Only a platform actor may call. The purge is audited as `auth.events.purged`: nothing is deleted unless `requested` is
+   * recorded, and a purge whose outcome the service cannot tell is recorded as `failed` with `outcomeUnknown` and never retried.
+   *
+   * @param params - The tenant, the boundary and the limit.
+   * @param actor - The caller: a platform actor.
+   * @returns How many events went, and whether none older remain.
+   * @throws {@link AuthException} `auth.validation` for a malformed parameter or actor; `auth.forbidden` for a dashboard actor
+   *   and the system caller; `auth.feature_not_configured` when `events.enabled` is off or no repository is bound;
+   *   `auth.audit_unavailable` or `auth.audit_failed` when the audit hook is missing or fails; `auth.service_unavailable` when
+   *   the store throws, answers something other than a count from zero to `limit` or does not answer within `timeoutMs`.
+   */
+  async purgeEvents(
+    params: PurgeAuthEventsInput,
+    actor: AdminActorInput
+  ): Promise<PurgeAuthEventsResult> {
+    const query = readPurgeQuery(params, false, Date.now())
+    const auditActor = assertActor(actor, { platformOnly: true })
+    return purgeEvents(this.purgeDeps(), query, auditActor)
+  }
+
+  /**
+   * Deletes the events of every tenant and the platform plane older than `before`, at most `limit` of them. Only a platform
+   * actor may call.
+   *
+   * @param params - The boundary and the limit.
+   * @param actor - The caller: a platform actor.
+   * @returns How many events went, and whether none older remain.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.purgeEvents}.
+   */
+  async purgeEventsAcrossTenants(
+    params: PurgeAuthEventsAcrossTenantsInput,
+    actor: AdminActorInput
+  ): Promise<PurgeAuthEventsResult> {
+    const query = readPurgeQuery(params, true, Date.now())
+    const auditActor = assertActor(actor, { platformOnly: true })
+    return purgeEvents(this.purgeDeps(), query, auditActor)
+  }
+
+  /** What a purge needs: the store, once the log is known to be on, the audit runner and the timeout. */
+  private purgeDeps(): PurgeDeps {
+    return {
+      store: this.requireStore(),
+      audit: this.audit,
+      timeoutMs: this.options.events.timeoutMs
+    }
   }
 
   /** Validates a count against the window and the types this host records. */
