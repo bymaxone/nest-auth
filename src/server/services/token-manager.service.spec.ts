@@ -3,7 +3,6 @@ import { createHash, createHmac } from 'node:crypto'
 import { Logger } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { Test } from '@nestjs/testing'
-
 import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES, AUTH_ERROR_MESSAGES } from '../errors/auth-error-codes'
@@ -13,6 +12,7 @@ import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { TokenManagerService } from './token-manager.service'
 import { eventOf, eventsReceived, expectEvent, serialized } from '../__tests__/log-events'
 import { verifyOptions } from '../__tests__/dependency-shadows'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 // ---------------------------------------------------------------------------
 // Test doubles
@@ -159,7 +159,7 @@ describe('TokenManagerService', () => {
         { provide: JwtService, useValue: mockJwtService },
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+        hooksRefProvider(mockHooks)
       ]
     }).compile()
 
@@ -794,7 +794,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       armLiveRotation()
@@ -1145,7 +1145,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       const bornAt = new Date(Date.now() - 31 * 86_400_000).toISOString()
@@ -1194,7 +1194,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
 
@@ -1240,7 +1240,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
 
@@ -1284,7 +1284,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       const bornAt = new Date(Date.now() - 29 * 86_400_000).toISOString()
@@ -1324,7 +1324,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       // Pinned: real time advances between building the record and reading it, which would
@@ -1372,7 +1372,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       const session = JSON.stringify({
@@ -2015,7 +2015,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       const bornAt = new Date(Date.now() - 31 * 86_400_000).toISOString()
@@ -2277,7 +2277,7 @@ describe('TokenManagerService', () => {
             }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       armLivePlatformRotation()
@@ -2529,7 +2529,7 @@ describe('TokenManagerService', () => {
             useValue: { ...mockOptions, jwt: { ...mockOptions.jwt, ...binding } }
           },
           { provide: AuthRedisService, useValue: mockRedis },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       return module.get(TokenManagerService)

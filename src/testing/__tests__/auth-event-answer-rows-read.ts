@@ -5,7 +5,18 @@
  * @layer Testing
  */
 
+import { AUTH_EVENT_VOCABULARY } from '../../server/constants/auth-events'
 import type { Perturbation } from './auth-event-probes'
+
+/**
+ * The zero-based index of the store call that reads back what `append.every-type` wrote, which follows
+ * one append per type and reason the vocabulary table holds. Derived from the table so a type added
+ * there moves it.
+ */
+const EVERY_TYPE_READ = Object.values(AUTH_EVENT_VOCABULARY).reduce<number>(
+  (count, reasons) => count + Math.max(1, reasons.length),
+  0
+)
 
 /** A case, the answer to alter and the message that follows. */
 export interface AnswerRow {
@@ -157,22 +168,22 @@ export const READ_ANSWERS: readonly AnswerRow[] = [
   },
   {
     name: 'append.every-type',
-    at: { call: 32, kind: 'empty-rows' },
+    at: { call: EVERY_TYPE_READ, kind: 'empty-rows' },
     message: 'a login event must be returned'
   },
   {
     name: 'append.every-type',
-    at: { call: 32, kind: 'drop-first' },
+    at: { call: EVERY_TYPE_READ, kind: 'drop-first' },
     message: 'a unlock event must be returned'
   },
   {
     name: 'append.every-type',
-    at: { call: 32, kind: 'first:type:text' },
+    at: { call: EVERY_TYPE_READ, kind: 'first:type:text' },
     message: 'type came back as "perturbed", stored as "unlock"'
   },
   {
     name: 'append.every-type',
-    at: { call: 32, kind: 'first:reason:text' },
+    at: { call: EVERY_TYPE_READ, kind: 'first:reason:text' },
     message: 'reason came back as "perturbed", stored as null'
   },
   {

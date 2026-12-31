@@ -45,6 +45,23 @@ function need<M extends DirectoryMethod>(
   >
 }
 
+/** Follows a read's cursor to its end and returns every row, so no case assumes a page is full. */
+async function walkPages(
+  read: (
+    cursor: string | undefined
+  ) => Promise<{ items: WorkspaceDirectoryRow[]; nextCursor: string | null }>
+): Promise<WorkspaceDirectoryRow[]> {
+  const rows: WorkspaceDirectoryRow[] = []
+  let cursor: string | undefined
+  for (let pages = 0; pages < 50; pages += 1) {
+    const page = await read(cursor)
+    rows.push(...page.items)
+    if (page.nextCursor === null) return rows
+    cursor = page.nextCursor
+  }
+  throw new Error('a list never ended: 50 pages and a cursor still returned')
+}
+
 /** Reads every page of a tenant list. */
 async function listAll(
   k: CaseKit,
@@ -53,21 +70,15 @@ async function listAll(
   limit = PAGE
 ): Promise<WorkspaceDirectoryRow[]> {
   const list = need(k, 'list')
-  const rows: WorkspaceDirectoryRow[] = []
-  let cursor: string | undefined
-  for (let pages = 0; pages < 50; pages += 1) {
-    const page = await list({
+  return walkPages((cursor) =>
+    list({
       tenantId,
       ownerRole: k.ownerRole,
       limit,
       ...extra,
       ...(cursor === undefined ? {} : { cursor })
     })
-    rows.push(...page.items)
-    if (page.nextCursor === null) return rows
-    cursor = page.nextCursor
-  }
-  throw new Error('a list never ended: 50 pages and a cursor still returned')
+  )
 }
 
 const idsOf = (rows: WorkspaceDirectoryRow[]): string[] => rows.map((r) => r.workspace.id)
@@ -323,14 +334,15 @@ async function acrossFilters(k: CaseKit): Promise<void> {
   await moveTo(k, c.ref, 'suspended')
   const read = async (extra: Partial<ListWorkspacesParams>, only = [a, b]): Promise<string[][]> =>
     keysOf(
-      (
-        await listAcross({
+      await walkPages((cursor) =>
+        listAcross({
           ownerRole: k.ownerRole,
           limit: 100,
           tenantIds: only.map((w) => w.ref.tenantId),
-          ...extra
+          ...extra,
+          ...(cursor === undefined ? {} : { cursor })
         })
-      ).items
+      )
     )
   const mine = [[a.ref.tenantId, a.ref.workspaceId]]
   expectEqual(

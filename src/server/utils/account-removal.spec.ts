@@ -9,10 +9,11 @@
 import { Logger } from '@nestjs/common'
 
 import { BYMAX_AUTH_ACCOUNT_REMOVAL as ADMIN_TOKEN } from '../../admin/account-removal'
-import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { InvitationService } from '../services/invitation.service'
+import { AuthHooksRef } from './auth-hooks-ref'
 import { ACCOUNT_REMOVAL, BYMAX_AUTH_ACCOUNT_REMOVAL, type AccountRemoval } from './account-removal'
 import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './admin-capabilities'
 
@@ -36,7 +37,16 @@ function bind(
       useFactory: (r: unknown, e: unknown, h: unknown, i: unknown) => AccountRemoval
     }
   ).useFactory
-  return { removal: factory(redis, { settle }, hooks, invitations), settle, redis }
+  return {
+    removal: factory(
+      redis,
+      { settle },
+      hooks == null ? hooks : hooksRefOf(hooks as never),
+      invitations
+    ),
+    settle,
+    redis
+  }
 }
 
 describe('account removal', () => {
@@ -55,7 +65,7 @@ describe('account removal', () => {
     expect(provider.inject).toEqual([
       AuthRedisService,
       AuthEventsRecorder,
-      { token: BYMAX_AUTH_HOOKS, optional: true },
+      { token: AuthHooksRef, optional: true },
       { token: InvitationService, optional: true }
     ])
   })
@@ -76,10 +86,26 @@ describe('account removal', () => {
     })
   })
 
+  // Scenario: sessions ended for a removal. Expected: the sweep stores no row until the caller runs the step it got back; that step stores exactly one sessions_revoked row and raises the store's refusal.
+  it('answers the step that stores one sessions_revoked row and raises its refusal', async () => {
+    const stored = bind(null)
+    const row = await stored.removal.revokeSessions(REF)
+    expect(stored.settle).not.toHaveBeenCalled()
+    await row()
+    expect(stored.settle).toHaveBeenCalledTimes(1)
+    expect(stored.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'sessions_revoked', userId: 'u1', tenantId: 't1' })
+    )
+    const refused = bind(null, jest.fn().mockRejectedValue(new Error('store down')))
+    const refusedRow = await refused.removal.revokeSessions(REF)
+    await expect(refusedRow()).rejects.toThrow('store down')
+    expect(refused.redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+  })
+
   // Scenario: the host has no hooks, and the store refuses the sweep. Expected: no hook is needed, and the refusal reaches the caller.
   it('needs no hooks and surfaces the store refusal', async () => {
     const quiet = bind(undefined)
-    await expect(quiet.removal.revokeSessions(REF)).resolves.toBeUndefined()
+    await expect(quiet.removal.revokeSessions(REF)).resolves.toEqual(expect.any(Function))
     const refused = bind(null)
     refused.redis.revokeSessionsAndBumpEpoch.mockRejectedValue(new Error('down'))
     await expect(refused.removal.revokeSessions(REF)).rejects.toThrow('down')

@@ -41,9 +41,14 @@ export const FOREIGN_SUITES: Readonly<Record<string, string>> = {
  * Whether a recorded code is outside what the fragment declares per operation: a server error,
  * which every operation can answer and the document describes once, or `auth.internal`, the
  * filter's answer for an exception that is not this library's, at whatever status it carried.
+ * A server error an operation declares for itself is not outside it, and is compared.
  */
-function undeclaredByDesign(error: ObservedError): boolean {
-  return error.status >= 500 || error.code === 'auth.internal'
+function undeclaredByDesign(error: ObservedError, declared: DeclaredErrors): boolean {
+  if (error.code === 'auth.internal') return true
+  if (error.status < 500) return false
+  const operation = operationOf(error, declared)
+  const codes = operation === undefined ? undefined : declared[operation]?.[String(error.status)]
+  return codes?.includes(error.code) !== true
 }
 
 /**
@@ -65,6 +70,8 @@ const EVERY_OPERATION: Readonly<Record<string, string>> = {
     'the account-status check is shared by every authenticated route; the suites drive it on some routes, not on each',
   '* 403 auth.account_banned':
     'the account-status check is shared by every authenticated route; the suites drive it on some routes, not on each',
+  '* 403 auth.account_pending_deletion':
+    'the account-state check is shared by the sign-in paths and every route behind `UserStatusGuard`; no end-to-end suite sets a deletion date on a user, so only the unit specs drive it',
   '* 403 auth.email_not_verified':
     'the verification check is shared by every route that requires it; the suites drive it on some routes, not on each',
   '* 429 auth.account_locked':
@@ -190,16 +197,19 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
   ],
   '403 auth.insufficient_role': ['POST /invitations/revoke'],
   '400 auth.mfa_not_enabled': [
+    'POST /account/delete/cancel',
     'POST /mfa/challenge',
     'POST /platform/mfa/challenge',
     'POST /platform/mfa/disable'
   ],
   '401 auth.token_invalid': [
+    'POST /account/delete/cancel',
     'POST /mfa/challenge',
     'POST /platform/mfa/challenge',
     'POST /platform/refresh'
   ],
   '409 auth.mfa_state_conflict': [
+    'POST /account/delete/cancel',
     'POST /mfa/challenge',
     'POST /mfa/disable',
     'POST /mfa/recovery-codes',
@@ -236,6 +246,11 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
     'POST /workspaces/:workspaceId/transfer-ownership'
   ],
   '409 auth.last_owner': ['POST /workspaces/:workspaceId/transfer-ownership'],
+  '409 auth.workspace_status_conflict': [
+    'POST /account/delete',
+    'POST /workspaces/:workspaceId/restore',
+    'POST /workspaces/:workspaceId/schedule-deletion'
+  ],
   '403 auth.mfa_required': ['POST /ws-ticket']
 }
 
@@ -288,7 +303,8 @@ export function compareWireErrors(
   const problems: string[] = []
   const seen = new Set<string>()
   for (const error of observed) {
-    if (Object.hasOwn(FOREIGN_SUITES, baseName(error.suite)) || undeclaredByDesign(error)) continue
+    if (Object.hasOwn(FOREIGN_SUITES, baseName(error.suite)) || undeclaredByDesign(error, declared))
+      continue
     const operation = operationOf(error, declared)
     if (operation === undefined) continue
     const pair = `${operation} ${error.status} ${error.code}`

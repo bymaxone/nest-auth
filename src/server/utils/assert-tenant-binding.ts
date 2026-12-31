@@ -7,8 +7,10 @@
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { isServiceUnavailable } from '../redis/redis-outage'
 import { handshakeRequest } from './handshake-request'
 import type { HandshakeLike } from './handshake-request'
+import { isRegistryUnavailable } from './is-registry-unavailable'
 import { pinned } from './settle'
 
 /**
@@ -32,14 +34,17 @@ export function tenantBindingEnforced(
  * The resolver is handed {@link handshakeRequest}, which carries only `headers`, `url` and
  * `hostname`. Anything it cannot answer from those (it throws, or returns something other than
  * `tenantId`, including nothing) is a refusal: a binding that cannot be evaluated must not admit.
- * Surfaced as `TOKEN_INVALID`, as on HTTP, to open no oracle.
+ * Surfaced as `TOKEN_INVALID`, as on HTTP, to open no oracle. The one exception is
+ * `auth.tenant_registry_unavailable` and `auth.service_unavailable`: the registry or Redis could not
+ * answer, which is a 503 the caller can retry, so it is rethrown as it is.
  *
  * A no-op when {@link tenantBindingEnforced} is false.
  *
  * @param options - Resolved module options.
  * @param handshake - The connecting request: a handshake, or any object with `headers` and `url`.
  * @param tenantId - The tenant the credential was issued for.
- * @throws AuthException `TOKEN_INVALID` on a mismatch or a resolver that cannot answer.
+ * @throws AuthException `TOKEN_INVALID` on a mismatch or a resolver that cannot answer; the 503 of an
+ *   outage of the tenant registry or of Redis, unchanged.
  */
 export async function assertTenantBinding(
   options: Pick<ResolvedOptions, 'enforceTenantBinding' | 'tenantIdResolver' | 'isTrustedProxy'>,
@@ -51,7 +56,9 @@ export async function assertTenantBinding(
   let requestTenant: string
   try {
     requestTenant = await pinned(resolver(handshakeRequest(handshake, options.isTrustedProxy)))
-  } catch {
+  } catch (error: unknown) {
+    // An outage of the registry or of Redis is a 503 the caller can retry, not a credential to call invalid.
+    if (isRegistryUnavailable(error) || isServiceUnavailable(error)) throw error
     throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
   }
   if (requestTenant !== tenantId) {

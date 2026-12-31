@@ -28,6 +28,7 @@ import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 jest.mock('../utils/remove-session', () => ({ removeStoredSession: jest.fn() }))
 
@@ -89,7 +90,7 @@ async function build(sessionsEnabled: boolean, verificationRequired = false): Pr
       { provide: BYMAX_AUTH_OPTIONS, useValue: options },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-      { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+      hooksRefProvider(mockHooks),
       { provide: PasswordService, useValue: {} },
       { provide: TokenManagerService, useValue: mockTokenManager },
       { provide: BruteForceService, useValue: {} },

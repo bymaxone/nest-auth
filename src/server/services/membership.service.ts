@@ -5,9 +5,13 @@
  * @layer Service
  */
 
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Optional } from '@nestjs/common'
 
-import { GUARDED_MEMBERSHIP_REPOSITORY, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import {
+  BYMAX_AUTH_OPTIONS,
+  GUARDED_MEMBERSHIP_REPOSITORY,
+  GUARDED_USER_REPOSITORY
+} from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -22,6 +26,7 @@ import type {
   MembershipWithWorkspace,
   RemovedMembership
 } from '../interfaces/membership-repository.interface'
+import type { IUserRepository } from '../interfaces/user-repository.interface'
 import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
 import type { AuthWorkspace, WorkspaceRef } from '../interfaces/workspace-repository.interface'
 import { mapBounded } from '../utils/bounded-all'
@@ -134,7 +139,11 @@ export class MembershipService {
     @Inject(GUARDED_MEMBERSHIP_REPOSITORY) private readonly memberships: IMembershipRepository,
     @Inject(WorkspaceAccessService) private readonly access: WorkspaceAccessService,
     @Inject(WorkspaceEventsService) private readonly events: WorkspaceEventsService,
-    @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions
+    @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions,
+    // Read to refuse a hand-over to an account whose deletion is scheduled; without it that check is skipped.
+    @Inject(GUARDED_USER_REPOSITORY)
+    @Optional()
+    private readonly users: IUserRepository | null = null
   ) {
     if (options.workspaces === undefined) {
       throw new Error('[BymaxAuthModule] MembershipService needs workspaces.enabled.')
@@ -278,8 +287,9 @@ export class MembershipService {
    *
    * Refuses while the account is the only owner of an active or suspended workspace, so the host can
    * transfer ownership or schedule deletion first. A workspace pending deletion does not block:
-   * no one can finalize it early, so the owner's membership there is removed too, the workspace can
-   * no longer be restored, and the host's finalize job deletes it when its grace period ends.
+   * no one can finalize it early, so the owner's membership there is removed too. A co-owner can still
+   * restore it; when the removed account was the only owner no member can (an operator can: it returns
+   * `active`, ownerless), and the finalize job deletes it after its grace.
    *
    * @param tenantId - The account's tenant.
    * @param userId - The account.
@@ -349,7 +359,8 @@ export class MembershipService {
    * @throws {AuthException} `auth.validation` for a role outside the hierarchy,
    *   `auth.insufficient_workspace_role` when the actor would grant or change above their own role,
    *   `auth.workspace_not_found` for a member who is not active, `auth.last_owner` when it would
-   *   leave the workspace without an owner.
+   *   leave the workspace without an owner; `auth.validation` naming `userId` when the role is the
+   *   owner role and the member's account is scheduled for deletion, as a hand-over refuses it.
    */
   async changeRole(
     ref: WorkspaceRef,
@@ -374,6 +385,9 @@ export class MembershipService {
       await pinned(this.access.invalidateMembership({ ...ref, userId }))
       return
     }
+    // Only a role that really changes: a member who already holds the owner role and later
+    // schedules a deletion keeps the retry above.
+    if (role === ownerRole) await pinned(this.assertNotPendingDeletion(ref, userId))
 
     const event = {
       type: 'member.role_changed' as const,
@@ -453,6 +467,10 @@ export class MembershipService {
    * tenant, and the giver's demotion is part of the same write, so there is never a moment with no
    * owner or with the giver demoted and the receiver not yet promoted.
    *
+   * The refusal of a receiver whose own deletion is scheduled is judged before the write, so a
+   * schedule that lands in between can leave a scheduled owner; the final deletion then answers
+   * `blocked` and waits for the workspace to be settled.
+   *
    * @param ref - The workspace.
    * @param actor - The owner handing it over, with the role they hold.
    * @param toUserId - The active member who becomes an owner.
@@ -507,7 +525,8 @@ export class MembershipService {
    *
    * @param ref - The workspace.
    * @param toUserId - The member who would become an owner.
-   * @throws {AuthException} `auth.validation` naming `userId` for a member who is absent or not active.
+   * @throws {AuthException} `auth.validation` naming `userId` for a member who is absent or not
+   *   active, or whose account is scheduled for deletion.
    */
   async assertTransferTarget(ref: WorkspaceRef, toUserId: string): Promise<void> {
     const target = ownMembership(
@@ -516,6 +535,24 @@ export class MembershipService {
       toUserId
     )
     if (target?.status !== 'active') throw invalid('userId', 'userId must be an active member')
+    await pinned(this.assertNotPendingDeletion(ref, toUserId))
+  }
+
+  /**
+   * Refuses a hand-over to an account whose deletion is scheduled: the account is about to leave,
+   * and it would be left holding a workspace nobody can sign in to run.
+   *
+   * @param ref - The workspace.
+   * @param toUserId - The member who would become an owner.
+   * @throws {AuthException} `auth.validation` naming `userId`.
+   */
+  private async assertNotPendingDeletion(ref: WorkspaceRef, toUserId: string): Promise<void> {
+    if (this.users === null) return
+    const row = await pinned(this.users.findById({ id: toUserId, tenantId: ref.tenantId }))
+    const due = row?.deletionScheduledAt
+    if (due !== undefined && due !== null) {
+      throw invalid('userId', 'userId cannot receive the ownership of this workspace')
+    }
   }
 
   /**

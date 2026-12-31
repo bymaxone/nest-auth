@@ -10,12 +10,14 @@
 
 import { Logger } from '@nestjs/common'
 
+import { pendingAppend } from './__tests__/pending-append'
 import { AccountDeletionService } from './account-deletion.service'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'test-hmac-key'
 
@@ -71,15 +73,15 @@ let events: { settle: jest.Mock }
 let invitations: { withdrawInvitationFor: jest.Mock }
 let hooks: IAuthHooks | null
 
-function build(): AccountDeletionService {
+function build(accountDeletion = { graceDays: 0 }): AccountDeletionService {
   return new AccountDeletionService(
-    { hmacKey: HMAC_KEY } as never,
+    { hmacKey: HMAC_KEY, accountDeletion } as never,
     userRepo as never,
     redis as never,
     reauthentication as never,
     accountStatus as never,
     otp as never,
-    hooks,
+    hooksRefOf(hooks),
     memberships as never,
     mfa as never,
     undefined,
@@ -96,6 +98,11 @@ async function errorOf(promise: Promise<unknown>): Promise<unknown> {
     return (err as AuthException).getResponse()
   }
   return undefined
+}
+
+/** The type of every event handed to the recorder, in the order it was handed over. */
+function typesSettled(): string[] {
+  return events.settle.mock.calls.map((call) => (call[0] as { type: string }).type)
 }
 
 /** Lets the detached hook run. */
@@ -173,6 +180,23 @@ describe('AccountDeletionService', () => {
     it('boots when the repository implements delete', () => {
       expect(() => build().onModuleInit()).not.toThrow()
     })
+
+    it('asks for the scheduling methods only when the grace period is above zero', () => {
+      expect(() => build({ graceDays: 0 }).onModuleInit()).not.toThrow()
+      expect(() => build({ graceDays: 7 }).onModuleInit()).toThrow(
+        /requires the user repository to implement scheduleDeletion, cancelScheduledDeletion, and beginDeletion/
+      )
+    })
+
+    it('boots with a grace period when the repository schedules', () => {
+      Object.assign(userRepo, {
+        scheduleDeletion: jest.fn(),
+        cancelScheduledDeletion: jest.fn(),
+        beginDeletion: jest.fn()
+      })
+
+      expect(() => build({ graceDays: 7 }).onModuleInit()).not.toThrow()
+    })
   })
 
   describe('deleteAccount', () => {
@@ -193,6 +217,8 @@ describe('AccountDeletionService', () => {
         'delete',
         'revokeSessionsAndBumpEpoch',
         'invalidate',
+        'settle',
+        'settle',
         'settle'
       ])
     })
@@ -508,7 +534,7 @@ describe('AccountDeletionService', () => {
     it('records one account_deleted event after the row is removed', async () => {
       await build().deleteAccount(CALLER, 'right', CONTEXT)
 
-      expect(events.settle).toHaveBeenCalledTimes(1)
+      expect(typesSettled()).toEqual(['account_deleted', 'sessions_revoked', 'sessions_revoked'])
       expect(events.settle).toHaveBeenCalledWith({
         type: 'account_deleted',
         plane: 'dashboard',
@@ -531,13 +557,31 @@ describe('AccountDeletionService', () => {
       expect(hooks?.afterAccountDeletion).toHaveBeenCalledTimes(1)
     })
 
-    // Scenario: the row cannot be removed. Expected: no event is recorded.
-    it('records no event when the row cannot be removed', async () => {
+    // Scenario: the store never answers. Expected: the row is removed, the cache dropped and the
+    // hook told while the first append is pending; the call then resolves.
+    it('removes the row and tells the hook without waiting for the append', async () => {
+      const pending = pendingAppend()
+      events.settle = pending.append
+
+      const call = build().deleteAccount(CALLER, 'right', CONTEXT)
+      await pending.reached()
+
+      expect(steps.slice(-3)).toEqual(['delete', 'revokeSessionsAndBumpEpoch', 'invalidate'])
+      await flush()
+      expect(hooks?.afterAccountDeletion).toHaveBeenCalledTimes(1)
+      pending.release()
+      await expect(call).resolves.toBeUndefined()
+      expect(typesSettled()).toEqual(['account_deleted', 'sessions_revoked', 'sessions_revoked'])
+    })
+
+    // Scenario: the row cannot be removed. Expected: no account_deleted row, the first sweep's row
+    // stored once, and the failure answered.
+    it('stores no account_deleted row and one sweep row when the row cannot be removed', async () => {
       userRepo.delete?.mockRejectedValue(new Error('db down'))
 
       await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toThrow('db down')
 
-      expect(events.settle).not.toHaveBeenCalled()
+      expect(typesSettled()).toEqual(['sessions_revoked'])
     })
 
     it('neither logs nor tells afterAccountDeletion when the row cannot be removed', async () => {
@@ -564,7 +608,7 @@ describe('AccountDeletionService', () => {
       reauthentication as never,
       accountStatus as never,
       otp as never,
-      hooks,
+      hooksRefOf(hooks),
       memberships as never,
       mfa as never
     )

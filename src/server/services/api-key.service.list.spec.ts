@@ -18,6 +18,7 @@ import {
 } from './__tests__/api-key-fixtures'
 import type { IssuedApiKey, ListApiKeysParams } from './api-key.service'
 import type { AuthApiKey } from '../interfaces/api-key-repository.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const DAY = 86_400_000
@@ -47,7 +48,7 @@ function build(rows: AuthApiKey[] = [ACTIVE, EXPIRED, REVOKED, REVOKED_AND_EXPIR
 } {
   const repo = new ListingApiKeyRepository(rows.map((row) => ({ ...row })))
   const clock = new FakeClock()
-  return { service: new ApiKeyService(repo, clock, makeOptions()), repo, clock }
+  return { service: new ApiKeyService(repo, clock, makeOptions(), hooksRefOf(null)), repo, clock }
 }
 
 async function refusal(promise: Promise<unknown>): Promise<AuthException> {
@@ -64,7 +65,8 @@ describe('ApiKeyService.list', () => {
     const service = new ApiKeyService(
       new LimitingApiKeyRepository([makeRow()]),
       new FakeClock(),
-      makeOptions()
+      makeOptions(),
+      hooksRefOf(null)
     )
     const error = await refusal(service.list({}))
     expect(error.getStatus()).toBe(501)

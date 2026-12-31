@@ -348,8 +348,10 @@ export interface IMembershipRepository {
    * `ownerRole` holder of a workspace that is not `pending_deletion` or `deleted`, nothing is
    * removed, no audit row is written and the answer names those workspaces. A workspace pending
    * deletion does not block: no one can finalize it early, and its owner must not wait out the
-   * grace period to delete their account. Removing the owner's membership there means the
-   * workspace can no longer be restored, and it is deleted when its grace period ends.
+   * grace period to delete their account. Removing the owner's membership there leaves a co-owner
+   * able to restore it; when the account was the only owner no member can, an operator
+   * still can while the grace period runs (restoring it brings it back `active` with no owner),
+   * and it is deleted when the grace period ends.
    *
    * @param params - The tenant, the account, the owner role and the event template.
    * @returns The removed memberships, or `'last_owner'` with the ids of the workspaces that block.

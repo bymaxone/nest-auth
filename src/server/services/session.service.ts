@@ -1,10 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
-import {
-  BYMAX_AUTH_HOOKS,
-  BYMAX_AUTH_OPTIONS,
-  GUARDED_USER_REPOSITORY
-} from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { sessionId } from '../constants/session-id'
 import { sessionIndexKey } from '../constants/user-keys'
@@ -13,7 +9,6 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type {
   HookContext,
-  IAuthHooks,
   SessionRevocationReason,
   SessionsRevokedEvent
 } from '../interfaces/auth-hooks.interface'
@@ -22,6 +17,7 @@ import type { IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent, logHook, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { parseJson, stringifyJson } from '../utils/captured-builtins'
 import { describeChannelStatus } from '../utils/describe-error'
 import { evictSessions } from '../utils/evict-sessions'
@@ -35,10 +31,18 @@ import {
 } from '../utils/remove-session'
 import { throwIfRequestCut } from '../utils/request-deadline'
 import { runDetached } from '../utils/run-detached'
+import { endUnhanded, readSessionAges } from '../utils/session-ages'
 import { parseUserAgent, type StoredSessionDetail } from '../utils/session-detail'
-import { announceSessionsRevoked, revokeSparingOne } from '../utils/session-revocation'
+import {
+  announceSessionsRevoked,
+  raiseRefusal,
+  recordSessionsRevoked,
+  revokeOtherSessions,
+  type RevocationRefusal
+} from '../utils/session-revocation'
 import { allOf, awaiting, checked, detached, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst } from '../utils/settle-writes'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { readListedSession } from './session-listing'
 
 // ---------------------------------------------------------------------------
@@ -47,9 +51,6 @@ import { readListedSession } from './session-listing'
 
 /** Maximum stored IP length — IPv6 max is 45 characters. Truncated before Redis storage. */
 const MAX_IP_LENGTH = 45
-
-/** How many times the sweep that spares one session resolves it again after it was rotated away. */
-const KEPT_SESSION_ATTEMPTS = 3
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -192,9 +193,16 @@ export class SessionService {
   constructor(
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
-    @Inject(AuthRedisService) private readonly redis: AuthRedisService
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
+    @Inject(AuthRedisService) private readonly redis: AuthRedisService,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  private get hooks(): ReturnType<AuthHooksRef['get']> {
+    return this.hooksRef.get()
+  }
 
   // ---------------------------------------------------------------------------
   // Public API
@@ -216,6 +224,10 @@ export class SessionService {
    * the just-issued token from eviction candidates. If this method is called
    * before the SET member is committed, the limit check will see one fewer
    * session than actually exists, allowing a permanent extra session.
+   *
+   * With `events.mode: 'required'`, a refused eviction row answers 503 once the older sessions
+   * are ended and the new one removed (a failed removal is logged and the session expires on
+   * its own); `onNewSession` does not fire.
    *
    * @param params - See {@link CreateSessionParams}.
    * @returns The SHA-256 hash of `rawRefreshToken` used as the session key.
@@ -351,7 +363,9 @@ export class SessionService {
    */
   async revokeSession({ userId, tenantId, sessionHash }: RevokeSessionParams): Promise<void> {
     const session = { userId, tenantId, sessionHash }
-    await pinned(endStoredSession(this.redis, this.options, session, this.announceEnded(session)))
+    raiseRefusal(
+      await pinned(endStoredSession(this.redis, this.options, session, this.announceEnded(session)))
+    )
   }
 
   /**
@@ -369,8 +383,10 @@ export class SessionService {
     const session = { userId, tenantId, sessionHash }
     const bump = (): Promise<unknown> =>
       this.redis.bumpUserTokenEpoch(userId, tenantId, 'dashboard')
-    await pinned(
-      endStoredSession(this.redis, this.options, session, this.announceEnded(session), bump)
+    raiseRefusal(
+      await pinned(
+        endStoredSession(this.redis, this.options, session, this.announceEnded(session), bump)
+      )
     )
   }
 
@@ -460,18 +476,19 @@ export class SessionService {
     assertTenant(tenantId)
     assertSessionHash(currentSessionHash, 'currentSessionHash')
 
-    // The kept session can rotate between resolving it and the script, which then sees it gone and
-    // writes nothing; resolving again follows it to its successor.
-    for (let attempt = 0; attempt < KEPT_SESSION_ATTEMPTS; attempt++) {
-      const members = await pinned(this.redis.smembers(this.indexKey(userId, tenantId)))
-      const keptHash = await pinned(this.resolveLiveMember(members, currentSessionHash))
-      const done = await pinned(revokeSparingOne(this.redis, userId, tenantId, keptHash))
-      if (done !== null) {
-        this.announce({ userId, tenantId, reason, sessionIds: done.revoked })
-        return
-      }
-    }
-    throw new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
+    const row = await pinned(
+      revokeOtherSessions(
+        {
+          redis: this.redis,
+          hooks: this.hooks,
+          logger: this.logger,
+          events: this.events,
+          resolveKept: (sessionHash) => this.resolveLiveSession({ userId, tenantId, sessionHash })
+        },
+        { userId, tenantId, currentSessionHash, reason }
+      )
+    )
+    await pinned(row())
   }
 
   /**
@@ -656,9 +673,9 @@ export class SessionService {
    * **TOCTOU caveat:** The SMEMBERS read, sd: lookups, and DEL/SREM operations are
    * not atomic. Under high concurrency two simultaneous logins for the same user
    * may both observe the SET before the other's session is committed, allowing a
-   * transient overshoot of 1 extra session per concurrent login pair. A fully atomic
-   * A fully atomic Lua implementation is used in `rotateSession`. The practical
-   * risk is low for most `defaultMaxSessions` values (≥ 2).
+   * transient overshoot of 1 extra session per concurrent login pair. A fully atomic Lua
+   * implementation is used in `rotateSession`. The practical risk is low for most
+   * `defaultMaxSessions` values (≥ 2).
    *
    * @param userId - Internal user ID whose session count is being checked.
    * @param tenantId - The tenant that user belongs to; part of the index key.
@@ -692,7 +709,7 @@ export class SessionService {
     // Every read finishes before the first eviction, which is what makes the skip all-or-nothing.
     let withTimestamps: { member: string; memberHash: string; createdAt: number }[]
     try {
-      withTimestamps = await pinned(this.readAges(rtMembers))
+      withTimestamps = await pinned(readSessionAges(this.redis, rtMembers))
     } catch (err: unknown) {
       logEvent(this.logger, 'AUTH_SESSION_EVICTION_SKIPPED', { detail: describeChannelStatus(err) })
       return
@@ -708,40 +725,27 @@ export class SessionService {
     const index = this.indexKey(userId, tenantId)
     const { jwt } = this.options
     const request = { userId, tenantId, ip, userAgent, index, limit, jwt }
-    await pinned(evictSessions(this.redis, this.hooks, this.logger, request, toEvict))
+    const refusal = await pinned(
+      evictSessions(this.redis, this.hooks, this.logger, request, toEvict, this.events)
+    )
+    if (refusal)
+      await pinned(endUnhanded(this.redis, this.options, this.logger, userId, tenantId, newHash))
+    raiseRefusal(refusal)
   }
 
   /** Announces the removal of one session, with the others of its sign-in. */
-  private announceEnded({ userId, tenantId }: RevokeSessionParams): (ids: string[]) => void {
+  private announceEnded({ userId, tenantId }: RevokeSessionParams): AnnounceEnded {
     return (sessionIds) =>
       this.announce({ userId, tenantId, reason: 'session_revoked', sessionIds })
   }
 
-  /** Announces a revocation of dashboard sessions through `onSessionsRevoked`. */
-  private announce(revocation: Omit<SessionsRevokedEvent, 'plane'>): void {
-    announceSessionsRevoked(this.hooks, this.logger, { ...revocation, plane: 'dashboard' })
-  }
-
-  /**
-   * The creation time of a session, for ranking sessions by age.
-   *
-   * An absent record and one that is not a detail record both rank as `0`, the oldest: a state the
-   * store reported, not a fault. A read the store fails propagates, because no age can be named.
-   *
-   * @param memberHash - SHA-256 hash of the session's refresh token.
-   */
-  private async readCreatedAt(memberHash: string): Promise<number> {
-    const raw = await pinned(this.redis.get(`sd:${memberHash}`))
-    if (raw === null) return 0
-    try {
-      const parsed: unknown = parseJson(raw)
-      // `null` and a scalar read no `createdAt`, and neither is a number: the record ranks as oldest.
-      const stored = ((parsed ?? {}) as Record<string, unknown>)['createdAt']
-      if (typeof stored === 'number') return stored
-    } catch {
-      // Parse error — ranks as oldest, like an absent record.
-    }
-    return 0
+  /** Announces a dashboard revocation and stores its row, returning the store's refusal. */
+  private async announce(
+    revocation: Omit<SessionsRevokedEvent, 'plane'>
+  ): Promise<RevocationRefusal | undefined> {
+    const event: SessionsRevokedEvent = { ...revocation, plane: 'dashboard' }
+    announceSessionsRevoked(this.hooks, this.logger, event)
+    return checked(await pinned(recordSessionsRevoked(this.events, event)))
   }
 
   /**
@@ -785,24 +789,10 @@ export class SessionService {
       return defaultMaxSessions
     }
   }
-  /** Reads the creation time of every member together; a failed read throws, after the reads before it settled. */
-  private async readAges(
-    members: string[]
-  ): Promise<{ member: string; memberHash: string; createdAt: number }[]> {
-    const read = allOf(
-      members.map(async (member) =>
-        checked({
-          member,
-          // member is "rt:{hash}" — extract just the hash portion.
-          memberHash: member.slice(3),
-          createdAt: await pinned(this.readCreatedAt(member.slice(3)))
-        })
-      )
-    )
-    const ages = (await awaiting(read)).value
-    return checked(ages)
-  }
 }
+
+/** Announces the ids one removal ended, and returns the event store's refusal. */
+type AnnounceEnded = (ids: string[]) => Promise<RevocationRefusal | undefined>
 
 /** Orders the sessions newest first. */
 function newestFirst(results: SessionInfo[]): SessionInfo[] {

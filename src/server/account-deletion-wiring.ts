@@ -7,6 +7,7 @@
 import type { DynamicModule } from '@nestjs/common'
 
 import { AccountDeletionController } from './controllers/account-deletion.controller'
+import { AccountDeletionCancelService } from './services/account-deletion-cancel.service'
 import { AccountDeletionService } from './services/account-deletion.service'
 
 /** A module definition whose controller, provider and export lists are all present. */
@@ -33,7 +34,7 @@ export function withAccountDeletion(enabled: boolean, module: ModuleWithLists): 
   return {
     ...module,
     controllers: [...module.controllers, AccountDeletionController],
-    providers: [...module.providers, AccountDeletionService],
+    providers: [...module.providers, AccountDeletionService, AccountDeletionCancelService],
     exports: [...module.exports, AccountDeletionService]
   }
 }

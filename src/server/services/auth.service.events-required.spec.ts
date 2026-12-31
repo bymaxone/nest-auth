@@ -17,8 +17,10 @@ import { AuthService } from './auth.service'
 import { PlatformAuthService } from './platform-auth.service'
 import { resolveEvents } from '../config/events-options'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const HASH = 'scrypt:salt:hash'
 const USER = {
@@ -66,6 +68,17 @@ async function statusOf(call: Promise<unknown>): Promise<number> {
   return error.getStatus()
 }
 
+/** The status and `code` a rejected call answers with. */
+async function failureOf(call: Promise<unknown>): Promise<{ status: number; code: unknown }> {
+  const error: unknown = await call.then(
+    () => undefined,
+    (rejected: unknown) => rejected
+  )
+  if (!(error instanceof AuthException)) throw error as Error
+  const body = error.getResponse() as { error?: { code?: unknown } }
+  return { status: error.getStatus(), code: body.error?.code }
+}
+
 /** What the repository and the password service answer for a sign-in or a sign-up. */
 function accounts(options: {
   matched: boolean
@@ -96,6 +109,7 @@ function accounts(options: {
 function infrastructure(crosses: boolean) {
   const tokens = {
     readEpoch: jest.fn().mockResolvedValue(0),
+    reissueTokens: jest.fn(),
     issueTokens: jest
       .fn()
       .mockResolvedValue({ user: { id: USER.id }, accessToken: 'a', rawRefreshToken: 'r' }),
@@ -115,7 +129,8 @@ function infrastructure(crosses: boolean) {
     del: jest.fn().mockResolvedValue(undefined),
     setRevocation: jest.fn().mockResolvedValue(undefined),
     srem: jest.fn().mockResolvedValue(undefined),
-    setnx: jest.fn().mockResolvedValue(true)
+    setnx: jest.fn().mockResolvedValue(true),
+    revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined)
   }
   const sessions = { createSession: jest.fn().mockResolvedValue(undefined) }
   return { tokens, bruteForce, redis, sessions }
@@ -155,7 +170,7 @@ function build(options: {
     resolved,
     userRepo as never,
     null,
-    null as never,
+    hooksRefOf(null),
     passwords as never,
     tokens as never,
     bruteForce as never,
@@ -186,6 +201,19 @@ describe('AuthService with events.mode required', () => {
     expect(typesOf(append)).toEqual(['login'])
     expect(tokens.issueTokens).not.toHaveBeenCalled()
     expect(sessions.createSession).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the session store answers 503 because the row of an eviction was refused. Expected: the
+  // sign-in raises that 503 and the caller gets no tokens.
+  it('raises the 503 of a refused session and returns no tokens', async () => {
+    const append = accepting()
+    const { service, sessions } = build({ append, matched: true })
+    const refusal = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+    sessions.createSession.mockRejectedValue(refusal)
+
+    await expect(service.login(LOGIN, REQUEST)).rejects.toBe(refusal)
+
+    expect(sessions.createSession).toHaveBeenCalledTimes(1)
   })
 
   // Scenario: the same sign-in with a healthy store. Expected: one login record and a session.
@@ -237,8 +265,8 @@ describe('AuthService with events.mode required', () => {
 
     expect(await service.logout('access', 'raw-refresh')).toBe(USER.id)
 
-    expect(typesOf(append)).toEqual(['logout'])
-    expect(append.mock.calls[0]![0]).toMatchObject({
+    expect(typesOf(append)).toEqual(['sessions_revoked', 'logout'])
+    expect(append.mock.calls[1]![0]).toMatchObject({
       plane: 'dashboard',
       userId: USER.id,
       tenantId: USER.tenantId
@@ -285,15 +313,15 @@ describe('AuthService refusals with events.mode required', () => {
   })
   afterEach(() => jest.restoreAllMocks())
 
-  // Scenario: a logout whose append is refused. Expected: 503, after the one `logout` append was tried; the
-  // answer waits for the store, it does not report success first.
+  // Scenario: a logout whose append is refused. Expected: 503, after the `sessions_revoked` and `logout` appends
+  // were tried; the answer waits for the store, it does not report success first.
   it('answers 503 to a logout whose append is refused', async () => {
     const append = refusing()
     const { service } = build({ append, matched: true })
 
     expect(await statusOf(service.logout('access', 'raw-refresh'))).toBe(503)
 
-    expect(typesOf(append)).toEqual(['logout'])
+    expect(typesOf(append)).toEqual(['sessions_revoked', 'logout'])
   })
 
   // Scenario: an attempt on a locked identifier. Expected: with a refusing store the answer is 503 and one
@@ -343,6 +371,104 @@ describe('AuthService refusals with events.mode required', () => {
   })
 })
 
+describe('AuthService sweeps with events.mode required', () => {
+  beforeEach(() => {
+    for (const level of ['log', 'warn', 'error'] as const)
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  // Scenario: a sign-out everywhere whose row is refused. Expected: the sweep ran before the row was
+  // attempted, and the answer is the 503 of the refused row.
+  it('answers 503 to a revoke-all whose row is refused, after the sweep ran', async () => {
+    const append = refusing()
+    const { service, redis } = build({ append, matched: true })
+
+    expect(
+      await statusOf(service.revokeAllSessions({ userId: USER.id, tenantId: USER.tenantId }))
+    ).toBe(503)
+
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+    expect(redis.revokeSessionsAndBumpEpoch.mock.invocationCallOrder[0]).toBeLessThan(
+      append.mock.invocationCallOrder[0]!
+    )
+    expect(append.mock.calls[0]![0]).toMatchObject({
+      type: 'sessions_revoked',
+      reason: 'all_sessions_revoked',
+      userId: USER.id,
+      tenantId: USER.tenantId
+    })
+  })
+
+  // Scenario: a refresh of a session whose account is gone, with a healthy store. Expected: the sweep
+  // ran, one row was stored, and the answer is a 401 TOKEN_INVALID.
+  it('stores the row of an account_unavailable sweep and still answers 401 TOKEN_INVALID', async () => {
+    const append = accepting()
+    const { service, tokens, redis, userRepo } = build({ append, matched: true })
+    tokens.reissueTokens.mockResolvedValue({
+      session: { userId: USER.id, tenantId: USER.tenantId }
+    })
+    userRepo.findById.mockResolvedValue(null)
+
+    const answer = await failureOf(service.refresh('raw', '203.0.113.7', 'ua'))
+
+    expect(answer).toEqual({ status: 401, code: AUTH_ERROR_CODES.TOKEN_INVALID })
+
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+    expect(append).toHaveBeenCalledTimes(1)
+    expect(append.mock.calls[0]![0]).toMatchObject({
+      type: 'sessions_revoked',
+      reason: 'account_unavailable',
+      ip: '203.0.113.7',
+      userAgent: 'ua'
+    })
+  })
+
+  // Scenario: the account is blocked when its session refreshes. Expected: the sweep's row carries the
+  // request, and the caller gets the gate's ACCOUNT_BANNED, not a 503 from a healthy store.
+  it('stores the request on the row of a blocked account and answers ACCOUNT_BANNED', async () => {
+    const append = accepting()
+    const { service, tokens, userRepo } = build({ append, matched: true })
+    tokens.reissueTokens.mockResolvedValue({
+      session: { userId: USER.id, tenantId: USER.tenantId }
+    })
+    userRepo.findById.mockResolvedValue({ ...USER, status: 'BANNED' })
+
+    expect((await failureOf(service.refresh('raw', '203.0.113.7', 'ua'))).code).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_BANNED
+    )
+
+    expect(append.mock.calls[0]![0]).toMatchObject({
+      reason: 'account_unavailable',
+      ip: '203.0.113.7',
+      userAgent: 'ua'
+    })
+  })
+
+  // Scenario: the same refresh, the row refused. Expected: revocation, then the append, then the 503 in place
+  // of the invalid-token error.
+  it('answers 503 instead of TOKEN_INVALID when the account_unavailable row is refused', async () => {
+    const order: string[] = []
+    const append = jest.fn(() => {
+      order.push('append')
+      return Promise.reject(new Error('store down'))
+    })
+    const { service, tokens, redis, userRepo } = build({ append, matched: true })
+    redis.revokeSessionsAndBumpEpoch.mockImplementation(() => {
+      order.push('sweep')
+      return Promise.resolve(undefined)
+    })
+    tokens.reissueTokens.mockResolvedValue({
+      session: { userId: USER.id, tenantId: USER.tenantId }
+    })
+    userRepo.findById.mockResolvedValue(null)
+
+    expect(await statusOf(service.refresh('raw', '203.0.113.7', 'ua'))).toBe(503)
+
+    expect(order).toEqual(['sweep', 'append'])
+  })
+})
+
 describe('PlatformAuthService.logout with events.mode required', () => {
   beforeEach(() => {
     for (const level of ['log', 'warn', 'error'] as const)
@@ -358,7 +484,8 @@ describe('PlatformAuthService.logout with events.mode required', () => {
       set: jest.fn().mockResolvedValue(undefined),
       del: jest.fn().mockResolvedValue(undefined),
       setRevocation: jest.fn().mockResolvedValue(undefined),
-      srem: jest.fn().mockResolvedValue(undefined)
+      srem: jest.fn().mockResolvedValue(undefined),
+      revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined)
     }
     const tokens = { verifyIgnoringExpiry: jest.fn().mockReturnValue({ jti: 'j', exp: 9e9 }) }
     return new PlatformAuthService(
@@ -373,7 +500,7 @@ describe('PlatformAuthService.logout with events.mode required', () => {
         jwt: { accessExpiresIn: '15m' },
         sessions: { enabled: false }
       } as never,
-      null,
+      hooksRefOf(null),
       recorderOver(append)
     )
   }
@@ -383,20 +510,84 @@ describe('PlatformAuthService.logout with events.mode required', () => {
   it('waits for the append and answers 503 when it is refused', async () => {
     const refused = refusing()
     expect(await statusOf(platform(refused).logout('access', 'raw-refresh'))).toBe(503)
-    expect(typesOf(refused)).toEqual(['logout'])
+    expect(typesOf(refused)).toEqual(['sessions_revoked', 'logout'])
 
     const stored = accepting()
     await platform(stored).logout('access', 'raw-refresh')
-    expect(stored.mock.calls[0]![0]).toMatchObject({ type: 'logout', plane: 'platform' })
+    expect(stored.mock.calls[1]![0]).toMatchObject({ type: 'logout', plane: 'platform' })
+  })
+
+  /** A platform service whose refresh finds `admin` (or none) after the rotation. */
+  function platformRefresh(append: jest.Mock, admin: Record<string, unknown> | null) {
+    const redis = { revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined) }
+    return new PlatformAuthService(
+      { findById: jest.fn().mockResolvedValue(admin) } as never,
+      {} as never,
+      {
+        reissuePlatformTokens: jest.fn().mockResolvedValue({ session: { userId: 'admin-1' } })
+      } as never,
+      {} as never,
+      redis as never,
+      { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never,
+      hooksRefOf(null),
+      recorderOver(append)
+    )
+  }
+
+  // Scenario: a platform refresh of a deleted or blocked administrator. Expected: the sweep's row carries
+  // the request; a refused row answers 503 in place of the original error.
+  it.each([
+    ['a deleted administrator', null],
+    ['a blocked administrator', { id: 'admin-1', status: 'BANNED' }]
+  ])(
+    'stores the request on the row of %s and answers 503 when it is refused',
+    async (_n, admin) => {
+      const stored = accepting()
+      expect(
+        await statusOf(platformRefresh(stored, admin).refresh('raw', '203.0.113.7', 'ua'))
+      ).not.toBe(503)
+      expect(stored.mock.calls[0]![0]).toMatchObject({
+        type: 'sessions_revoked',
+        plane: 'platform',
+        reason: 'account_unavailable',
+        ip: '203.0.113.7',
+        userAgent: 'ua'
+      })
+
+      expect(
+        await statusOf(platformRefresh(refusing(), admin).refresh('raw', '203.0.113.7', 'ua'))
+      ).toBe(503)
+    }
+  )
+
+  // Scenario: an operator ends their other sessions, naming none to keep, and the row is refused. Expected: the
+  // answer is 503; a healthy store gets one platform row with the reason and no tenant.
+  it('answers 503 to a revoke-others whose row is refused, with the row stored when it is not', async () => {
+    const refused = refusing()
+    expect(
+      await statusOf(platform(refused).revokeOtherPlatformSessions('admin-1', undefined))
+    ).toBe(503)
+    expect(typesOf(refused)).toEqual(['sessions_revoked'])
+
+    const stored = accepting()
+    await platform(stored).revokeOtherPlatformSessions('admin-1', undefined)
+    expect(stored.mock.calls[0]![0]).toMatchObject({
+      type: 'sessions_revoked',
+      plane: 'platform',
+      tenantId: '',
+      userId: 'admin-1',
+      reason: 'other_sessions_revoked'
+    })
   })
 
   // Scenario: an append that answers late. Expected: the logout does not resolve before it does.
   it('does not resolve before a slow append has answered', async () => {
-    let release: () => void = () => undefined
+    const releases: Array<() => void> = []
+    const release = (): void => releases.forEach((answer) => answer())
     const slow = jest.fn(
       () =>
         new Promise<void>((resolve) => {
-          release = resolve
+          releases.push(resolve)
         })
     )
     let done = false
@@ -456,7 +647,7 @@ describe('PlatformAuthService.login refusals with events.mode required', () => {
         previousHmacKeys: [],
         blockedStatuses: ['BANNED']
       } as never,
-      null,
+      hooksRefOf(null),
       recorderOver(append)
     )
   }

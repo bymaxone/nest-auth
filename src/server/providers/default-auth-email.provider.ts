@@ -214,6 +214,8 @@ export interface AuthEmailCatalogue {
   emailChanged(input: AuthEmailContext & { oldEmail: string; newEmail: string }): AuthEmailMessage
   /** Notice to the current address that a pending address change was cancelled. */
   emailChangeCancelled(input: AuthEmailContext & { newEmail: string }): AuthEmailMessage
+  /** Notice that the account's deletion was scheduled, and when it falls due. */
+  accountDeletionScheduled(input: AuthEmailContext & { deleteAfter: Date }): AuthEmailMessage
   /** Notice that a second factor was added. */
   mfaEnabled(input: AuthEmailContext): AuthEmailMessage
   /** Notice that a second factor was removed. */
@@ -247,6 +249,7 @@ export const AUTH_EMAIL_KINDS = [
   'emailChangeVerification',
   'emailChanged',
   'emailChangeCancelled',
+  'accountDeletionScheduled',
   'mfaEnabled',
   'mfaDisabled',
   'newSessionAlert',
@@ -266,8 +269,8 @@ Object.freeze(AUTH_EMAIL_KINDS)
  * the code does not make the flag wrong — it only makes it cautious, and cautious is the direction
  * this list is allowed to be wrong in.
  *
- * The other SIX are absent deliberately — `passwordChanged`, `emailChanged`, `emailChangeCancelled`,
- * `mfaEnabled`, `mfaDisabled` and `newSessionAlert`. Each announces a change that already happened and renders
+ * The other SEVEN are absent deliberately — `passwordChanged`, `emailChanged`, `emailChangeCancelled`,
+ * `accountDeletionScheduled`, `mfaEnabled`, `mfaDisabled` and `newSessionAlert`. Each announces a change that already happened and renders
  * no value that unlocks anything. They still carry personal data, which is why this library
  * publishes none of a channel's text for them either. Named rather than counted, because a count
  * is the kind of claim that goes wrong quietly: this sentence said "four notices and two alerts",
@@ -591,6 +594,23 @@ export class DefaultAuthEmailProvider implements IEmailProvider {
         email,
         this.messages.emailChangeCancelled({ tenantId, email, newEmail, locale }),
         'emailChangeCancelled'
+      )
+    )
+  }
+
+  /** @inheritdoc */
+  public async sendAccountDeletionScheduledNotification(
+    tenantId: string,
+    email: string,
+    deleteAfter: Date,
+    locale?: string
+  ): Promise<void> {
+    await pinned(
+      this.deliver(
+        tenantId,
+        email,
+        this.messages.accountDeletionScheduled({ tenantId, email, deleteAfter, locale }),
+        'accountDeletionScheduled'
       )
     )
   }

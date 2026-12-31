@@ -12,6 +12,7 @@ import { COOLDOWN_MS, NOW, OWNER, build } from './__tests__/workspace-invitation
 import { CONTEXT, WORKSPACE_REF, workspaceOptions } from './__tests__/workspace-service-harness'
 import { WorkspaceAuditService } from './workspace-audit.service'
 import { WorkspaceEventsService } from './workspace-events.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const PLATFORM = {
   tenantId: 't1',
@@ -150,7 +151,7 @@ describe('WorkspaceInvitationService audit trail', () => {
   ])('appends once per event when the host hook %s', async (_how, behavior) => {
     const hook = jest.fn(behavior)
     const append = jest.fn().mockResolvedValue(undefined)
-    const events = new WorkspaceEventsService({ onWorkspaceEvent: hook } as never)
+    const events = new WorkspaceEventsService(hooksRefOf({ onWorkspaceEvent: hook }))
     const h = build({}, trailOver(append), events)
 
     await expect(

@@ -20,6 +20,7 @@ import { endReusedFamily } from '../utils/end-reused-family'
 import { LoginFailureReporter } from '../utils/login-failure'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { PlatformAuthService } from './platform-auth.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const CONTEXT: HookContext = {
   ip: '203.0.113.7',
@@ -87,7 +88,7 @@ describe('authentication core events', () => {
       const options = { bruteForce: { windowSeconds: 900 } }
       return new LoginFailureReporter(
         bruteForce as never,
-        hooks as never,
+        hooksRefOf(hooks),
         options as never,
         new Logger('t'),
         recorderOver(append)
@@ -188,7 +189,7 @@ describe('authentication core events', () => {
       const options = { bruteForce: { windowSeconds: 900 } }
       const plain = new LoginFailureReporter(
         bruteForce as never,
-        null,
+        hooksRefOf(null),
         options as never,
         new Logger('t')
       )
@@ -236,7 +237,7 @@ describe('authentication core events', () => {
       const creator = new AccountCreator(
         {
           logger: new Logger('t'),
-          hooks: { afterRegister },
+          hooks: hooksRefOf({ afterRegister }),
           events: recorderOver(append)
         } as never,
         jest.fn()
@@ -258,7 +259,7 @@ describe('authentication core events', () => {
     it('records the normalized address on a registration', async () => {
       const append = jest.fn().mockResolvedValue(undefined)
       const creator = new AccountCreator(
-        { logger: new Logger('t'), events: recorderOver(append) } as never,
+        { logger: new Logger('t'), hooks: hooksRefOf(null), events: recorderOver(append) } as never,
         jest.fn()
       )
       await creator.announce(
@@ -318,7 +319,7 @@ describe('authentication core events', () => {
         recorderOver(append)
       ).completed()
       await settle()
-      const [event] = appended(append)
+      const event = appended(append).find((row) => row.type === 'logout')
       expect(Object.keys(event!).sort()).toEqual(RECORD_KEYS)
       expect(event).toMatchObject({ type: 'logout', sessionFamily: 'fam-1', userId: 'u1' })
     })
@@ -353,7 +354,7 @@ describe('authentication core events', () => {
         recorderOver(append)
       )
       await settle()
-      const [event] = appended(append)
+      const event = appended(append).find((row) => row.type === 'refresh_token_reuse')
       expect(Object.keys(event!).sort()).toEqual(RECORD_KEYS)
       expect(event).toMatchObject({
         type: 'refresh_token_reuse',
@@ -378,7 +379,7 @@ describe('authentication core events', () => {
         recorderOver(append)
       )
       await settle()
-      expect(appended(append)).toMatchObject([
+      expect(appended(append).filter((row) => row.type === 'refresh_token_reuse')).toMatchObject([
         { type: 'refresh_token_reuse', plane: 'platform', tenantId: '', userId: 'a1' }
       ])
     })
@@ -459,7 +460,7 @@ describe('authentication core events', () => {
           previousHmacKeys: [],
           blockedStatuses: opts.blocked === true ? ['active'] : []
         } as never,
-        null,
+        hooksRefOf(null),
         recorderOver(opts.append)
       )
     }

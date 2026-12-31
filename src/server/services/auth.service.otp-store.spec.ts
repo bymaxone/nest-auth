@@ -30,6 +30,7 @@ import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import { AUTH_LOG_EVENTS } from '../observability/log-events'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const JWT_SECRET = 'test-jwt-secret-for-hmac-that-is-at-least-32-chars-long'
 const HMAC_KEY = createHash('sha256')
@@ -94,7 +95,7 @@ describe('AuthService — a refused write of the verification code', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+        hooksRefProvider({}),
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: BruteForceService, useValue: {} },
@@ -314,7 +315,7 @@ describe('AuthService — a refused write of the verification code', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: null },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+        hooksRefProvider({}),
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: BruteForceService, useValue: {} },

@@ -11,7 +11,8 @@
  *
  * The defaults live in `AUTH_ACCESS_COOKIE_NAME`, `AUTH_REFRESH_COOKIE_NAME`,
  * and `AUTH_HAS_SESSION_COOKIE_NAME`. Consumers that override the cookie
- * names on the server (via `BymaxAuthModule.forRoot({ cookies: { ... } })`)
+ * names on the server (through the `cookies` option the `useFactory` of
+ * `BymaxAuthModule.registerAsync()` returns)
  * must surface the same names to the client through this shape so both
  * sides stay in sync.
  */

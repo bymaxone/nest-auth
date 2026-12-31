@@ -11,9 +11,7 @@
 
 // Mock sleep so tests don't wait 300ms in timing normalization paths
 jest.mock('../utils/sleep', () => ({ sleep: jest.fn().mockResolvedValue(undefined) }))
-
 import { createHash } from 'node:crypto'
-
 import { Logger } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
 
@@ -24,20 +22,21 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import { userSubject } from '../constants/user-subject'
-import { hmacSha256 } from '../crypto/secure-token'
+import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
-import { sha256 } from '../crypto/secure-token'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { sleep } from '../utils/sleep'
 import type { Request } from 'express'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { storedResetRecord } from './__tests__/reset-record-fixtures'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const mockSleep = sleep as jest.MockedFunction<typeof sleep>
 
@@ -66,6 +65,7 @@ const JWT_SECRET = 'test-secret-32-characters-minimum'
 const HMAC_KEY = createHash('sha256')
   .update(`bymax-auth:hmac-key:v1:${JWT_SECRET}`, 'utf8')
   .digest('hex')
+const INVALID = { response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } } }
 
 const mockOptions = {
   passwordReset: {
@@ -113,13 +113,11 @@ const mockPasswordService = {
 /** The current-password re-proof is counted like a login; unlocked unless a case says otherwise. */
 const mockBruteForce = {
   isLockedOut: jest.fn().mockResolvedValue(false),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  ...settleMocks()
 }
 
 const mockSessionService = {
-  resolveLiveSession: jest.fn(),
-  revokeAllExceptCurrent: jest.fn()
+  resolveLiveSession: jest.fn()
 }
 
 const tokenDelivery = { expiresInSeconds: 3600, resendAvailableInSeconds: 60 }
@@ -153,7 +151,7 @@ async function buildModule(
       { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: emailProviderValue },
-      { provide: BYMAX_AUTH_HOOKS, useValue: hooksValue },
+      hooksRefProvider(hooksValue as never),
       { provide: OtpService, useValue: mockOtpService },
       { provide: PasswordService, useValue: mockPasswordService },
       { provide: AuthRedisService, useValue: mockRedis },
@@ -178,13 +176,13 @@ describe('PasswordResetService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks()
+    settleDefaults(mockBruteForce)
 
     // Default mock implementations
     mockUserRepo.findByEmail.mockResolvedValue(null)
     mockUserRepo.findById.mockResolvedValue(null)
     mockUserRepo.updatePassword.mockResolvedValue(undefined)
     mockSessionService.resolveLiveSession.mockResolvedValue(sha256('raw-refresh'))
-    mockSessionService.revokeAllExceptCurrent.mockResolvedValue(undefined)
     mockHooks.afterPasswordReset.mockResolvedValue(undefined)
     mockEmailProvider.sendPasswordResetToken.mockResolvedValue(undefined)
     mockEmailProvider.sendPasswordResetOtp.mockResolvedValue(undefined)
@@ -197,7 +195,7 @@ describe('PasswordResetService', () => {
     mockRedis.del.mockResolvedValue(undefined)
     mockRedis.getdel.mockResolvedValue(null)
     mockRedis.setnx.mockResolvedValue(true)
-    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue({ epoch: 1, revoked: ['s1'] })
     mockRedis.bumpUserTokenEpoch.mockResolvedValue(1)
     mockSleep.mockResolvedValue(undefined)
 
@@ -251,11 +249,9 @@ describe('PasswordResetService', () => {
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } }
-      })
+      ).rejects.toMatchObject(INVALID)
       expect(mockUserRepo.updatePassword).not.toHaveBeenCalled()
-      expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', expect.any(String))
     })
 
     // An account provisioned purely through OAuth has no local password. There is nothing to
@@ -266,9 +262,7 @@ describe('PasswordResetService', () => {
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } }
-      })
+      ).rejects.toMatchObject(INVALID)
       expect(mockPasswordService.compare).not.toHaveBeenCalled()
     })
 
@@ -292,23 +286,20 @@ describe('PasswordResetService', () => {
 
     it('counts a wrong current password against that budget', async () => {
       mockPasswordService.compare.mockResolvedValue(false)
-      mockBruteForce.recordFailure.mockClear()
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toBeDefined()
+      ).rejects.toMatchObject(INVALID)
 
-      expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
     })
 
     // Cleared on success, so a user who mistypes twice and then gets it right is not carrying
     // a budget toward a lockout they never earned.
     it('clears the budget once the current password is proved', async () => {
-      mockBruteForce.resetFailures.mockClear()
-
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
 
-      expect(mockBruteForce.resetFailures).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleSuccess).toHaveBeenCalledWith(expect.any(String), { reset: true })
     })
 
     // A verified token whose subject no longer exists answers the same way, rather than
@@ -318,9 +309,7 @@ describe('PasswordResetService', () => {
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } }
-      })
+      ).rejects.toMatchObject(INVALID)
     })
 
     // ASVS v5 §7.4.3: a credential change offers to end every other session. The caller's device
@@ -328,13 +317,8 @@ describe('PasswordResetService', () => {
     it('ends every other session, keeping the caller signed in', async () => {
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
 
-      expect(mockSessionService.revokeAllExceptCurrent).toHaveBeenCalledWith({
-        userId: 'u1',
-        tenantId: 'tenant-1',
-        currentSessionHash: sha256('raw-refresh'),
-        reason: 'password_changed'
-      })
-      expect(revoke).not.toHaveBeenCalled()
+      expect(revoke).toHaveBeenCalledTimes(1)
+      expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', sha256('raw-refresh'))
     })
 
     // Scenario: the caller's token has rotated. Expected: the session it now stands for is kept.
@@ -344,12 +328,7 @@ describe('PasswordResetService', () => {
 
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
 
-      expect(mockSessionService.revokeAllExceptCurrent).toHaveBeenCalledWith({
-        userId: 'u1',
-        tenantId: 'tenant-1',
-        currentSessionHash: sha256('successor-token'),
-        reason: 'password_changed'
-      })
+      expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', sha256('successor-token'))
     })
 
     // The session to keep must be a live one, and that is settled BEFORE the password is written.
@@ -381,7 +360,7 @@ describe('PasswordResetService', () => {
         response: { error: { code: AUTH_ERROR_CODES.SESSION_NOT_FOUND } }
       })
       expect(mockUserRepo.updatePassword).not.toHaveBeenCalled()
-      expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', expect.any(String))
       expect(revoke).not.toHaveBeenCalled()
     })
 
@@ -392,9 +371,7 @@ describe('PasswordResetService', () => {
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } }
-      })
+      ).rejects.toMatchObject(INVALID)
       expect(mockSessionService.resolveLiveSession).not.toHaveBeenCalled()
     })
 
@@ -412,9 +389,9 @@ describe('PasswordResetService', () => {
     // sent. Why: the password is already written, so the cleanup that makes the change safe must
     // not be aborted by the session it was told to spare.
     it('ends every session when the caller session vanishes after the check', async () => {
-      mockSessionService.revokeAllExceptCurrent.mockRejectedValue(
-        new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
-      )
+      mockSessionService.resolveLiveSession
+        .mockResolvedValueOnce(sha256('raw-refresh'))
+        .mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND))
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
@@ -428,7 +405,9 @@ describe('PasswordResetService', () => {
     // Only that one refusal is absorbed: a store failure during the sweep still fails the call, so
     // a revocation that did not happen is never reported as done.
     it('still fails when the sweep fails for any other reason', async () => {
-      mockSessionService.revokeAllExceptCurrent.mockRejectedValue(new Error('redis down'))
+      mockSessionService.resolveLiveSession
+        .mockResolvedValueOnce(sha256('raw-refresh'))
+        .mockRejectedValue(new Error('redis down'))
 
       await expect(service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')).rejects.toThrow(
         'redis down'
@@ -442,7 +421,7 @@ describe('PasswordResetService', () => {
     it('ends every session when the caller cannot be identified', async () => {
       await service.changePassword('u1', 'tenant-1', dto, undefined)
 
-      expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', expect.any(String))
       expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
     })
 
@@ -453,7 +432,7 @@ describe('PasswordResetService', () => {
     it('ends every session when the caller presents an empty token', async () => {
       await service.changePassword('u1', 'tenant-1', dto, '')
 
-      expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard', expect.any(String))
       expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
     })
 
@@ -470,9 +449,11 @@ describe('PasswordResetService', () => {
     it('keys the failure budget to the account, the flow and the tenant', async () => {
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
 
-      expect(mockBruteForce.resetFailures).toHaveBeenCalledWith(
-        hmacSha256(`reauth:change-password:${userSubject('dashboard', 'u1', 'tenant-1')}`, HMAC_KEY)
-      )
+      const subject = userSubject('dashboard', 'u1', 'tenant-1')
+      expect(mockBruteForce.settleSuccess.mock.calls[0]).toEqual([
+        hmacSha256(`reauth:change-password:${subject}`, HMAC_KEY),
+        { reset: true }
+      ])
     })
 
     // The tenant arm as its own failure: the same id in two tenants must not share one budget.
@@ -484,11 +465,11 @@ describe('PasswordResetService', () => {
     // isolation comes from the preimage this code is supposed to build.
     it('gives the same id in two tenants two different budgets', async () => {
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      const first = mockBruteForce.resetFailures.mock.calls[0]?.[0]
+      const first = mockBruteForce.settleSuccess.mock.calls[0]?.[0]
 
-      mockBruteForce.resetFailures.mockClear()
+      mockBruteForce.settleSuccess.mockClear()
       await service.changePassword('u1', 'tenant-2', dto, 'raw-refresh')
-      const second = mockBruteForce.resetFailures.mock.calls[0]?.[0]
+      const second = mockBruteForce.settleSuccess.mock.calls[0]?.[0]
 
       expect(first).toBe(
         hmacSha256(`reauth:change-password:${userSubject('dashboard', 'u1', 'tenant-1')}`, HMAC_KEY)
@@ -1063,7 +1044,7 @@ describe('PasswordResetService', () => {
             { provide: BYMAX_AUTH_OPTIONS, useValue: optionsWithOtp },
             { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
             { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-            { provide: BYMAX_AUTH_HOOKS, useValue: null },
+            hooksRefProvider(null),
             { provide: OtpService, useValue: mockOtpService },
             { provide: PasswordService, useValue: mockPasswordService },
             { provide: AuthRedisService, useValue: mockRedis },
@@ -1632,6 +1613,7 @@ describe('PasswordResetService', () => {
       }
       const module = await Test.createTestingModule({
         providers: [
+          hooksRefProvider(null),
           PasswordResetService,
           { provide: BYMAX_AUTH_OPTIONS, useValue: optionsWithOtp },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
@@ -1964,6 +1946,7 @@ describe('PasswordResetService', () => {
       const method = 'token' in payload ? ('token' as const) : ('otp' as const)
       const module = await Test.createTestingModule({
         providers: [
+          hooksRefProvider(null),
           PasswordResetService,
           {
             provide: BYMAX_AUTH_OPTIONS,
@@ -2056,7 +2039,7 @@ describe('PasswordResetService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: optionsWithOtp },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: null },
+          hooksRefProvider(null),
           { provide: OtpService, useValue: mockOtpService },
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: AuthRedisService, useValue: mockRedis },
@@ -2266,7 +2249,7 @@ describe('PasswordResetService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: optionsWithOtp },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: null },
-          { provide: BYMAX_AUTH_HOOKS, useValue: null },
+          hooksRefProvider(null),
           { provide: OtpService, useValue: mockOtpService },
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: AuthRedisService, useValue: mockRedis },

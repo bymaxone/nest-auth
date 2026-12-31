@@ -15,6 +15,7 @@ import {
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from './session.service'
 import type { ListSessionsParams } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const MINE = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -54,7 +55,7 @@ describe('SessionService.listSessions, the current session', () => {
         { provide: AuthRedisService, useValue: redis },
         { provide: BYMAX_AUTH_OPTIONS, useValue: { hmacKey: 'test-hmac-key' } },
         { provide: GUARDED_USER_REPOSITORY, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: null }
+        hooksRefProvider(null)
       ]
     }).compile()
     service = moduleRef.get(SessionService)

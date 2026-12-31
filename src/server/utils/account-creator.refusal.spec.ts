@@ -12,6 +12,7 @@ import { expectEvent } from '../__tests__/log-events'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AccountCreator } from './account-creator'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 /** A creator over an in-memory row store and an append that answers as given. */
 function build(append: jest.Mock) {
@@ -40,7 +41,7 @@ function build(append: jest.Mock) {
         emailVerification: { required: false, otpTtlSeconds: 600 }
       },
       userRepo,
-      hooks: null,
+      hooks: hooksRefOf(null),
       passwordService: { assertAcceptable: jest.fn(), hash: jest.fn(), compareDummy: jest.fn() },
       logger: new Logger('t'),
       events

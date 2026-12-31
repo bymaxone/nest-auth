@@ -37,6 +37,7 @@ import { ObserveAuth } from '../observability/observe-auth'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { PasswordResetService } from '../services/password-reset.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
+import { requestClient } from '../utils/record-account-event'
 import { Pinned, pinned } from '../utils/settle'
 
 // ---------------------------------------------------------------------------
@@ -150,7 +151,7 @@ export class PasswordResetController {
    * @param user - JWT payload from the verified access token — the subject is never taken
    *   from the body.
    * @param dto - Validated current and new password.
-   * @param req - Incoming request, read for the caller's refresh token.
+   * @param req - Incoming request, read for the caller's refresh token, address and agent.
    * @throws {@link AuthException} `INVALID_CREDENTIALS` when the current password is wrong or
    *   the account has no local password to change.
    * @throws {@link AuthException} `PASSWORD_COMPROMISED` when the breach checker refuses the
@@ -170,7 +171,13 @@ export class PasswordResetController {
   ): Promise<void> {
     const currentRefreshToken = this.tokenDelivery.extractRefreshToken(req)
     await pinned(
-      this.passwordResetService.changePassword(user.sub, user.tenantId, dto, currentRefreshToken)
+      this.passwordResetService.changePassword(
+        user.sub,
+        user.tenantId,
+        dto,
+        currentRefreshToken,
+        requestClient(req)
+      )
     )
   }
 

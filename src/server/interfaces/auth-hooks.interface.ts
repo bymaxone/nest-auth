@@ -19,11 +19,30 @@
  * @layer Interface
  */
 
+import type {
+  BeforeAccountDeletionResult,
+  CancelledDeletionAccount,
+  DeletedAccount,
+  ScheduledDeletionAccount
+} from './account-deletion-hooks.interface'
 import type { AdminAuditActor, AdminAuditEvent } from './admin-audit.interface'
+import type { ApiKeyAccessEvent, ApiKeyLifecycleEvent } from './api-key-hooks.interface'
 import type { SessionAlertInfo } from './email-provider.interface'
 import type { OAuthProfile } from './oauth-provider.interface'
 import type { SafeAuthUser } from './user-repository.interface'
 import type { WorkspaceAuditEvent } from './workspace-audit.interface'
+
+export type {
+  ApiKeyAccessEvent,
+  ApiKeyDenyReason,
+  ApiKeyLifecycleEvent
+} from './api-key-hooks.interface'
+export type {
+  BeforeAccountDeletionResult,
+  CancelledDeletionAccount,
+  DeletedAccount,
+  ScheduledDeletionAccount
+} from './account-deletion-hooks.interface'
 
 /**
  * Request context passed to every hook invocation.
@@ -372,9 +391,9 @@ export interface IAuthHooks {
       /** The tenant the lockout is scoped to. */
       tenantId: string
       /**
-       * Seconds until the window expires and attempts are accepted again. When the remaining
-       * time cannot be read from the store this is the configured `bruteForce.windowSeconds`,
-       * an upper bound, rather than the exact remainder.
+       * Seconds until the window expires and attempts are accepted again; `0` means the lock had
+       * already ended when it was read. When the remainder cannot be read from the store this is
+       * the configured `bruteForce.windowSeconds`, an upper bound, rather than the exact remainder.
        */
       retryAfterSeconds: number
     },
@@ -607,7 +626,7 @@ export interface IAuthHooks {
    */
   onApiKeyLifecycle?(event: ApiKeyLifecycleEvent, context?: HookContext): Promise<void> | void
 
-  /** Audits an administrative write (see {@link AdminAuditEvent}); awaited before it. Absent: those writes are refused. */
+  /** Audits an administrative write ({@link AdminAuditEvent}), awaited before it; `auth.tenant.deletion_due` follows no write and comes from a lookup, after the row is read again from the registry (3 s for that read, 3 s for the hook); the host reads the tenant again right before it purges, since a cancel can land in between. Absent: writes are refused. */
   onAdminAction?(event: AdminAuditEvent, context?: HookContext): Promise<void> | void
 
   /**
@@ -682,6 +701,40 @@ export interface IAuthHooks {
   afterAccountDeletion?(account: DeletedAccount, context: HookContext): Promise<void> | void
 
   /**
+   * Called once an account's deletion has been scheduled with `accountDeletion.graceDays` above
+   * `0`: the due date is written, the account's sessions are ended and it can no longer sign in.
+   * The place for a host to pause what it runs for the account until the date falls due or the
+   * deletion is cancelled.
+   *
+   * Not awaited, and it never changes an outcome: a throw or a rejection is logged as
+   * `AUTH_HOOK_FAILED` and the caller is still answered as scheduled. It does not run again when the
+   * same request is sent a second time for an account that is already scheduled.
+   *
+   * @param account - The account, its address and when the deletion falls due.
+   * @param context - Request metadata (IP, user agent, sanitized headers).
+   */
+  onAccountDeletionScheduled?(
+    account: ScheduledDeletionAccount,
+    context: HookContext
+  ): Promise<void> | void
+
+  /**
+   * Called once a scheduled deletion has been cancelled: the due date is cleared and the account may
+   * sign in again. What the cancel cannot give back is the sessions it ended and any workspace
+   * transfer or workspace deletion the schedule applied.
+   *
+   * Not awaited, and it never changes an outcome: a throw or a rejection is logged as
+   * `AUTH_HOOK_FAILED`.
+   *
+   * @param account - The account and its address.
+   * @param context - Request metadata (IP, user agent, sanitized headers).
+   */
+  onAccountDeletionCancelled?(
+    account: CancelledDeletionAccount,
+    context: HookContext
+  ): Promise<void> | void
+
+  /**
    * Called once an address change has moved: requested, replaced by a newer request, mailed again,
    * cancelled, or confirmed. The place for a host to write its audit row.
    *
@@ -717,84 +770,10 @@ export interface EmailChangeLifecycleEvent {
   reason?: 'user' | 'address_taken'
 }
 
-/** Return value of the {@link IAuthHooks.beforeAccountDeletion} hook. */
-export interface BeforeAccountDeletionResult {
-  /** When `false`, the account is not deleted and `reason` is returned to the caller. */
-  allowed: boolean
-  /** Human-readable explanation surfaced when `allowed` is `false`; keep it non-sensitive. */
-  reason?: string
-}
-
-/** What {@link IAuthHooks.afterAccountDeletion} is told about the account that was deleted. */
-export interface DeletedAccount {
-  /** The deleted account's id. */
-  id: string
-  /** The tenant it belonged to. */
-  tenantId: string
-  /** Its address, which a hard delete has now freed for a new registration. */
-  email: string
-}
-
 /** Return value of the {@link IAuthHooks.beforeWorkspaceCreate} hook. */
 export interface BeforeWorkspaceCreateResult {
   /** When `false`, the workspace is not created and `reason` is returned to the caller. */
   allowed: boolean
   /** Human-readable explanation surfaced when `allowed` is `false`; keep it non-sensitive. */
   reason?: string
-}
-
-/** Why a service-key request was refused. Absent on an admitted request. */
-export type ApiKeyDenyReason =
-  | 'missing'
-  | 'malformed'
-  | 'unknown'
-  | 'wrong_secret'
-  | 'revoked'
-  | 'expired'
-  | 'scope_insufficient'
-  | 'route_undeclared'
-  | 'store_error'
-  | 'tenant_mismatch'
-
-/** One write to a service key, with its owner (`null` for an installation-level key). See {@link IAuthHooks.onApiKeyLifecycle}. */
-export interface ApiKeyLifecycleEvent {
-  /** What was written. */
-  type: 'issued' | 'rotated' | 'revoked'
-  /** The row id of the key the event is about. */
-  keyId: string
-  /** The key's label. */
-  label: string
-  /** The key's scopes. */
-  scopes: readonly string[]
-  /** The opaque identifier the host passed as `actor`, or `null` when it passed none. */
-  actor: string | null
-  /** The key this one replaced, for `rotated`; `null` otherwise. */
-  rotatedFromId: string | null
-  /** The key's expiry as an ISO-8601 UTC instant, or `null` when it does not expire. */
-  expiresAt: string | null
-  tenantId: string | null
-  workspaceId: string | null
-}
-
-/** One audited service-key request. See {@link IAuthHooks.onApiKeyRequest}. */
-export interface ApiKeyAccessEvent {
-  /** Whether the request was admitted. */
-  outcome: 'allowed' | 'denied'
-  /** Why it was refused; `null` when admitted. */
-  reason: ApiKeyDenyReason | null
-  /** The row id of the key when the presented key named an existing row (the half that is not secret), else `null`. */
-  keyId: string | null
-  /** The label of the identified key, or `null` when none was. */
-  label: string | null
-  tenantId: string | null
-  /** HTTP method. */
-  method: string
-  /** The route PATTERN (`/videos/:id`), never the concrete URL, so path identifiers stay out of the audit log; empty when none matched. */
-  route: string
-  /** The scopes the route requires ALL of. Empty when the route declares none. */
-  requiredScopes: readonly string[]
-  /** The scopes the route accepts ANY of. Empty when the route declares no any-of set. */
-  anyOfScopes: readonly string[]
-  /** Client address as the host's trusted-proxy configuration resolves it. */
-  ip: string
 }

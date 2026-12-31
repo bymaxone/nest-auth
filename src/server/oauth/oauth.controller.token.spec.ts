@@ -6,6 +6,7 @@
 import { Test } from '@nestjs/testing'
 import type { Request, Response } from 'express'
 
+import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
@@ -41,6 +42,7 @@ describe('OAuthController token()', () => {
       providers: [
         { provide: OAuthService, useValue: mockOAuthService },
         { provide: TokenDeliveryService, useValue: mockTokenDelivery },
+        OAuthCallbackFlow,
         { provide: BYMAX_AUTH_OPTIONS, useValue: {} }
       ]
     })
@@ -58,7 +60,7 @@ describe('OAuthController token()', () => {
   it('delivers the session the service signs in', async () => {
     const req = makeReq()
     mockOAuthService.signInWithIdToken.mockResolvedValue({ accessToken: 'at' })
-    mockTokenDelivery.deliverAuthResponse.mockResolvedValue(MOCK_BEARER_RESPONSE)
+    mockTokenDelivery.deliverAuthResponse.mockReturnValue(MOCK_BEARER_RESPONSE)
 
     const result = await controller.token('apple', dto as never, req, res)
 

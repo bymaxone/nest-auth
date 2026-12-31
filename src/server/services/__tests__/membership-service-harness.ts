@@ -11,6 +11,7 @@ import type {
   AuthMembership,
   IMembershipRepository
 } from '../../interfaces/membership-repository.interface'
+import type { IUserRepository } from '../../interfaces/user-repository.interface'
 import { MembershipService } from '../membership.service'
 import type { WorkspaceAccessService } from '../workspace-access.service'
 import type { WorkspaceEventsService } from '../workspace-events.service'
@@ -59,8 +60,13 @@ export interface Harness {
  *
  * @param withLastActive - Whether the repository supports the last-active workspace.
  * @param withCount - Whether the repository counts a workspace's members.
+ * @param users - The user repository the receiver of a hand-over is read from; none skips that read.
  */
-export function build(withLastActive = true, withCount = false): Harness {
+export function build(
+  withLastActive = true,
+  withCount = false,
+  users?: Pick<IUserRepository, 'findById'>
+): Harness {
   const memberships: Record<string, jest.Mock> = {
     find: jest.fn(),
     listForUser: jest.fn().mockResolvedValue({ items: [], nextCursor: null }),
@@ -79,7 +85,8 @@ export function build(withLastActive = true, withCount = false): Harness {
     memberships as Partial<IMembershipRepository> as IMembershipRepository,
     access as Partial<WorkspaceAccessService> as WorkspaceAccessService,
     events as Partial<WorkspaceEventsService> as WorkspaceEventsService,
-    workspaceOptions()
+    workspaceOptions(),
+    users as IUserRepository | undefined
   )
   return { service, memberships, access, events }
 }

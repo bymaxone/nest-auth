@@ -18,7 +18,6 @@
 
 import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
@@ -35,6 +34,7 @@ import { InvitationService } from './invitation.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 // ---------------------------------------------------------------------------
 // Test doubles
@@ -210,7 +210,7 @@ describe('InvitationService', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+        hooksRefProvider(mockHooks),
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: SessionService, useValue: mockSessionService },
         { provide: TokenManagerService, useValue: mockTokenManager },
@@ -743,7 +743,7 @@ describe('InvitationService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: null },
+          hooksRefProvider(null),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: TokenManagerService, useValue: mockTokenManager },
@@ -858,7 +858,7 @@ describe('InvitationService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: sessionsEnabledOptions },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: TokenManagerService, useValue: mockTokenManager },
@@ -889,7 +889,7 @@ describe('InvitationService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+          hooksRefProvider({}),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: TokenManagerService, useValue: mockTokenManager },

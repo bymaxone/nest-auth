@@ -19,6 +19,7 @@ import { LoginFailureReporter } from '../utils/login-failure'
 import { UNKNOWN_ADDRESS } from '../utils/mask-address'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { PlatformAuthService } from './platform-auth.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const CONTEXT = {
   ip: '203.0.113.7',
@@ -55,12 +56,32 @@ const status = async (run: Promise<unknown>): Promise<number> =>
     (e: unknown) => (e as { getStatus(): number }).getStatus()
   )
 
+/**
+ * Drives `run` on fake timers and checks the rule "one wait of `timeoutMs`, not two in a row":
+ * nothing has settled one millisecond before the deadline, the answer is 503 at the deadline, and
+ * no timer is left pending. Two waits in sequence would still be pending at `timeoutMs`.
+ */
+const answersAtTheDeadline = async (run: Promise<unknown>, timeoutMs: number): Promise<void> => {
+  let answer: number | undefined
+  void status(run).then((code) => {
+    answer = code
+  })
+  await jest.advanceTimersByTimeAsync(timeoutMs - 1)
+  expect(answer).toBeUndefined()
+  await jest.advanceTimersByTimeAsync(1)
+  expect(answer).toBe(503)
+  expect(jest.getTimerCount()).toBe(0)
+}
+
 describe('events.mode required', () => {
   beforeEach(() => {
     for (const level of ['log', 'warn', 'error'] as const)
       jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
   })
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
 
   // Scenario: a refused login whose append fails. Expected: onLoginFailed fires first, then 503.
   it('fires onLoginFailed before the 503', async () => {
@@ -72,7 +93,7 @@ describe('events.mode required', () => {
     }
     const reporter = new LoginFailureReporter(
       bruteForce as never,
-      hooks as never,
+      hooksRefOf(hooks),
       { bruteForce: { windowSeconds: 900 } } as never,
       new Logger('t'),
       recorderOver(failing())
@@ -94,7 +115,7 @@ describe('events.mode required', () => {
       }
       const reporter = new LoginFailureReporter(
         bruteForce as never,
-        hooks as never,
+        hooksRefOf(hooks),
         { bruteForce: { windowSeconds: 900 } } as never,
         new Logger('t'),
         recorderOver(append, timeoutMs)
@@ -116,13 +137,10 @@ describe('events.mode required', () => {
     })
 
     it('answers in about one timeoutMs when the store never answers', async () => {
+      jest.useFakeTimers()
       const append = hanging()
       const { hooks, record } = crossing(append, 150)
-      const began = Date.now()
-      expect(await status(record())).toBe(503)
-      const waited = Date.now() - began
-      expect(waited).toBeGreaterThanOrEqual(140)
-      expect(waited).toBeLessThan(260)
+      await answersAtTheDeadline(record(), 150)
       expect(hooks.onLockout).toHaveBeenCalledTimes(1)
       expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
     })
@@ -173,7 +191,7 @@ describe('events.mode required', () => {
         } as never,
         {} as never,
         { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: [] } as never,
-        null,
+        hooksRefOf(null),
         recorderOver(append, timeoutMs)
       )
       return { service, issue }
@@ -200,12 +218,9 @@ describe('events.mode required', () => {
     })
 
     it('answers in about one timeoutMs when the store never answers', async () => {
+      jest.useFakeTimers()
       const append = hanging()
-      const began = Date.now()
-      expect(await status(login(build(true, false, append, 150, true).service))).toBe(503)
-      const waited = Date.now() - began
-      expect(waited).toBeGreaterThanOrEqual(140)
-      expect(waited).toBeLessThan(260)
+      await answersAtTheDeadline(login(build(true, false, append, 150, true).service), 150)
       expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
     })
 
@@ -263,11 +278,13 @@ describe('events.mode required', () => {
     expect([code, hooks.afterLogout.mock.calls.length]).toEqual([503, 1])
     const append = ok()
     await logoutNotice(null, new Logger('t'), ended, 'dashboard', recorderOver(append)).completed()
-    expect(append.mock.calls[0]![0]).toMatchObject({
+    const rows = append.mock.calls.map((call) => call[0] as { type: string })
+    expect(rows.find((row) => row.type === 'logout')).toMatchObject({
       type: 'logout',
       ip: UNKNOWN_ADDRESS,
       userAgent: ''
     })
+    expect(rows.map((row) => row.type)).toEqual(['sessions_revoked', 'logout'])
   })
 
   // Scenario: a registration whose append fails. Expected: afterRegister fired, then 503.
@@ -276,7 +293,7 @@ describe('events.mode required', () => {
     const creator = new AccountCreator(
       {
         logger: new Logger('t'),
-        hooks: { afterRegister },
+        hooks: hooksRefOf({ afterRegister }),
         events: recorderOver(failing())
       } as never,
       jest.fn()
@@ -285,5 +302,71 @@ describe('events.mode required', () => {
     const refusal = await creator.announce(user, 't1', CONTEXT)
     expect((refusal as { getStatus(): number }).getStatus()).toBe(503)
     expect(afterRegister).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('logoutNotice rows with events.mode required', () => {
+  beforeEach(() => {
+    for (const level of ['log', 'warn', 'error'] as const)
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  const ended = { userId: 'u1', tenantId: 't1', sessionHash: 'h', familyId: 'fam-1' }
+
+  // Scenario: a logout with no hook. Expected: a sessions_revoked row naming the family, then the logout row.
+  it('stores the sessions_revoked row of a logout when no hook is installed', async () => {
+    const append = ok()
+
+    await logoutNotice(null, new Logger('t'), ended, 'dashboard', recorderOver(append)).completed()
+
+    expect(typesOf(append)).toEqual(['sessions_revoked', 'logout'])
+    expect(append.mock.calls[0]![0]).toMatchObject({
+      reason: 'logout',
+      sessionFamily: 'fam-1',
+      userId: 'u1',
+      tenantId: 't1'
+    })
+  })
+
+  // Scenario: the sign-in also ended another session. Expected: a second sessions_revoked row, before the logout row.
+  it('stores a second sessions_revoked row when the sign-in ends another session', async () => {
+    const append = ok()
+    const notice = logoutNotice(null, new Logger('t'), ended, 'dashboard', recorderOver(append))
+
+    notice.signInEnded(['h', 'other'])
+    await notice.completed()
+
+    expect(typesOf(append)).toEqual(['sessions_revoked', 'sessions_revoked', 'logout'])
+  })
+
+  // Scenario: only the sessions_revoked row is refused. Expected: the logout row was still attempted and
+  // completed() answers 503.
+  it('raises the refusal of the revocation row after the logout row was attempted', async () => {
+    const append: jest.Mock = jest.fn((row: { type: string }) =>
+      row.type === 'sessions_revoked' ? Promise.reject(new Error('store down')) : Promise.resolve()
+    )
+
+    expect(
+      await status(
+        logoutNotice(null, new Logger('t'), ended, 'dashboard', recorderOver(append)).completed()
+      )
+    ).toBe(503)
+    expect(typesOf(append)).toEqual(['sessions_revoked', 'logout'])
+  })
+
+  // Scenario: the platform plane. Expected: no tenant on the row.
+  it('stores the platform row with no tenant', async () => {
+    const append = ok()
+
+    await logoutNotice(
+      null,
+      new Logger('t'),
+      { userId: 'a1', tenantId: undefined, sessionHash: 'h' },
+      'platform',
+      recorderOver(append)
+    ).completed()
+
+    expect(append.mock.calls[0]![0]).toMatchObject({ plane: 'platform', tenantId: '' })
   })
 })

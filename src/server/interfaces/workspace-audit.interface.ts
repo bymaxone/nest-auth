@@ -19,6 +19,14 @@ interface WorkspaceAuditBase {
   workspaceId: string
   /** The user who made the change, or `null` when none did. */
   actorUserId: string | null
+  /**
+   * The plane of the operator who made the change, set on a change an operator made through the
+   * administration surface and absent on every other. An operator is not a member, so
+   * `actorUserId` stays `null` and this and {@link actorId} name them instead.
+   */
+  actorPlane?: 'dashboard' | 'platform'
+  /** The operator's id on {@link actorPlane}; set with it, absent without it. */
+  actorId?: string
   /** When the change was decided, as an ISO-8601 instant. */
   at: string
 }
@@ -49,6 +57,12 @@ export type WorkspaceAuditEvent =
         | 'workspace.deletion_scheduled'
         | 'workspace.restored'
         | 'workspace.deleted'
+        | 'workspace.reactivated'
+    })
+  | (WorkspaceAuditBase & {
+      type: 'workspace.suspended'
+      /** Why the operator suspended it, when they said. Never shown to a member of the workspace. */
+      reason?: string
     })
   | (WorkspaceAuditBase & {
       type: 'member.invited' | 'invitation.resent' | 'invitation.revoked'

@@ -25,6 +25,8 @@ const CLIENT_TYPES: Record<WorkspaceAuditType, true> = {
   'workspace.deletion_scheduled': true,
   'workspace.restored': true,
   'workspace.deleted': true,
+  'workspace.suspended': true,
+  'workspace.reactivated': true,
   'member.invited': true,
   'invitation.resent': true,
   'invitation.revoked': true,

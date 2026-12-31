@@ -20,11 +20,8 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
-import {
-  BYMAX_AUTH_HOOKS,
-  BYMAX_AUTH_OPTIONS,
-  GUARDED_USER_REPOSITORY
-} from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
+import type { ResolvedCentralCallback } from '../config/oauth-central-callback-options'
 import type { ResolvedOptions } from '../config/resolved-options'
 import {
   OAUTH_STATE_COOKIE_MAX_AGE_SECONDS,
@@ -43,8 +40,10 @@ import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
+import { TenantGateService } from '../services/tenant-gate.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { cookieOptions } from '../utils/dependency-options'
 import { describeChannelStatus } from '../utils/describe-error'
@@ -54,10 +53,14 @@ import { awaiting, checked, pinned, PinnedAll } from '../utils/settle'
 import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
 import { ID_TOKEN_NONCE_TTL_SECONDS, mintNonce, requireNonce, spendNonce } from './id-token-nonce'
 import { findLinkCandidate, withNormalizedEmail } from './oauth-account'
+import { handoffLocation, handoffRecord, redeemHandoffSignIn } from './oauth-central'
+import { withErrorParam } from './oauth-error-redirect'
+import { mintHandoff } from './oauth-handoff-store'
 import { vetInvitation, type PendingInvitation } from './oauth-invitation'
-import { openSignIn, resolveSignIn, type SignInDeps } from './oauth-sign-in'
+import { originOfRequest, vetStoredOrigin } from './oauth-origin'
+import { openSignIn, resolveSignIn, type SignInDeps, type SignInFlow } from './oauth-sign-in'
 import type { StoredOAuthState } from './oauth-state'
-import { consumeState } from './oauth-state-store'
+import { consumeCentralState, consumeState } from './oauth-state-store'
 import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { pluginDeadlineMs, withDeadline } from './plugin-deadline'
 
@@ -84,10 +87,9 @@ export class OAuthService {
   constructor(
     @Inject(OAUTH_PLUGINS) private readonly plugins: OAuthProviderPlugin[],
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
-    // @Optional() tolerates the case where no IAuthHooks implementation is registered
-    // (e.g. in standalone testing). The service treats a null hooks object the same as
-    // a hooks object with no onOAuthLogin method — both result in OAUTH_FAILED.
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    // A reference that answers null hooks is treated like hooks without `onOAuthLogin`: both
+    // result in OAUTH_FAILED.
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(TokenManagerService) private readonly tokenManager: TokenManagerService,
     @Inject(SessionService) private readonly sessionService: SessionService,
@@ -102,8 +104,16 @@ export class OAuthService {
     private readonly idTokenVerifiers: readonly OAuthIdTokenVerifier[] | null = null,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   // ---------------------------------------------------------------------------
   // initiateOAuth()
@@ -149,7 +159,9 @@ export class OAuthService {
     // reset flows: a deployment that derives the tenant from the request has stated that the
     // caller's value is not to be trusted. The resolved value is what goes into the state record,
     // so the callback cannot be talked into a different tenant either.
-    tenantId = await pinned(resolveTenantId(tenantId, req, this.options.tenantIdResolver))
+    tenantId = await pinned(
+      resolveTenantId(tenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
     const invitation = this.hashInvitation(workspaceInvitation)
 
     // Generate a 64-char hex nonce for CSRF protection.
@@ -162,10 +174,12 @@ export class OAuthService {
     const codeVerifier = generateSecureToken(32)
     const codeChallenge = base64url(createHash('sha256').update(codeVerifier, 'utf8').digest())
 
+    const originHost = await pinned(this.originForFlow(req))
     const stored: StoredOAuthState = {
       provider,
       tenantId,
       codeVerifier,
+      ...(originHost === undefined ? {} : { originHost }),
       ...(invitation === undefined ? {} : { workspaceInvitation: invitation })
     }
     await pinned(this.redis.set(stateKey, stringifyJson(stored), OAUTH_STATE_TTL_SECONDS))
@@ -173,6 +187,30 @@ export class OAuthService {
     this.bindToBrowser(res, state)
     if (invitation !== undefined) res.setHeader('Referrer-Policy', 'no-referrer')
     res.redirect(plugin.authorizeUrl(state, codeChallenge))
+  }
+
+  /**
+   * The origin a flow starts on, when the central callback is on.
+   *
+   * @returns The vetted origin, or `undefined` when the mode is off.
+   * @throws `AuthException(OAUTH_ORIGIN_NOT_ALLOWED)` when the request's host is not allowed.
+   */
+  private async originForFlow(req: Request): Promise<string | undefined> {
+    const central = this.options.oauth?.centralCallback
+    if (central?.enabled !== true) return undefined
+    const origin = await pinned(
+      originOfRequest(req, {
+        central,
+        secureCookies: this.options.secureCookies,
+        logger: this.logger,
+        tenantGate: this.tenantGate
+      })
+    )
+    if (origin === null) {
+      logEvent(this.logger, 'AUTH_OAUTH_ORIGIN_REFUSED', { reason: 'not_allowed' })
+      throw new AuthException(AUTH_ERROR_CODES.OAUTH_ORIGIN_NOT_ALLOWED)
+    }
+    return checked(origin)
   }
 
   /**
@@ -271,7 +309,29 @@ export class OAuthService {
     const record = await pinned(
       consumeState({ redis: this.redis, logger: this.logger }, provider, state, stateCookie)
     )
-    const { tenantId, codeVerifier } = record
+    await pinned(this.assertTenantUsable(record.tenantId))
+    const { flow, invitation } = await pinned(
+      this.profileFlow(plugin, record, code, { ip, userAgent, headers })
+    )
+    return checked(await pinned(this.signInWithProfile(flow, invitation)))
+  }
+
+  /** Asks the tenant gate about the tenant a stored flow belongs to; does nothing when no gate is wired. */
+  private async assertTenantUsable(tenantId: string): Promise<void> {
+    if (this.tenantGate !== null) await pinned(this.tenantGate.assertUsable(tenantId))
+  }
+
+  /**
+   * Exchanges the code and finds the account, for either callback: the flow a trusted profile arrives
+   * with, and the invitation the state carried, vetted against it.
+   */
+  private async profileFlow(
+    plugin: OAuthProviderPlugin,
+    record: StoredOAuthState,
+    code: string,
+    client: Pick<SignInFlow, 'ip' | 'userAgent' | 'headers'>
+  ): Promise<{ flow: SignInFlow; invitation: PendingInvitation | null }> {
+    const { provider, tenantId, codeVerifier } = record
     const profile = await pinned(this.fetchProfile(plugin, provider, code, codeVerifier))
     const invitation = await pinned(vetInvitation(this.invitations, record, profile))
 
@@ -279,25 +339,96 @@ export class OAuthService {
     const existingAuthUser = await pinned(
       this.userRepo.findByOAuthId({ provider, providerId: profile.providerId, tenantId })
     )
+    return checked({
+      flow: {
+        provider,
+        tenantId,
+        profile,
+        existingAuthUser,
+        // A redirect profile always carries an address claim; an empty one is refused later.
+        oauthLogin: { linkedBySubject: existingAuthUser !== null, emailClaimed: true },
+        via: 'oauth',
+        ...client
+      },
+      invitation
+    })
+  }
 
-    return checked(
-      await pinned(
-        this.signInWithProfile(
-          {
-            provider,
-            tenantId,
-            profile,
-            existingAuthUser,
-            // A redirect profile always carries an address claim; an empty one is refused later.
-            oauthLogin: { linkedBySubject: existingAuthUser !== null, emailClaimed: true },
-            via: 'oauth',
-            ip,
-            userAgent,
-            headers
-          },
-          invitation
+  /**
+   * The callback of the central mode: resolves who the flow is and leaves a handoff for the host it started on.
+   * Nothing is signed in here and no cookie is read, because this request arrives on a host that never held one.
+   *
+   * @param code - The authorization code, or `undefined` when the provider answered with an error: the state is
+   *   spent and the browser is sent back with `oauth_failed`.
+   * @returns The address the browser is redirected to: the origin's handoff route, or its error redirect.
+   * @throws `AuthException(OAUTH_FAILED)` for a state that is invalid, expired, minted for another provider or
+   *   without an origin, and for a refused sign-in when no `errorRedirectUrl` is configured.
+   */
+  async handleCentralCallback(
+    provider: string,
+    code: string | undefined,
+    state: string,
+    client: Pick<SignInFlow, 'ip' | 'userAgent' | 'headers'>
+  ): Promise<string> {
+    const plugin = this.resolvePlugin(provider)
+    const record = await pinned(
+      consumeCentralState({ redis: this.redis, logger: this.logger }, provider, state)
+    )
+    const rules = {
+      central: this.options.oauth?.centralCallback as ResolvedCentralCallback,
+      secureCookies: this.options.secureCookies,
+      logger: this.logger,
+      tenantGate: this.tenantGate
+    }
+    const origin = await pinned(vetStoredOrigin(rules, record.originHost))
+    if (origin === null) {
+      logEvent(this.logger, 'AUTH_OAUTH_HANDOFF_REFUSED', { reason: 'origin_not_allowed' })
+      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    }
+    try {
+      if (code === undefined) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+      await pinned(this.assertTenantUsable(record.tenantId))
+      const { flow, invitation } = await pinned(this.profileFlow(plugin, record, code, client))
+      const resolved = await pinned(resolveSignIn(this.signInDeps(), flow, invitation))
+      const handoff = await pinned(
+        mintHandoff(
+          { redis: this.redis, logger: this.logger },
+          handoffRecord(resolved, { ...flow, originHost: origin, state }, invitation),
+          rules.central.handoffTtlSeconds
         )
       )
+      return checked(handoffLocation(origin, rules.central.handoffPath, handoff))
+    } catch (err: unknown) {
+      const errorUrl = this.options.oauth?.errorRedirectUrl
+      if (!(err instanceof AuthException) || errorUrl === undefined) throw err
+      return checked(origin + withErrorParam(errorUrl, err))
+    }
+  }
+
+  /**
+   * The handoff of the central mode: redeems the code on the host the flow started on and signs the account in.
+   *
+   * @throws `AuthException(OAUTH_FAILED)` for a code, host, browser, tenant or account that is refused.
+   */
+  redeemHandoff(
+    code: string,
+    req: Request,
+    stateCookie: string | undefined,
+    client: { ip: string; userAgent: string }
+  ): Promise<AuthResult | OAuthMfaChallengeResult> {
+    return redeemHandoffSignIn(
+      {
+        sign: this.signInDeps(),
+        options: this.options,
+        invitations: this.invitations,
+        redis: this.redis,
+        logger: this.logger,
+        tenantGate: this.tenantGate
+      },
+      code,
+      req,
+      stateCookie,
+      client
     )
   }
 
@@ -321,7 +452,7 @@ export class OAuthService {
   ): Promise<{ nonce: string; expiresIn: number }> {
     this.resolveIdTokenVerifier(provider)
     const tenantId = await pinned(
-      resolveTenantId(tenantIdInput, req, this.options.tenantIdResolver)
+      resolveTenantId(tenantIdInput, req, this.options.tenantIdResolver, this.tenantGate)
     )
     const nonce = await pinned(mintNonce(this.redis, `${provider}:${tenantId}`))
     return checked({ nonce, expiresIn: ID_TOKEN_NONCE_TTL_SECONDS })
@@ -359,7 +490,7 @@ export class OAuthService {
   ): Promise<AuthResult | OAuthMfaChallengeResult> {
     const verifier = this.resolveIdTokenVerifier(provider)
     const resolver = this.options.tenantIdResolver
-    const tenantId = await pinned(resolveTenantId(input.tenantId, req, resolver))
+    const tenantId = await pinned(resolveTenantId(input.tenantId, req, resolver, this.tenantGate))
     const serverNonce = this.options.oauth?.idTokenNonce !== 'client'
     if (serverNonce) requireNonce(input.nonce)
     const claim = await pinned(verifier.verifyIdToken(input))

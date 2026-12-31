@@ -10,9 +10,9 @@
 import type { Redis } from 'ioredis'
 import RedisMock from 'ioredis-mock'
 
+import { hooksRefOf } from '../../__tests__/hooks-ref-of'
 import { invitationKey } from '../../constants/workspace-invitation-keys'
 import type { AuthException } from '../../errors/auth-exception'
-import type { IAuthHooks } from '../../interfaces/auth-hooks.interface'
 import type {
   AuthMembership,
   IMembershipRepository
@@ -235,7 +235,7 @@ export function build(
     repositories.users as Partial<IUserRepository> as IUserRepository,
     repositories.workspaces as Partial<IWorkspaceRepository> as IWorkspaceRepository,
     repositories.memberships as Partial<IMembershipRepository> as IMembershipRepository,
-    hooks as Partial<IAuthHooks> as IAuthHooks,
+    hooksRefOf(hooks),
     options,
     authEvents as Partial<AuthEventsRecorder> as AuthEventsRecorder | null
   )

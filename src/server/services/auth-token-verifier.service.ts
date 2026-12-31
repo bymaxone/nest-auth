@@ -20,8 +20,12 @@ import {
 } from '../guards/utils/assert-token-type'
 import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { WorkspaceRoleList } from '../interfaces/workspace-options.interface'
+import { isServiceUnavailable } from '../redis/redis-outage'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import type { HandshakeLike } from '../utils/handshake-request'
+import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
+import { logBindingOutage } from '../utils/log-binding-outage'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
 import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
 import { assertWorkspaceId } from '../utils/resolve-request-workspace'
@@ -30,6 +34,7 @@ import { verifyWithRotation } from '../utils/verify-with-rotation'
 import { assertWorkspaceAccess } from '../utils/workspace-access-decision'
 import { AccountStatusService } from './account-status.service'
 import { AuthRevocationService } from './auth-revocation.service'
+import { TenantGateService } from './tenant-gate.service'
 import { WorkspaceAccessService } from './workspace-access.service'
 import { WorkspaceDeniedEventsService } from './workspace-denied-events.service'
 
@@ -246,6 +251,7 @@ export class AuthTokenVerifierService {
    *   secrets retired by a rotation.
    * @param revocation - The revocation channels, shared with the mounted guards.
    * @param accountStatus - The account lifecycle gate, shared with {@link UserStatusGuard}.
+   * @param tenantGate - The tenant gate, asked about the token's tenant when the binding applies.
    */
   constructor(
     @Inject(JwtService) private readonly jwtService: JwtService,
@@ -259,7 +265,11 @@ export class AuthTokenVerifierService {
     // Present only when `workspaces.enabled`: reports a refusal as `access.denied`.
     @Inject(WorkspaceDeniedEventsService)
     @Optional()
-    private readonly deniedEvents: WorkspaceDeniedEventsService | null = null
+    private readonly deniedEvents: WorkspaceDeniedEventsService | null = null,
+    // Asked about the token's own tenant once the binding has matched it.
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   /**
@@ -270,11 +280,12 @@ export class AuthTokenVerifierService {
    * branched on before.
    *
    * Most token-shaped failures answer `TOKEN_INVALID` without naming which check refused: telling
-   * "valid but revoked" apart from "never valid" is an oracle for no benefit. Three name
+   * "valid but revoked" apart from "never valid" is an oracle for no benefit. Some name
    * themselves, because a legitimate client acts on each differently — `MFA_REQUIRED` means
-   * complete the challenge, the `ACCOUNT_*` codes mean the account itself is refused, and
-   * `PLATFORM_AUTH_REQUIRED` means a token for the other context was presented. That last one is
-   * the platform plane only, and it is what {@link JwtPlatformGuard} answers there; the dashboard
+   * complete the challenge, the `ACCOUNT_*` codes mean the account itself is refused,
+   * `PLATFORM_AUTH_REQUIRED` means a token for the other context was presented, and the tenant
+   * codes below mean the tenant of the token is the one that is refused. `PLATFORM_AUTH_REQUIRED`
+   * is the platform plane only, and it is what {@link JwtPlatformGuard} answers there; the dashboard
    * plane collapses a wrong type into `TOKEN_INVALID`, as {@link JwtAuthGuard} does.
    *
    * @param token - The compact JWT, exactly as presented. Never a decoded payload: a caller that
@@ -287,6 +298,13 @@ export class AuthTokenVerifierService {
    *   `EMAIL_NOT_VERIFIED` code when the account is no longer usable, whether or not a challenge is
    *   pending; or `MFA_REQUIRED` when the account is usable, has MFA enabled and this token
    *   predates its challenge.
+   * @throws {@link AuthException} with `TENANT_REGISTRY_UNAVAILABLE` or `SERVICE_UNAVAILABLE`, as the
+   *   resolver or the tenant gate threw it, when `enforceTenantBinding` is on, a `request` was passed
+   *   and the registry or Redis could not answer; the outage is logged as `AUTH_STORE_FAILED` and
+   *   never reads as a bad token.
+   * @throws {@link AuthException} with `auth.tenant_not_found` or `auth.tenant_suspended` when the tenant
+   *   gate refuses the tenant of the token, or `auth.feature_not_configured` when the gate is in
+   *   `enforce` and none is wired; all three apply only under `enforceTenantBinding` with a `request`.
    * @throws {@link AuthException} with `auth.validation` naming `workspaceId`, only after the token is
    *   verified, when `options.workspace` carries a malformed id or workspaces are not enabled.
    * @throws {TypeError} When `options.plane` is neither `'dashboard'` nor `'platform'` — a caller
@@ -451,11 +469,31 @@ export class AuthTokenVerifierService {
    *
    * @param tenantId - The tenant the token was issued for.
    * @param request - The request the token arrived on, when the caller supplied one.
-   * @throws {@link AuthException} with `TOKEN_INVALID` as {@link assertTenantBinding} documents.
+   * @throws {@link AuthException} with `TOKEN_INVALID` as {@link assertTenantBinding} documents, or
+   *   with the `TENANT_REGISTRY_UNAVAILABLE` / `SERVICE_UNAVAILABLE` outage it rethrows, logged here unless
+   *   a `registryTenantResolver` raised it, which the tenant gate has logged; or
+   *   with the tenant gate's own refusal or outage, once the binding has matched the tenant. The gate
+   *   logs and counts its own outage, so it is not logged again here.
    */
   private async assertBound(tenantId: string, request: HandshakeLike | undefined): Promise<void> {
     if (request !== undefined) {
-      await pinned(assertTenantBinding(this.options, request, tenantId))
+      try {
+        await pinned(assertTenantBinding(this.options, request, tenantId))
+      } catch (error) {
+        // An outage the caller can retry is a store event, not a refusal of the token.
+        if (isRegistryUnavailable(error) || isServiceUnavailable(error))
+          logBindingOutage(
+            this.logger,
+            'tenant_binding_lookup',
+            this.options.tenantIdResolver,
+            error
+          )
+        throw error
+      }
+      // The gate logs and counts its own outage, so this call stays outside the catch above.
+      if (tenantBindingEnforced(this.options)) {
+        await pinned(assertTenantUsable(this.options, this.tenantGate, tenantId))
+      }
       return
     }
     if (tenantBindingEnforced(this.options) && !this.warnedUnbound) {

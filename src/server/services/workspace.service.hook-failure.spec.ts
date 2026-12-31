@@ -15,6 +15,7 @@ import { CONTEXT, workspaceOptions } from './__tests__/workspace-service-harness
 import type { WorkspaceAccessService } from './workspace-access.service'
 import type { WorkspaceEventsService } from './workspace-events.service'
 import { WorkspaceService } from './workspace.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const USER = { id: 'u1', tenantId: 't1', email: 'a@b.c' } as SafeAuthUser
 
@@ -32,9 +33,9 @@ describe('WorkspaceService.create when beforeWorkspaceCreate fails', () => {
       } as Partial<IMembershipRepository> as IMembershipRepository,
       {} as WorkspaceAccessService,
       { emit: jest.fn() } as Partial<WorkspaceEventsService> as WorkspaceEventsService,
-      {
+      hooksRefOf({
         beforeWorkspaceCreate: jest.fn().mockRejectedValue(failure)
-      } as Partial<IAuthHooks> as IAuthHooks,
+      }),
       workspaceOptions({})
     )
 

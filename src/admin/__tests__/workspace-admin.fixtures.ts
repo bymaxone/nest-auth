@@ -42,6 +42,8 @@ export interface Setup {
   invitations?: boolean | { countPending: jest.Mock; list?: jest.Mock }
   user?: unknown
   options?: unknown
+  /** A real or custom audit port to build the service over; the `audit` mock is then unused. */
+  audit?: unknown
 }
 
 /** What {@link setup} returns: the service and the mocked ports it was built over. */
@@ -50,6 +52,9 @@ export interface Env {
   repo: Record<string, jest.Mock>
   users: { findById: jest.Mock }
   members: { listMembers: jest.Mock }
+  lifecycle: { changeStatusForOperator: jest.Mock }
+  access: { invalidateWorkspace: jest.Mock }
+  audit: { open: jest.Mock; close: jest.Mock }
   invitations: { countPending: jest.Mock; list?: jest.Mock } | undefined
 }
 
@@ -80,14 +85,21 @@ export function setup(over: Setup = {}): Env {
             countPending: jest.fn().mockResolvedValue(2),
             list: jest.fn().mockResolvedValue({ items: [], nextCursor: null })
           }
+  const lifecycle = { changeStatusForOperator: jest.fn().mockResolvedValue('applied') }
+  const access = { invalidateWorkspace: jest.fn().mockResolvedValue(undefined) }
+  const close = jest.fn(async () => undefined)
+  const audit = { open: jest.fn(async (_audited: unknown) => ({ close })), close }
   const service = new WorkspaceAdminService(
     (over.options ?? OPTIONS) as never,
     repo as never,
     users as never,
     members as never,
+    lifecycle as never,
+    access as never,
+    (over.audit ?? audit) as never,
     invitations as never
   )
-  const env: Env = { service, repo, users, members, invitations }
+  const env: Env = { service, repo, users, members, lifecycle, access, audit, invitations }
   return env
 }
 

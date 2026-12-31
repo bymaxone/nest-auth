@@ -20,6 +20,7 @@ import {
   makeOptions,
   makeRow
 } from './__tests__/api-key-fixtures'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ACTOR = 'dashboard:u-1'
@@ -61,7 +62,12 @@ function build(
     }
   }
   return {
-    service: new ApiKeyService(repo, new FakeClock(), makeOptions(options.apiKeys), hooks),
+    service: new ApiKeyService(
+      repo,
+      new FakeClock(),
+      makeOptions(options.apiKeys),
+      hooksRefOf(hooks)
+    ),
     repo,
     events
   }
@@ -362,7 +368,8 @@ describe('ApiKeyService tenant writes', () => {
       const service = new ApiKeyService(
         new MemoryApiKeyRepository([]),
         new FakeClock(),
-        makeOptions(apiKeys)
+        makeOptions(apiKeys),
+        hooksRefOf(null)
       )
       expect(
         await codeOf(service.forTenant('a').issue({ label: 'ci', scopes: ['read'], actor: ACTOR }))
@@ -378,7 +385,8 @@ describe('ApiKeyService tenant writes', () => {
       const service = new ApiKeyService(
         new MemoryApiKeyRepository([]),
         new FakeClock(),
-        makeOptions()
+        makeOptions(),
+        hooksRefOf(null)
       )
       await expect(
         service.forTenant('a').issue({ label: 'ci', scopes: ['read'], actor: ACTOR })
@@ -509,7 +517,7 @@ describe('ApiKeyService tenant writes', () => {
         makeRow({ id: id(1), tenantId: 'a' }),
         makeRow({ id: id(2), tenantId: 'b' })
       ])
-      const service = new ApiKeyService(repo, new FakeClock(), makeOptions(), null)
+      const service = new ApiKeyService(repo, new FakeClock(), makeOptions(), hooksRefOf(null))
       await service.forTenant('a').revoke(id(1), ACTOR)
       expect(repo.rows.get(id(1))?.revokedAt).not.toBeNull()
       expect(await codeOf(service.forTenant('a').revoke(id(2), ACTOR))).toBe(

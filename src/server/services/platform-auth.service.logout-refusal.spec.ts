@@ -25,6 +25,7 @@ import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
 import { PlatformAuthService } from './platform-auth.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const JWT_SECRET = 'test-jwt-secret-for-hmac-that-is-at-least-32-chars-long'
 const HMAC_KEY = createHash('sha256')
@@ -88,7 +89,7 @@ describe('PlatformAuthService.logout when the verification of the access token r
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: BruteForceService, useValue: {} },
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+        hooksRefProvider(mockHooks)
       ]
     }).compile()
     service = module.get(PlatformAuthService)

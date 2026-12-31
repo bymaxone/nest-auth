@@ -12,8 +12,12 @@ interface RemovedAccountRef {
 
 /** The steps of a removal, as the main entry binds them. */
 export interface AccountRemoval {
-  /** Ends every dashboard session of the account, reporting `account_deleted` to the host's hook. */
-  revokeSessions(ref: RemovedAccountRef): Promise<void>
+  /**
+   * Ends every dashboard session of the account, reporting `account_deleted` to the host's hook. It
+   * answers the step that stores the `sessions_revoked` row, which the caller runs after its own later
+   * writes; a refused sweep throws and answers no step.
+   */
+  revokeSessions(ref: RemovedAccountRef): Promise<() => Promise<void>>
   /** Logs `AUTH_ACCOUNT_DELETED` and records the event for an account whose row is gone. */
   logDeleted(ref: RemovedAccountRef): Promise<void>
   /** Withdraws the tenant's pending invitation addressed to the account; does nothing in a process that does not mount `controllers.invitations`. */

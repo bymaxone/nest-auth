@@ -26,6 +26,7 @@ import { PlatformAdminService } from './platform-admin.service'
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { AuthAdminService } from './auth-admin.service'
+import { TenantAdminService } from './tenant-admin.service'
 import { WorkspaceAdminService } from './workspace-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 import { BYMAX_AUTH_USER_DIRECTORY_REPOSITORY as ADMIN_ENTRY_DIRECTORY_TOKEN } from './index'
@@ -287,8 +288,8 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
   })
 
   // Scenario: the late-options token is an internal provider. Expected: the module exports exactly the
-  // six services, so the token cannot leak.
-  it('exports only the six services', () => {
+  // seven services, so the token cannot leak.
+  it('exports only the seven services', () => {
     const auth = unbootedAuth()
 
     expect(BymaxAuthAdminModule.forRootAsync({ auth, useFactory: () => ({}) }).exports).toEqual([
@@ -297,6 +298,7 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
       AuthAccountAdminService,
       AuthAuditExportService,
       PlatformAdminService,
+      TenantAdminService,
       WorkspaceAdminService
     ])
   })

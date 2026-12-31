@@ -18,6 +18,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { markedPlane, observedRefusal } from '../observability/observed-outcome'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const FAMILY = '4d6e1c2a-8b3f-4a5e-9c7d-0e1f2a3b4c5d'
 
@@ -74,7 +75,7 @@ describe('observed refusals of a refresh', () => {
         },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: AuthRedisService, useValue: redis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(TokenManagerService)
@@ -168,7 +169,7 @@ describe('a replayed token when the event store refuses the append', () => {
         { provide: JwtService, useValue: { sign: jest.fn(), decode: jest.fn(), verify } },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: AuthRedisService, useValue: redis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+        hooksRefProvider({}),
         { provide: AuthEventsRecorder, useValue: refusingRecorder() }
       ]
     }).compile()
@@ -210,7 +211,10 @@ describe('a replayed token when the event store refuses the append', () => {
     async (_plane, call) => {
       const error = await refusalOf(call(await build()))
 
-      expect(append).toHaveBeenCalledTimes(1)
+      expect(append.mock.calls.map(([record]) => (record as { type: string }).type)).toEqual([
+        'sessions_revoked',
+        'refresh_token_reuse'
+      ])
       expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
       expect(observedRefusal(error)).toBe('reuse_detected')
     }
@@ -251,7 +255,7 @@ describe('the plane of a refused MFA temp token', () => {
         },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: AuthRedisService, useValue: redis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(TokenManagerService)

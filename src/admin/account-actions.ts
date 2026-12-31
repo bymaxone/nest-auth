@@ -113,7 +113,9 @@ export class AccountActions {
    * Reactivates an account. A suspended account has every session ended first, after the reach check and on
    * each row a lost race re-reads; if that fails the account stays suspended and the call fails. Then it writes
    * the active status and drops the cached status. An active account revokes nothing. The sweep ends only the
-   * sessions that exist when it runs.
+   * sessions that exist when it runs. With `events.mode: 'required'` the sweep raises `auth.service_unavailable`
+   * when the store refuses its `sessions_revoked` row, after the sessions ended and before the status is
+   * written: the account stays suspended and repeating the call completes the reactivation.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller.

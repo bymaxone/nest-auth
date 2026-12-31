@@ -14,6 +14,7 @@ import {
 import { sha256 } from '../crypto/secure-token'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** Six listed sessions against a limit of five, the first the oldest. */
 let HASHES: string[]
@@ -61,7 +62,7 @@ describe('SessionService session limit', () => {
         { provide: AuthRedisService, useValue: redis },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: GUARDED_USER_REPOSITORY, useValue: { findById: jest.fn() } },
-        { provide: BYMAX_AUTH_HOOKS, useValue: hooks }
+        hooksRefProvider(hooks)
       ]
     }).compile()
 

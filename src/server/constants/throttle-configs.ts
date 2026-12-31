@@ -144,6 +144,14 @@ export const AUTH_THROTTLE_CONFIGS = {
    */
   accountDeletion: { default: { limit: 3, ttl: 300_000 } },
 
+  /**
+   * POST /auth/account/delete/cancel — 5 requests per minute per IP.
+   *
+   * The route is public and checks a password, so it is a guessing door like sign-in and carries
+   * the same limit; the account's own lockout counts on top of it.
+   */
+  accountDeletionCancel: { default: { limit: 5, ttl: 60_000 } },
+
   /** GET /auth/account/deletion — 30 requests per minute per IP. A read an account screen makes on mount. */
   accountDeletionStatus: { default: { limit: 30, ttl: 60_000 } },
 
@@ -158,6 +166,9 @@ export const AUTH_THROTTLE_CONFIGS = {
 
   /** GET /auth/capabilities — 60 requests per minute per IP. A cacheable read of one fixed value. */
   capabilities: { default: { limit: 60, ttl: 60_000 } },
+
+  /** GET /auth/tenants/probe — 20 requests per minute per IP. Each miss in the cache asks the registry. */
+  tenantProbe: { default: { limit: 20, ttl: 60_000 } },
 
   /** GET /auth/sessions — 30 requests per minute per IP. */
   listSessions: { default: { limit: 30, ttl: 60_000 } },
@@ -183,6 +194,12 @@ export const AUTH_THROTTLE_CONFIGS = {
    * Matches `oauthInitiate` to prevent callback-only flooding attacks.
    */
   oauthCallback: { default: { limit: 10, ttl: 60_000 } },
+
+  /**
+   * GET /auth/oauth/handoff — 10 requests per minute per IP. Each request redeems one single-use code, and a
+   * browser makes one per sign-in, so the limit leaves room for a retry while capping a guess of codes.
+   */
+  oauthHandoff: { default: { limit: 10, ttl: 60_000 } },
 
   /**
    * POST /auth/oauth/:provider/token — 5 requests per minute per IP. One request is a whole native

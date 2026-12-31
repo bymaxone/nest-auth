@@ -115,7 +115,7 @@ function actionsOver(
   const deletion = new AccountDeletionActions(
     runner,
     {
-      revokeSessions: jest.fn().mockResolvedValue(undefined),
+      revokeSessions: jest.fn().mockResolvedValue(() => Promise.resolve()),
       logDeleted: jest.fn(),
       withdrawInvitation: jest.fn().mockResolvedValue(undefined)
     } as never,

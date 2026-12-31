@@ -26,7 +26,7 @@ export interface AuthEventRecord {
   plane: AuthEventPlane
   /** The tenant of the account. The empty string on the platform plane. */
   tenantId: string
-  /** The account, or `null` when the address matched no account. */
+  /** The account, or `null` when the address matched no account, and always for an `unlock`, which names the account by its address. */
   userId: string | null
   /** The address as login normalizes it, or `null` when the type has none or `storeEmail` is `'none'`. */
   email: string | null
@@ -34,12 +34,14 @@ export interface AuthEventRecord {
   reason: string | null
   /**
    * The client address as `rateLimit.clientIpSource` resolves it, or masked when `storeIp` is `'masked'`.
-   * `'unknown'` for an event whose request context is not passed to it: a logout and a removal by an administrator.
+   * `'unknown'` for an event whose request context is not passed to it: a logout, a removal by an
+   * administrator, an administrator's reset of the second factor, an `unlock` and a
+   * `changePassword` called directly with no client.
    */
   ip: string
   /**
    * The user agent, truncated to 512 characters and stripped of control characters. Empty for an event
-   * whose request context is not passed to it: a logout and a removal by an administrator.
+   * whose request context is not passed to it: a logout, a removal by an administrator, an administrator's reset of the second factor, an `unlock` and a `changePassword` called directly with no client.
    */
   userAgent: string
   /** The session family (`sid`) the event belongs to, or `null`. */

@@ -7,6 +7,7 @@
 import { Logger } from '@nestjs/common'
 
 import { logoutNotice } from './announce-logout'
+import { AuthEventsRecorder } from '../services/auth-events.recorder'
 
 const ended = { userId: 'u1', tenantId: 't1', sessionHash: 'h1' }
 
@@ -99,5 +100,144 @@ describe('logoutNotice — the end of the sign-in', () => {
     logoutNotice(hooks, new Logger(), ended).signInEnded([])
 
     expect(hooks.onSessionsRevoked).not.toHaveBeenCalled()
+  })
+})
+
+describe('logoutNotice — the logout row', () => {
+  /** An event store whose `settle` records what it is asked to store, and refuses the rows of `only`. */
+  const store = (refuse?: Error, only?: string) => {
+    const settle = jest.fn(async (row: unknown) => {
+      if (refuse && (only === undefined || (row as { type: string }).type === only)) throw refuse
+    })
+    const events = Object.assign(
+      Object.create(AuthEventsRecorder.prototype) as AuthEventsRecorder,
+      { settle }
+    )
+    return { events, settle }
+  }
+
+  // Scenario: a logout completes with the event store on. Expected: the `logout` row names the
+  // account, tenant and family, and carries an empty address and agent because the session routes
+  // hand the notice no request.
+  it('stores the logout row with an empty address and agent', async () => {
+    const { events, settle } = store()
+
+    await logoutNotice(
+      recording(),
+      new Logger(),
+      { ...ended, familyId: 'fam-1' },
+      'dashboard',
+      events
+    ).completed()
+
+    expect(settle.mock.calls.map(([row]) => row)).toContainEqual({
+      type: 'logout',
+      plane: 'dashboard',
+      tenantId: 't1',
+      userId: 'u1',
+      ip: '',
+      userAgent: '',
+      sessionFamily: 'fam-1'
+    })
+  })
+
+  // Scenario: the store refuses the `logout` row alone and accepts the `sessions_revoked` row.
+  // Expected: the refusal is the store's own error, raised by `completed`, after the hooks were told.
+  it('raises the refusal of the logout row', async () => {
+    const refused = new Error('append refused')
+    const { events } = store(refused, 'logout')
+    const hooks = recording()
+
+    await expect(
+      logoutNotice(hooks, new Logger(), ended, 'dashboard', events).completed()
+    ).rejects.toBe(refused)
+    expect(hooks.afterLogout).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('logoutNotice — the revocation rows', () => {
+  /** A deferred row: the store answers it when the test says so. */
+  interface Row {
+    resolve: () => void
+    reject: (error: Error) => void
+  }
+  /** An event store whose `sessions_revoked` rows are held until released, and whose `logout` row answers at once. */
+  const held = (logoutRefusal?: Error) => {
+    const rows: Row[] = []
+    const settle = jest.fn((row: unknown) => {
+      if ((row as { type: string }).type === 'logout')
+        return logoutRefusal ? Promise.reject(logoutRefusal) : Promise.resolve()
+      return new Promise<void>((resolve, reject) => rows.push({ resolve, reject }))
+    })
+    const events = Object.assign(
+      Object.create(AuthEventsRecorder.prototype) as AuthEventsRecorder,
+      { settle }
+    )
+    return { events, rows }
+  }
+
+  /** Starts `completed` and reports how it ended, `'pending'` until it has. */
+  const watch = (call: Promise<void>) => {
+    const state: { outcome: unknown } = { outcome: 'pending' }
+    const done = call.then(
+      () => (state.outcome = 'resolved'),
+      (error: unknown) => (state.outcome = error)
+    )
+    return { state, done }
+  }
+  const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+  // Scenario: the first revocation row is refused while two more are still being stored.
+  // Expected: `completed` does not answer until the last of them settles.
+  it('waits for every row after one is refused', async () => {
+    const { events, rows } = held()
+    const notice = logoutNotice(recording(), new Logger(), ended, 'dashboard', events)
+    notice.signInEnded(['h2'])
+    notice.signInEnded(['h3'])
+    const { state, done } = watch(notice.completed())
+
+    rows[0]?.reject(new Error('first row refused'))
+    await settled()
+    expect(rows).toHaveLength(3)
+    expect(state.outcome).toBe('pending')
+
+    rows[1]?.resolve()
+    rows[2]?.resolve()
+    await done
+    expect(state.outcome).toEqual(new Error('first row refused'))
+  })
+
+  // Scenario: two revocation rows are refused with different errors. Expected: the first one
+  // started is the error raised, not the last to settle.
+  it('raises the first refusal of two', async () => {
+    const { events, rows } = held()
+    const first = new Error('first row refused')
+    const notice = logoutNotice(recording(), new Logger(), ended, 'dashboard', events)
+    notice.signInEnded(['h2'])
+    notice.signInEnded(['h3'])
+    const { state, done } = watch(notice.completed())
+
+    rows[1]?.reject(new Error('second row refused'))
+    rows[0]?.reject(first)
+    rows[2]?.resolve()
+    await done
+
+    expect(state.outcome).toBe(first)
+  })
+
+  // Scenario: the `logout` row and a revocation row are refused with different errors.
+  // Expected: the `logout` row's error is the one raised.
+  it('raises the refusal of the logout row ahead of a revocation row', async () => {
+    const own = new Error('logout row refused')
+    const { events, rows } = held(own)
+    const notice = logoutNotice(recording(), new Logger(), ended, 'dashboard', events)
+    notice.signInEnded(['h2'])
+    const { state, done } = watch(notice.completed())
+
+    rows[0]?.reject(new Error('revocation row refused'))
+    rows[1]?.resolve()
+    await done
+
+    expect(state.outcome).toBe(own)
   })
 })

@@ -9,6 +9,7 @@ import type { Request } from 'express'
 
 import { PasswordResetService } from './password-reset.service'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const REQUEST = { ip: '1.2.3.4', headers: { 'user-agent': 'jest' } } as Partial<Request> as Request
 
@@ -25,7 +26,7 @@ describe('PasswordResetService tenant and address boundary', () => {
       } as Partial<ResolvedOptions> as ResolvedOptions,
       { findByEmail: jest.fn().mockResolvedValue(null) } as never,
       null,
-      null,
+      hooksRefOf(null),
       {} as never,
       {} as never,
       { setnx } as never,

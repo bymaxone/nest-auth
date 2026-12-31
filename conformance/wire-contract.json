@@ -156,7 +156,7 @@
     "key": "{namespace}:{userStatus|userEmailVerified}:{hmac_sha256(hmacKey, userSubject)}",
     "userSubject": "the dashboard arm of userSubjectPreimages; this cache has no platform counterpart",
     "hmacKey": "the identifier-HMAC key of hmacKeyDerivation, and the vectors below use its pinned derivedKeyHex",
-    "statusValue": "the status string exactly as the repository returned it; not case-folded and not trimmed (the blocked-status comparison canonicalizes at read time)",
+    "statusValue": "the status string exactly as the repository returned it; not case-folded and not trimmed (the blocked-status comparison canonicalizes at read time). While the account has a recorded deletion due date the entry holds the marker \u0001pending_deletion (U+0001 followed by pending_deletion) in its place, and a reader that finds the marker refuses the request with 403 auth.account_pending_deletion without reading the repository; a host status is never rewritten to it",
     "emailVerifiedValue": {
       "verified": "1",
       "unverified": "0"
@@ -1306,7 +1306,31 @@
         "workspaceInvitation"
       ],
       "workspaceInvitation": "The lowercase hex SHA-256 of the workspace invitation token the flow was started with, written only when it was; the raw token is never stored. A record carrying it as anything but 64 lowercase hex characters is refused as corrupt, and one without it is an ordinary sign-in.",
+      "optionalFields": [
+        "originHost",
+        "workspaceInvitation"
+      ],
+      "originHost": "The origin and host the flow was started on, written only when `oauth.centralCallback` is on, as `<scheme>://<host[:port]>`. A callback with the mode on refuses a record without it; one with the mode off refuses a record that has it.",
       "$comment": "The record of an OAuth flow between its start and its callback, read and deleted in one step by the callback. Both libraries read the same record."
+    },
+    "oauthHandoff": {
+      "key": "oh:{sha256(code)}",
+      "fields": [
+        "v",
+        "userId",
+        "tenantId",
+        "provider",
+        "originHost",
+        "stateHash",
+        "epoch",
+        "created",
+        "oauthLogin"
+      ],
+      "optionalFields": [
+        "invitation"
+      ],
+      "ttlSeconds": "oauth.centralCallback.handoffTtlSeconds, 10 to 120, default 60",
+      "$comment": "The one-time record a central OAuth callback writes for the origin host to redeem at GET oauth/handoff?code=<64 hex>. Only the SHA-256 of the code is a key. It is written once (SET NX) and read and deleted in one step. It holds no user object, no address, no token and no address of the client: the redeeming side loads the account again by id and tenant. A record that is not exactly this shape is refused."
     }
   },
   "credentialFormats": {
@@ -1393,6 +1417,7 @@
     "emailChangeRequest": "3/300",
     "emailChangeConfirm": "5/60",
     "accountDeletion": "3/300",
+    "accountDeletionCancel": "5/60",
     "emailChangePending": "30/60",
     "accountDeletionStatus": "30/60",
     "emailChangeCancel": "10/60",
@@ -1402,6 +1427,7 @@
     "revokeAllSessions": "5/60",
     "oauthInitiate": "10/60",
     "oauthCallback": "10/60",
+    "oauthHandoff": "10/60",
     "oauthIdToken": "5/60",
     "oauthIdTokenNonce": "10/60",
     "workspaceList": "30/60",
@@ -1424,7 +1450,8 @@
     "workspaceInvitationPreview": "20/60",
     "workspaceInvitationAccept": "10/60",
     "workspaceInvitationAcceptSignup": "5/60",
-    "capabilities": "60/60"
+    "capabilities": "60/60",
+    "tenantProbe": "20/60"
   },
   "accessTokenClaims": {
     "$comment": [
@@ -1644,6 +1671,7 @@
       "auth.account_inactive",
       "auth.account_suspended",
       "auth.account_banned",
+      "auth.account_pending_deletion",
       "auth.pending_approval",
       "auth.token_expired",
       "auth.token_revoked",
@@ -1674,6 +1702,7 @@
       "auth.reauthentication_required",
       "auth.invalid_invitation_token",
       "auth.oauth_failed",
+      "auth.oauth_origin_not_allowed",
       "auth.oauth_email_mismatch",
       "auth.platform_auth_required",
       "auth.api_key_invalid",
@@ -1694,6 +1723,7 @@
       "auth.workspace_limit_reached",
       "auth.workspace_pending_deletion",
       "auth.workspace_suspended",
+      "auth.workspace_status_conflict",
       "auth.internal",
       "auth.service_unavailable",
       "auth.feature_not_configured",
@@ -1746,6 +1776,7 @@
       "auth.account_inactive": 403,
       "auth.account_suspended": 403,
       "auth.account_banned": 403,
+      "auth.account_pending_deletion": 403,
       "auth.pending_approval": 403,
       "auth.token_expired": 401,
       "auth.token_revoked": 401,
@@ -1778,6 +1809,7 @@
       "auth.reauthentication_required": 403,
       "auth.invalid_invitation_token": 400,
       "auth.oauth_failed": 401,
+      "auth.oauth_origin_not_allowed": 400,
       "auth.oauth_email_mismatch": 409,
       "auth.platform_auth_required": 401,
       "auth.api_key_invalid": 401,
@@ -1796,6 +1828,7 @@
       "auth.workspace_limit_reached": 403,
       "auth.workspace_pending_deletion": 409,
       "auth.workspace_suspended": 403,
+      "auth.workspace_status_conflict": 409,
       "auth.internal": 500,
       "auth.service_unavailable": 503,
       "auth.feature_not_configured": 501,
@@ -1926,7 +1959,8 @@
         "scope_insufficient",
         "route_undeclared",
         "store_error",
-        "tenant_mismatch"
+        "tenant_mismatch",
+        "tenant_unusable"
       ],
       "fields": [
         "outcome",
@@ -2025,6 +2059,7 @@
       "POST email/change",
       "POST email/change/confirm",
       "POST account/delete",
+      "POST account/delete/cancel",
       "PATCH me",
       "POST mfa/verify-enable",
       "POST mfa/challenge",
@@ -2416,7 +2451,7 @@
     "rules": {
       "scope": "The removal covers every membership of the account in the tenant, in every membership status (active or suspended) and in every workspace status, not only the active memberships of active workspaces that the workspace picker lists. Only the repository can enumerate them all, so it is one port call (`removeAllForUser`) that the host makes before deleting or anonymising the user; the library never deletes a user and wires nothing automatically.",
       "blocking": "The removal is refused, with nothing written, no audit row and no cache change, while the account is the only ACTIVE holder of the owner role of a workspace whose status is `active` or `suspended`. The refusal is 409 auth.last_owner with `details.workspaces` naming each blocking workspace as `{id, name, status}` (at most 100), or as `{id}` alone when the repository found it during the write (see atomicity). The host transfers ownership or schedules the workspace's deletion first.",
-      "pendingDeletion": "A workspace whose status is `pending_deletion` never blocks, and neither does a `deleted` one. No one can finalize a pending deletion before its grace period ends, so an owner who scheduled a deletion would otherwise be unable to delete their own account for the whole period. The account's membership there is removed with the others, so the workspace has no owner and can no longer be restored (restoring is owner-only); it is deleted when its grace period ends, which needs no member.",
+      "pendingDeletion": "A workspace whose status is `pending_deletion` never blocks, and neither does a `deleted` one. No one can finalize a pending deletion before its grace period ends, so an owner who scheduled a deletion would otherwise be unable to delete their own account for the whole period. The account's membership there is removed with the others, so when that account was the only owner the workspace has no owner and no member can restore it any more; a co-owner still can, because on the restore route only an owner restores a workspace pending deletion (and the owner role must hold `deleteWorkspace`). An operator still can during the grace period, and the workspace then comes back `active` with no owner. It is deleted when its grace period ends, which needs no member.",
       "atomicity": "The last-owner decision and every removal are one transaction in the repository, which re-decides the blocking rule inside it: a workspace that became solely owned by the account after the library's own read refuses the whole call with `last_owner` and the ids of those workspaces, and nothing is removed. The library reads the sole-owned workspaces first only to name them to the caller.",
       "audit": "One `member.removed` event is persisted per removed membership in the same transaction, `{type, tenantId, workspaceId, actorUserId, userId, at}`, where `actorUserId` is the account itself, an administrator, or null for a job, and `at` is one ISO-8601 UTC instant for the whole call. The same events are reported to the host's workspace-event hook after the commit, detached and best-effort.",
       "cache": "After the commit the cached access of every removed membership is dropped by bumping that membership's version, so access ends at the next request, the same bound as a single removal. Every bump is attempted even when one fails. If any fails the call fails with the full removed list and the failed list: the removal is already committed, so repeating the call finds nothing to remove, and the host drops the failed ones through the access service's `invalidateMembership` or waits out `membershipCacheTtlSeconds`."

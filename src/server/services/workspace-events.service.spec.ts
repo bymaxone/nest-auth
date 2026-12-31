@@ -12,6 +12,7 @@ import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interfac
 import { expectEvent } from '../__tests__/log-events'
 import { CONTEXT, NOW, WORKSPACE_REF } from './__tests__/workspace-service-harness'
 import { WorkspaceEventsService } from './workspace-events.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const EVENT: WorkspaceAuditEvent = {
   type: 'workspace.renamed',
@@ -34,13 +35,15 @@ describe('WorkspaceEventsService', () => {
   it('hands the event and the context to the hook', () => {
     const onWorkspaceEvent = jest.fn()
 
-    new WorkspaceEventsService({ onWorkspaceEvent } as IAuthHooks).emit(EVENT, CONTEXT)
+    new WorkspaceEventsService(hooksRefOf({ onWorkspaceEvent } as IAuthHooks)).emit(EVENT, CONTEXT)
 
     expect(onWorkspaceEvent).toHaveBeenCalledWith(EVENT, CONTEXT)
   })
 
   it('does nothing when the host defines no hook', () => {
-    expect(() => new WorkspaceEventsService({} as IAuthHooks).emit(EVENT, CONTEXT)).not.toThrow()
+    expect(() =>
+      new WorkspaceEventsService(hooksRefOf({} as IAuthHooks)).emit(EVENT, CONTEXT)
+    ).not.toThrow()
     expect(error).not.toHaveBeenCalled()
   })
 
@@ -50,7 +53,10 @@ describe('WorkspaceEventsService', () => {
     })
 
     expect(() =>
-      new WorkspaceEventsService({ onWorkspaceEvent } as IAuthHooks).emit(EVENT, CONTEXT)
+      new WorkspaceEventsService(hooksRefOf({ onWorkspaceEvent } as IAuthHooks)).emit(
+        EVENT,
+        CONTEXT
+      )
     ).not.toThrow()
 
     expectEvent(error, 'AUTH_HOOK_FAILED', { hook: 'onWorkspaceEvent', how: 'threw' })
@@ -59,7 +65,7 @@ describe('WorkspaceEventsService', () => {
   it('does not fail the operation when the hook rejects, and logs it', async () => {
     const onWorkspaceEvent = jest.fn().mockRejectedValue(new Error('boom'))
 
-    new WorkspaceEventsService({ onWorkspaceEvent } as IAuthHooks).emit(EVENT, CONTEXT)
+    new WorkspaceEventsService(hooksRefOf({ onWorkspaceEvent } as IAuthHooks)).emit(EVENT, CONTEXT)
     await new Promise((resolve) => setImmediate(resolve))
 
     expectEvent(error, 'AUTH_HOOK_FAILED', { hook: 'onWorkspaceEvent', how: 'rejected' })
@@ -88,7 +94,10 @@ describe('WorkspaceEventsService', () => {
         at: NOW.toISOString()
       }
 
-      new WorkspaceEventsService({ onWorkspaceEvent } as IAuthHooks).emit(invited, CONTEXT)
+      new WorkspaceEventsService(hooksRefOf({ onWorkspaceEvent } as IAuthHooks)).emit(
+        invited,
+        CONTEXT
+      )
       await new Promise((resolve) => setImmediate(resolve))
 
       expect(error).toHaveBeenCalledTimes(1)
@@ -113,7 +122,7 @@ describe('WorkspaceEventsService', () => {
         )
     )
 
-    new WorkspaceEventsService({ onWorkspaceEvent } as IAuthHooks).emit(EVENT, CONTEXT)
+    new WorkspaceEventsService(hooksRefOf({ onWorkspaceEvent } as IAuthHooks)).emit(EVENT, CONTEXT)
 
     expect(finished).toBe(false)
   })

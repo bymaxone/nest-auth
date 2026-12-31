@@ -9,6 +9,7 @@
 import { AccountDeletionService } from '../server/services/account-deletion.service'
 import { AccountDeletionActions } from './account-deletion-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
+import { hooksRefOf } from '../server/__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'k'.repeat(32)
 const USER = {
@@ -74,7 +75,7 @@ async function ownDeletion(): Promise<string[]> {
     { assertReauthenticated: jest.fn().mockResolvedValue(undefined) } as never,
     r.accountStatus as never,
     r.otp as never,
-    r.hooks as never,
+    hooksRefOf(r.hooks),
     r.memberships as never,
     r.mfa as never,
     undefined,
@@ -95,7 +96,10 @@ async function adminRemoval(): Promise<string[]> {
   const actions = new AccountDeletionActions(
     new AdminAuditRunner({ onAdminAction: () => undefined }),
     {
-      revokeSessions: (p: { userId: string; tenantId: string }) => r.revoke(p.userId, p.tenantId),
+      revokeSessions: async (p: { userId: string; tenantId: string }) => {
+        await r.revoke(p.userId, p.tenantId)
+        return () => Promise.resolve()
+      },
       logDeleted: jest.fn(),
       withdrawInvitation: (p: { tenantId: string; email: string }) =>
         r.withdraw(p.tenantId, p.email)

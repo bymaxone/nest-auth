@@ -220,9 +220,18 @@ async function acrossTenantsList(kit: DirectoryKit): Promise<void> {
   // Fixed, distinct instants, so the order of the pages is the one the port names and not the clock's.
   const at = (day: number): { createdAt: Date } => ({ createdAt: new Date(Date.UTC(2031, 2, day)) })
   const named = { name: `Across ${token}`, ...secretsOf(secret) }
-  const inA = [await kit.seed(a, { ...named, ...at(1) }), await kit.seed(a, { ...named, ...at(4) })]
-  const inB = await kit.seed(b, { ...named, ...at(3) })
-  const inC = await kit.seed(c, { ...named, ...at(2) })
+  // When the adapter can store a chosen id, the older the account the larger its id, so an order by id
+  // (the tie-break) cannot pass for the order by instant. Otherwise the ids are the adapter's own.
+  const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()].sort().reverse()
+  const place = async (tenantId: string, day: number): Promise<SafeAuthUser> => {
+    const id = ids[day - 1] as string
+    return kit.adapter.seedWithId === undefined
+      ? await kit.seed(tenantId, { ...named, ...at(day) })
+      : await kit.seedWithId(tenantId, id, { ...named, ...at(day) })
+  }
+  const inA = [await place(a, 1), await place(a, 4)]
+  const inB = await place(b, 3)
+  const inC = await place(c, 2)
   const narrowed = await kit.collectAcross({ tenantIds: [a, b], query: token, limit: 2 })
   expectThat(
     sortedIds(narrowed).join() === sortedIds([...inA, inB]).join(),
@@ -252,11 +261,9 @@ const ascending = (a: string, b: string): [string, string] => [a, b].sort() as [
 
 async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
   const [lo, hi] = ascending(kit.freshTenant(), kit.freshTenant())
-  const [small, mid, big] = [randomUUID(), randomUUID(), randomUUID()].sort() as [
-    string,
-    string,
-    string
-  ]
+  const ids = Array.from({ length: 5 }, () => randomUUID())
+    .sort()
+    .reverse()
   const asked = [lo, hi]
   const token = randomUUID()
   const tied = { name: `Tie ${token}`, createdAt: new Date(Date.UTC(2031, 0, 1)) }
@@ -268,19 +275,12 @@ async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
     before.length === 0,
     'listAcrossTenants must not return an account of a tenant not asked for'
   )
-  // The larger id is stored smaller tenant first and the smaller id larger tenant first, so neither storage
-  // order, oldest or newest first, nor tenant before id is the order the port names.
-  for (const [id, tenantId] of [
-    [big, lo],
-    [mid, hi],
-    [big, hi],
-    [small, hi],
-    [mid, lo],
-    [small, lo]
-  ] as const) {
-    await kit.seedWithId(tenantId, id, tied)
-  }
-  const expected = [big, mid, small].flatMap((id) => [`${hi}/${id}`, `${lo}/${id}`])
+  // The ids alternate which tenant stores first, then the other tenant's row of each id follows in the same
+  // id order, so neither storage order, oldest or newest first, nor tenant before id is the order the port names.
+  const first = ids.map((id, i) => [id, i % 2 === 0 ? lo : hi] as const)
+  for (const [id, tenantId] of first) await kit.seedWithId(tenantId, id, tied)
+  for (const [id, tenantId] of first) await kit.seedWithId(tenantId === lo ? hi : lo, id, tied)
+  const expected = ids.flatMap((id) => [`${hi}/${id}`, `${lo}/${id}`])
   for (const limit of [1, 100]) {
     const keys = keysOf(await kit.collectAcross({ tenantIds: asked, query: token, limit }))
     expectThat(

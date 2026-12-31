@@ -4,7 +4,6 @@ import type { OnModuleInit } from '@nestjs/common'
 import type { PendingEmailChange } from '../../shared/types/pending-email-change.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -33,14 +32,18 @@ import {
   readIndexValue,
   storeEmailChange
 } from '../redis/email-change.script'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
+import { settleReproof } from '../utils/lockout-verdict'
 import { normalizeEmail } from '../utils/normalize-email'
+import { recordAccountEvent, recordAfter } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import {
   EMAIL_CHANGE_RESEND_INTERVAL_MS,
@@ -99,8 +102,16 @@ export class EmailChangeService implements OnModuleInit {
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks?: IAuthHooks | null
+    @Inject(AuthHooksRef) @Optional() private readonly hooksRef?: AuthHooksRef,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef?.get() ?? null
+  }
 
   /**
    * Refuses to boot when the flow is enabled but the provider cannot deliver its token.
@@ -214,7 +225,7 @@ export class EmailChangeService implements OnModuleInit {
     this.assertStillBound(context, user)
     // Standing is re-read too: a token minted before a suspension must not move the recovery
     // address (where a password reset goes) of an account that has since been blocked.
-    assertNotBlocked(user.status, this.options.blockedStatuses)
+    assertAccountUsable(user, this.options.blockedStatuses)
     // Re-checked here and not only at request time: the two are separated by the whole TTL,
     // and whoever registers the address in between would otherwise lose it to this change.
     await pinned(this.assertAddressIsFree(user, context.newEmail))
@@ -237,7 +248,7 @@ export class EmailChangeService implements OnModuleInit {
       expiresAt: null
     })
 
-    await pinned(this.notifyOldAddress(user.id, user.tenantId, oldEmail, context.newEmail))
+    await pinned(this.notifyAndRecord(user, oldEmail, context.newEmail, request))
   }
 
   /**
@@ -257,19 +268,19 @@ export class EmailChangeService implements OnModuleInit {
     // Namespaced by flow so it cannot lock the owner out of `login`, and by tenant-scoped subject
     // so two tenants' user `1` keep two budgets.
     const bfIdentifier = reproofCounterId('email-change', userId, tenantId, this.options.hmacKey)
-    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
+    const verdict = await pinned(
+      settleReproof(this.bruteForce, bfIdentifier, () =>
+        this.passwordService.compare(currentPassword, passwordHash)
+      )
+    )
+    if (verdict === 'locked') {
       logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'email_change' })
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
     }
-
-    const ok = await pinned(this.passwordService.compare(currentPassword, passwordHash))
-    if (!ok) {
-      await pinned(this.bruteForce.recordFailure(bfIdentifier))
+    if (verdict === 'wrong') {
       logEvent(this.logger, 'AUTH_PASSWORD_REJECTED', { flow: 'email_change' })
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
-
-    await pinned(this.bruteForce.resetFailures(bfIdentifier))
   }
 
   /**
@@ -680,6 +691,30 @@ export class EmailChangeService implements OnModuleInit {
     } catch (err: unknown) {
       throw redactedChannelError(err)
     }
+  }
+
+  /**
+   * Notifies the old address, then stores `email_changed`: a store that hangs or refuses never
+   * delays the notice, and a failure of the notice outranks the append's refusal.
+   */
+  private async notifyAndRecord(
+    user: AuthUser,
+    oldEmail: string,
+    newEmail: string,
+    request: HookContext | undefined
+  ): Promise<void> {
+    await pinned(
+      recordAfter(
+        () => this.notifyOldAddress(user.id, user.tenantId, oldEmail, newEmail),
+        () =>
+          recordAccountEvent(
+            this.events,
+            'email_changed',
+            { userId: user.id, plane: 'dashboard', tenantId: user.tenantId, email: newEmail },
+            { ip: request?.ip ?? '', userAgent: request?.userAgent ?? '' }
+          )
+      )
+    )
   }
 
   /**

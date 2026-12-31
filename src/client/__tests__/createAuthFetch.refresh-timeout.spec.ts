@@ -297,27 +297,31 @@ describe('createAuthFetch — the refresh is bounded by the timeout', () => {
     expect(refreshCalls()).toBe(2)
   })
 
-  // Scenario: the refresh answers a 403 that names a blocked account before the timeout. Expected:
+  // Scenario: the refresh answers a 403 that names a blocked account, or one whose deletion is
+  // scheduled, before the timeout. Expected:
   // it is rejected and the session is reported as expired. Why: a terminal answer inside the bound
   // is a verdict; the timer must not turn it into unreachable.
-  it('keeps a terminal 403 that arrives before the timeout as rejected', async () => {
-    // Arrange
-    routeWith(() =>
-      Promise.resolve(
-        new Response(JSON.stringify({ error: { code: 'auth.account_banned' } }), {
-          status: 403,
-          headers: { 'Content-Type': 'application/json' }
-        })
+  it.each(['auth.account_banned', 'auth.account_pending_deletion'])(
+    'keeps a terminal 403 (%s) that arrives before the timeout as rejected',
+    async (code) => {
+      // Arrange
+      routeWith(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code } }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' }
+          })
+        )
       )
-    )
-    const { authFetch, failed, expiredCalls } = build()
+      const { authFetch, failed, expiredCalls } = build()
 
-    // Act
-    void authFetch('/api/a')
-    await jest.advanceTimersByTimeAsync(100)
+      // Act
+      void authFetch('/api/a')
+      await jest.advanceTimersByTimeAsync(100)
 
-    // Assert
-    expect(failed).toEqual([{ ok: false, reason: 'rejected', status: 403 }])
-    expect(expiredCalls()).toBe(1)
-  })
+      // Assert
+      expect(failed).toEqual([{ ok: false, reason: 'rejected', status: 403 }])
+      expect(expiredCalls()).toBe(1)
+    }
+  )
 })

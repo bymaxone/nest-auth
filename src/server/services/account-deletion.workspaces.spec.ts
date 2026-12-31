@@ -12,6 +12,7 @@ import { AccountDeletionService } from './account-deletion.service'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' }
 const CONTEXT = { plane: 'dashboard', userId: 'user-1', tenantId: 'tenant-1' } as HookContext
@@ -60,7 +61,7 @@ function build(without?: 'memberships' | 'workspaces'): AccountDeletionService {
     } as never,
     { invalidate: jest.fn(async () => undefined) } as never,
     { invalidate: jest.fn(async () => undefined) } as never,
-    hooks as never,
+    hooksRefOf(hooks),
     (without === 'memberships' ? undefined : memberships) as never,
     undefined,
     (without === 'workspaces' ? undefined : workspaces) as never,
@@ -545,7 +546,7 @@ describe('AccountDeletionService workspace resolutions', () => {
       { assertReauthenticated: jest.fn() } as never,
       { invalidate: jest.fn() } as never,
       { invalidate: jest.fn() } as never,
-      null,
+      hooksRefOf(null),
       undefined,
       undefined,
       undefined,

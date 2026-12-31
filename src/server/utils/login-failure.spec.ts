@@ -11,25 +11,32 @@
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { LoginFailureReporter } from './login-failure'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const WHO = { email: 'a@example.com', tenantId: 't1' }
 const CONTEXT = { ip: '1.2.3.4', userAgent: 'jest', sanitizedHeaders: {} }
 
-function build(settled: { crossed: boolean; locked: boolean }, admitted = { locked: false }) {
+function build(
+  settled: { crossed: boolean; locked: boolean },
+  admitted = { locked: false },
+  seconds = 420,
+  events: { settle: jest.Mock } | null = null
+) {
   const bruteForce = {
     settleFailure: jest.fn().mockResolvedValue(settled),
     settleSuccess: jest.fn().mockResolvedValue(admitted),
-    getRemainingLockoutSeconds: jest.fn().mockResolvedValue(420)
+    getRemainingLockoutSeconds: jest.fn().mockResolvedValue(seconds)
   }
   const hooks = { onLoginFailed: jest.fn(), onLockout: jest.fn() }
   const logger = { warn: jest.fn(), log: jest.fn(), error: jest.fn() }
   const reporter = new LoginFailureReporter(
     bruteForce as never,
-    hooks,
+    hooksRefOf(hooks),
     { bruteForce: { maxAttempts: 5, windowSeconds: 900 } },
-    logger as never
+    logger as never,
+    events as never
   )
-  return { reporter, bruteForce, hooks }
+  return { reporter, bruteForce, hooks, logger }
 }
 
 /** The error code of a refused promise. */
@@ -105,5 +112,57 @@ describe('LoginFailureReporter', () => {
     const { reporter } = build({ crossed: false, locked: false })
 
     await expect(reporter.admit('bf', WHO, CONTEXT)).resolves.toBeUndefined()
+  })
+
+  /**
+   * Scenario: a wrong password under the limit while the store refuses the `login_failed` append
+   * (`events.mode: 'required'` raises it). Expected: `record` raises, and the refusal line was
+   * already written, because it goes out before the appends.
+   */
+  it('writes the refusal line before a refused append raises', async () => {
+    const events = { settle: jest.fn().mockRejectedValue(new Error('store down')) }
+    const { reporter, logger } = build({ crossed: false, locked: false }, undefined, 420, events)
+
+    await expect(reporter.record('bf', WHO, CONTEXT, { logRefusal: true })).rejects.toThrow()
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'AUTH_LOGIN_INVALID_CREDENTIALS', plane: 'dashboard' })
+    )
+  })
+
+  /** Scenario: the same wrong password over the limit. Expected: locked, and no refusal line. */
+  it('writes no refusal line for an attempt over the limit', async () => {
+    const { reporter, logger } = build({ crossed: false, locked: true })
+
+    await refusal(reporter.record('bf', WHO, CONTEXT, { logRefusal: true }))
+
+    expect(logger.warn).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'AUTH_LOGIN_INVALID_CREDENTIALS' })
+    )
+  })
+
+  /** Scenario: no `logRefusal` (the unknown-address path). Expected: no refusal line is written. */
+  it('writes no refusal line unless asked to', async () => {
+    const { reporter, logger } = build({ crossed: false, locked: false })
+
+    await reporter.record('bf', WHO, CONTEXT)
+
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Scenario: the counter is gone by the time its lifetime is read, so the TTL is 0. Expected:
+   * the hook still runs, since the lock happened, and carries 0.
+   */
+  it('fires onLockout with 0 seconds when the lock has already ended', async () => {
+    const { reporter, hooks } = build({ crossed: true, locked: false }, undefined, 0)
+
+    await reporter.record('bf', WHO, CONTEXT)
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(hooks.onLockout).toHaveBeenCalledWith(
+      expect.objectContaining({ retryAfterSeconds: 0 }),
+      CONTEXT
+    )
   })
 })
