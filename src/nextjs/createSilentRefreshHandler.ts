@@ -151,11 +151,12 @@ export interface SilentRefreshHandlerConfig {
   /**
    * Answer a top-level browser navigation with a small page that refreshes under the same Web
    * Lock the client takes, instead of redirecting at once. Off by default; with it off every
-   * response is exactly what it was.
+   * response is the plain redirect.
    *
    * Turn it on when the app uses the Next.js adapter: browsers that restore several tabs at once
-   * send each of them here with no page script running, so nothing orders their refreshes and all
-   * but one are read as a replay of the consumed token. With the page, the tabs queue on one lock
+   * send each of them here with no page script running, so nothing orders their refreshes: the server
+   * accepts one more presentation of a consumed token inside its grace window, and the third and
+   * later ones are read as a replay. With the page, the tabs queue on one lock
    * and each sends the cookie the previous one received.
    *
    * Requires the host's `Content-Security-Policy` to allow scripts from `'self'` (the script is

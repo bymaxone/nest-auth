@@ -5,7 +5,8 @@
  *
  * A tab restored by the browser is redirected by the proxy to the silent-refresh route with no
  * page script running, so nothing orders it against the other restored tabs: they present one
- * refresh cookie together and the server reads all but one as a replay. This module answers such a
+ * refresh cookie together, and the server reads every presentation after the first two (the
+ * rotation and one inside its grace window) as a replay. This module answers such a
  * navigation with a small page instead. Its script takes the same Web Lock the client uses
  * (`@bymax-one/nest-auth:refresh:<origin><path><query>` of the client refresh endpoint), refreshes
  * through that endpoint while holding it, and only then navigates on, so the next restored tab
@@ -34,25 +35,36 @@ export const LOCK_SCRIPT_VALUE = 'refresh-lock'
 /** Query parameter that asks for the plain redirect handler, with no page and no script. */
 export const PLAIN_PARAM = 'plain'
 
-/** How long the script waits for the lock before it gives up and takes the plain route. */
-export const LOCK_WAIT_MS = 4000
+/**
+ * How long the script waits for the lock before it gives up and takes the plain route. Longer
+ * than {@link REFRESH_FETCH_MS}, so a waiter outlasts one refresh in flight and then skips; it
+ * does not have to outlast a queue, because each waiter skips after the first success.
+ */
+export const LOCK_WAIT_MS = 8000
 
 /** How long the refresh request may take while the lock is held. */
 export const REFRESH_FETCH_MS = 6000
 
 /**
- * When the page leaves for the plain route on its own, with the script blocked or stuck.
- * Longer than the lock wait and the request together, so it never fires on a script that is
- * still within its bounds.
+ * When the page leaves for the plain route on its own, with the script blocked or stuck. It is
+ * the lock wait plus the request plus a margin of six seconds for loading the script, so it does
+ * not fire on a script that is still within its bounds on a slow connection.
  */
-export const PAGE_DEADLINE_SECONDS = 12
+export const PAGE_DEADLINE_SECONDS = 20
 
-/** Key under which a tab records the time of its last successful refresh. */
-const STORAGE_KEY = '@bymax-one/nest-auth:refreshed'
+/**
+ * Prefix of the key under which a tab records the time of its last successful refresh. The lock
+ * name is appended, so two refresh endpoints on one origin keep separate records.
+ */
+const STORAGE_KEY_PREFIX = '@bymax-one/nest-auth:refreshed:'
 
 /**
  * The script. Plain ES2015 with no module syntax, no reference to anything outside it, and no
  * template placeholders: it must run unchanged after the package is minified.
+ *
+ * A refresh that is refused, fails or runs out of time, once the lock is held, sends the tab to the
+ * plain route and keeps the lock until the document unloads, so no other tab refreshes while that
+ * request is in flight. The redirect option makes a middleware redirect count as a failure.
  *
  * Skip rule: under the lock, a tab skips its own refresh only when another tab stored a success
  * time later than this script's own start and not later than now. A time left over from before
@@ -66,7 +78,6 @@ export const LOCK_SCRIPT = `(function () {
   var endpoint = el && el.getAttribute('data-endpoint');
   var waitMs = ${LOCK_WAIT_MS};
   var fetchMs = ${REFRESH_FETCH_MS};
-  var key = ${JSON.stringify(STORAGE_KEY)};
   var left = false;
   function sameOriginPath(p) {
     if (typeof p !== 'string' || p.charAt(0) !== '/' || p.charAt(1) === '/') return false;
@@ -84,11 +95,16 @@ export const LOCK_SCRIPT = `(function () {
   function done() {
     go(dest);
   }
+  function stay() {
+    plain();
+    return new Promise(function () {});
+  }
   if (!sameOriginPath(dest) || !sameOriginPath(endpoint) || !navigator.locks) return plain();
   var name = '@bymax-one/nest-auth:refresh:' + (function () {
     var u = new URL(endpoint, document.baseURI);
     return u.origin + u.pathname + u.search;
   })();
+  var key = ${JSON.stringify(STORAGE_KEY_PREFIX)} + name.slice(name.indexOf(':refresh:') + 9);
   var wait = new AbortController();
   var waitTimer = setTimeout(function () { wait.abort(); }, waitMs);
   navigator.locks.request(name, { signal: wait.signal }, function () {
@@ -102,14 +118,15 @@ export const LOCK_SCRIPT = `(function () {
     return fetch(endpoint, {
       method: 'POST',
       credentials: 'same-origin',
+      redirect: 'error',
       headers: { accept: 'application/json' },
       signal: req.signal
     }).then(function (res) {
       clearTimeout(reqTimer);
-      if (!res.ok) return plain();
+      if (!res.ok) return stay();
       try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
       return done();
-    });
+    }, stay);
   }).catch(plain);
 })();
 `
@@ -149,7 +166,7 @@ export interface RefreshLockPageInput {
 /**
  * Builds the page that takes the lock. Every value reaches the markup escaped, and the plain
  * route is the target of the `<noscript>` and the deadline both, so a browser that never runs the
- * script still gets today's behaviour.
+ * script still reaches the plain redirect.
  *
  * @param input - The validated destination, the endpoint and the script URL.
  * @returns The HTML document.

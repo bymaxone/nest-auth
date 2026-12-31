@@ -38,7 +38,7 @@ describe('locked page — what the route answers', () => {
   const on = createSilentRefreshHandler({ ...BASE, serializeTabRefresh: true })
   const off = createSilentRefreshHandler({ ...BASE })
 
-  it('keeps today’s redirect for every request when the option is off', async () => {
+  it('answers every request with the plain redirect when the option is off', async () => {
     const withOption = createSilentRefreshHandler({ ...BASE, serializeTabRefresh: false })
     for (const handler of [off, withOption]) {
       const res = await call(handler, '?redirect=/dashboard&script=refresh-lock&plain=1')
@@ -164,6 +164,20 @@ class Origin {
   refreshStatus = 200
   refreshes = 0
   refreshDelay = 0
+  /** A middleware that redirects the refresh route to a login page that answers 200. */
+  redirectsToLogin = false
+  redirectModes: unknown[] = []
+
+  /** A lock held by something else (a live client tab) until the test lets it go. */
+  hold(name: string): () => void {
+    let release!: () => void
+    const mine = new Promise<void>((resolve) => (release = resolve))
+    this.held.set(
+      name,
+      (this.held.get(name) ?? Promise.resolve()).then(() => mine)
+    )
+    return release
+  }
 
   readonly locks = {
     request: async (
@@ -201,11 +215,63 @@ class Origin {
 
   readonly names: string[] = []
 
+  /** The Web Locks a tab sees: its lock is released when its document unloads. */
+  private locksApi(unloaded: Promise<void>): {
+    request(
+      name: string,
+      opts: { signal: AbortSignal },
+      cb: () => Promise<unknown>
+    ): Promise<unknown>
+  } {
+    return {
+      request: (name, opts, cb) => {
+        this.names.push(name)
+        return this.locks.request(name, opts, () => Promise.race([cb(), unloaded]))
+      }
+    }
+  }
+
+  private localStorageApi(): {
+    getItem(key: string): string | null
+    setItem(key: string, value: string): void
+  } {
+    return {
+      getItem: (k: string) => {
+        if (this.storageThrows) throw new Error('denied')
+        return this.storage.get(k) ?? null
+      },
+      setItem: (k: string, v: string) => {
+        if (this.storageThrows) throw new Error('denied')
+        this.storage.set(k, v)
+      }
+    }
+  }
+
+  private fetchApi(
+    requested: string[]
+  ): (url: string, init: { signal: AbortSignal; redirect?: unknown }) => Promise<{ ok: boolean }> {
+    return async (url: string, init: { signal: AbortSignal; redirect?: unknown }) => {
+      requested.push(url)
+      this.refreshes += 1
+      this.redirectModes.push(init.redirect)
+      await new Promise<void>((resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+        setTimeout(resolve, this.refreshDelay)
+      })
+      if (this.redirectsToLogin) {
+        if (init.redirect === 'error') throw new TypeError('redirect')
+        return { ok: true }
+      }
+      return { ok: this.refreshStatus >= 200 && this.refreshStatus < 300 }
+    }
+  }
+
   tab(options: {
     baseURI?: string | undefined
     endpoint?: string
     destination?: string
     script?: string
+    navigationMs?: number
   }): Tab {
     const replaced: string[] = []
     const requested: string[] = []
@@ -213,15 +279,16 @@ class Origin {
       'data-destination': options.destination ?? '/dashboard',
       'data-endpoint': options.endpoint ?? '/api/auth/client-refresh'
     }
+    // A browser releases a document's locks when the document unloads, which is when its
+    // navigation commits: `navigationMs` after the script asks for it.
+    let unload!: () => void
+    const unloaded = new Promise<void>((resolve) => (unload = resolve))
     const location = {
       origin: 'https://app.example.com',
       pathname: '/api/auth/silent-refresh',
-      replace: (url: string): void => void replaced.push(url)
-    }
-    const locks = {
-      request: (name: string, opts: { signal: AbortSignal }, cb: () => Promise<unknown>) => {
-        this.names.push(name)
-        return this.locks.request(name, opts, cb)
+      replace: (url: string): void => {
+        replaced.push(url)
+        globalThis.setTimeout(unload, options.navigationMs ?? 0)
       }
     }
     const context = vm.createContext({
@@ -229,27 +296,10 @@ class Origin {
         currentScript: { getAttribute: (n: string) => attrs[n] ?? null },
         baseURI: options.baseURI ?? 'https://app.example.com/api/auth/silent-refresh?redirect=/x'
       },
-      navigator: { locks },
+      navigator: { locks: this.locksApi(unloaded) },
       location,
-      localStorage: {
-        getItem: (k: string) => {
-          if (this.storageThrows) throw new Error('denied')
-          return this.storage.get(k) ?? null
-        },
-        setItem: (k: string, v: string) => {
-          if (this.storageThrows) throw new Error('denied')
-          this.storage.set(k, v)
-        }
-      },
-      fetch: async (url: string, init: { signal: AbortSignal }) => {
-        requested.push(url)
-        this.refreshes += 1
-        await new Promise<void>((resolve, reject) => {
-          init.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-          setTimeout(resolve, this.refreshDelay)
-        })
-        return { ok: this.refreshStatus >= 200 && this.refreshStatus < 300 }
-      },
+      localStorage: this.localStorageApi(),
+      fetch: this.fetchApi(requested),
       URL,
       AbortController,
       Number,
@@ -266,6 +316,9 @@ class Origin {
   }
 }
 
+/** The skip record of the default refresh endpoint: the key follows the lock name. */
+const SKIP_KEY = '@bymax-one/nest-auth:refreshed:https://app.example.com/api/auth/client-refresh'
+
 const minified = transformSync(LOCK_SCRIPT, { minify: true }).code
 
 const settle = async (): Promise<void> => {
@@ -279,27 +332,34 @@ describe.each([
 ])('the served script, %s', (_label, script) => {
   it.each([
     ['a relative endpoint', '/api/auth/client-refresh', 'https://app.example.com/page'],
-    ['an absolute endpoint', 'https://app.example.com/api/auth/client-refresh', undefined],
+    [
+      'an absolute endpoint (its path form)',
+      'https://app.example.com/api/auth/client-refresh',
+      undefined
+    ],
     ['an endpoint with a query', '/rpc?op=refresh', undefined],
     ['a page with a base href', '/api/auth/client-refresh', 'https://app.example.com/sub/dir/page']
   ])('requests the lock the client names for %s', async (_name, endpoint, baseURI) => {
     const origin = new Origin()
-    // The script accepts a same-origin path only, so the absolute form is compared through the
-    // path the client would resolve it to; the name must still be the one `refreshLockName` gives.
+    // The script takes a same-origin path only, so the absolute form is given to it as the path
+    // the client resolves it to, and the name must be the one `refreshLockName` gives for the
+    // absolute form.
     const pathEndpoint = endpoint.startsWith('http') ? new URL(endpoint).pathname : endpoint
     const tab = origin.tab({ endpoint: pathEndpoint, baseURI, script })
     tab.run()
     await settle()
 
-    const globals = globalThis as unknown as { document?: unknown; location?: unknown }
-    const saved = { document: globals.document, location: globals.location }
-    globals.document = { baseURI: baseURI ?? 'https://app.example.com/api/auth/silent-refresh' }
-    globals.location = { href: 'https://app.example.com/api/auth/silent-refresh' }
+    const saved = ['document', 'location'].map(
+      (key) => [key, Reflect.get(globalThis, key)] as const
+    )
+    Reflect.set(globalThis, 'document', {
+      baseURI: baseURI ?? 'https://app.example.com/api/auth/silent-refresh'
+    })
+    Reflect.set(globalThis, 'location', { href: 'https://app.example.com/api/auth/silent-refresh' })
     try {
       expect(origin.names).toEqual([refreshLockName(endpoint)])
     } finally {
-      globals.document = saved.document
-      globals.location = saved.location
+      saved.forEach(([key, value]) => Reflect.set(globalThis, key, value))
     }
   })
 
@@ -310,7 +370,7 @@ describe.each([
     await settle()
     expect(tab.requested).toEqual(['/api/auth/client-refresh'])
     expect(tab.replaced).toEqual(['/dashboard'])
-    expect(Number(origin.storage.get('@bymax-one/nest-auth:refreshed'))).toBeGreaterThan(0)
+    expect(Number(origin.storage.get(SKIP_KEY))).toBeGreaterThan(0)
   })
 
   it('lets the second tab skip only when the first succeeded after the second started', async () => {
@@ -340,7 +400,7 @@ describe.each([
     await new Promise((resolve) => setTimeout(resolve, 40))
     await settle()
     expect(origin.refreshes).toBe(2)
-    expect(origin.storage.has('@bymax-one/nest-auth:refreshed')).toBe(false)
+    expect(origin.storage.has(SKIP_KEY)).toBe(false)
     const plain = '/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'
     expect(first.replaced).toEqual([plain])
     expect(second.replaced).toEqual([plain])
@@ -352,7 +412,7 @@ describe.each([
     ['not a number', () => Number.NaN]
   ])('refreshes when the stored time is %s', async (_name, time) => {
     const origin = new Origin()
-    origin.storage.set('@bymax-one/nest-auth:refreshed', String(time()))
+    origin.storage.set(SKIP_KEY, String(time()))
     const tab = origin.tab({ script })
     tab.run()
     await settle()
@@ -370,15 +430,53 @@ describe.each([
     expect(tab.replaced).toEqual(['/dashboard'])
   })
 
-  it('always refreshes on a page that comes back from the proxy after a skip', async () => {
+  it('always refreshes on a page that comes back from the proxy after a tab skipped', async () => {
     const origin = new Origin()
-    origin.tab({ script }).run()
+    origin.refreshDelay = 5
+    const first = origin.tab({ script })
+    const skipper = origin.tab({ script })
+    first.run()
+    await new Promise((resolve) => setTimeout(resolve, 2))
+    skipper.run()
+    await new Promise((resolve) => setTimeout(resolve, 30))
     await settle()
-    await new Promise((resolve) => setTimeout(resolve, 3))
+    expect(origin.refreshes).toBe(1)
+    expect(skipper.replaced).toEqual(['/dashboard'])
+
     const returned = origin.tab({ script })
     returned.run()
+    await new Promise((resolve) => setTimeout(resolve, 30))
     await settle()
     expect(origin.refreshes).toBe(2)
+    expect(returned.replaced).toEqual(['/dashboard'])
+  })
+
+  it('does not let a refresh redirected by a middleware count as a success', async () => {
+    const origin = new Origin()
+    origin.redirectsToLogin = true
+    const tab = origin.tab({ script })
+    tab.run()
+    await settle()
+    expect(origin.redirectModes).toEqual(['error'])
+    expect(origin.storage.size).toBe(0)
+    expect(tab.replaced).toEqual(['/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'])
+  })
+
+  it('keeps a separate skip record for each refresh endpoint of one origin', async () => {
+    const origin = new Origin()
+    origin.refreshDelay = 5
+    const first = origin.tab({ script, endpoint: '/api/auth/client-refresh' })
+    const other = origin.tab({ script, endpoint: '/other/refresh' })
+    first.run()
+    await new Promise((resolve) => setTimeout(resolve, 2))
+    other.run()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    await settle()
+    expect(origin.refreshes).toBe(2)
+    expect([...origin.storage.keys()].sort()).toEqual([
+      '@bymax-one/nest-auth:refreshed:https://app.example.com/api/auth/client-refresh',
+      '@bymax-one/nest-auth:refreshed:https://app.example.com/other/refresh'
+    ])
   })
 
   it.each([
@@ -407,31 +505,68 @@ describe.each([
 })
 
 describe('the served script — bounds', () => {
+  const PLAIN = '/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'
+  const LOCK = '@bymax-one/nest-auth:refresh:https://app.example.com/api/auth/client-refresh'
   beforeEach(() => jest.useFakeTimers())
   afterEach(() => jest.useRealTimers())
 
   it('leaves for the plain route once when the lock wait runs out', async () => {
     const origin = new Origin()
-    origin.refreshDelay = 60_000
-    const holder = origin.tab({})
+    origin.hold(LOCK)
     const waiter = origin.tab({})
-    holder.run()
-    await jest.advanceTimersByTimeAsync(10)
     waiter.run()
-    await jest.advanceTimersByTimeAsync(4001)
-    expect(waiter.replaced).toEqual(['/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'])
+    await jest.advanceTimersByTimeAsync(7999)
+    expect(waiter.replaced).toEqual([])
+    await jest.advanceTimersByTimeAsync(2)
+    expect(waiter.replaced).toEqual([PLAIN])
     await jest.advanceTimersByTimeAsync(60_000)
     expect(waiter.replaced).toHaveLength(1)
+    expect(origin.refreshes).toBe(0)
   })
 
-  it('leaves for the plain route once when the request runs out', async () => {
+  it('leaves for the plain route once when the request runs out, and stores nothing', async () => {
     const origin = new Origin()
     origin.refreshDelay = 60_000
     const tab = origin.tab({})
     tab.run()
     await jest.advanceTimersByTimeAsync(6001)
-    expect(tab.replaced).toEqual(['/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'])
-    expect(origin.storage.has('@bymax-one/nest-auth:refreshed')).toBe(false)
+    expect(tab.replaced).toEqual([PLAIN])
+    expect(origin.storage.size).toBe(0)
+  })
+
+  it('serves three tabs with one refresh when the refresh takes five seconds', async () => {
+    const origin = new Origin()
+    origin.refreshDelay = 5000
+    const tabs = [origin.tab({}), origin.tab({}), origin.tab({})]
+    tabs.forEach((tab) => tab.run())
+    await jest.advanceTimersByTimeAsync(5100)
+    await jest.advanceTimersByTimeAsync(100)
+    expect(origin.refreshes).toBe(1)
+    expect(tabs.map((tab) => tab.replaced)).toEqual([
+      ['/dashboard'],
+      ['/dashboard'],
+      ['/dashboard']
+    ])
+  })
+
+  it('keeps the lock after a refused refresh until the tab has navigated away', async () => {
+    const origin = new Origin()
+    origin.refreshStatus = 401
+    origin.refreshDelay = 100
+    const tabs = [
+      origin.tab({ navigationMs: 1000 }),
+      origin.tab({ navigationMs: 1000 }),
+      origin.tab({ navigationMs: 1000 })
+    ]
+    tabs.forEach((tab) => tab.run())
+    await jest.advanceTimersByTimeAsync(500)
+    expect(tabs[0]?.replaced).toEqual([PLAIN])
+    expect(origin.refreshes).toBe(1)
+    await jest.advanceTimersByTimeAsync(1000)
+    expect(origin.refreshes).toBe(2)
+    await jest.advanceTimersByTimeAsync(1200)
+    expect(origin.refreshes).toBe(3)
+    tabs.forEach((tab) => expect(tab.replaced).toEqual([PLAIN]))
   })
 
   it('has a page deadline longer than the lock wait and the request together', async () => {
@@ -443,6 +578,6 @@ describe('the served script — bounds', () => {
         html.replace(/<noscript>.*?<\/noscript>/, '')
       )?.[1]
     )
-    expect(seconds * 1000).toBeGreaterThan(4000 + 6000)
+    expect(seconds * 1000).toBeGreaterThan(8000 + 6000)
   })
 })
