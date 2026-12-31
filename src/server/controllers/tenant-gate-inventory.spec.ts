@@ -64,8 +64,9 @@ interface Row {
 }
 
 const AUTHENTICATED =
-  'Authenticated: the access token is verified before the handler runs, and its tenant is only ' +
-  'compared with the request tenant, and only under `enforceTenantBinding`; the gate is not asked here.'
+  'Authenticated: the access token is verified before the handler runs. Under `enforceTenantBinding` ' +
+  "the access-token guard compares the token's tenant with the request tenant and then asks the gate; " +
+  'without that option it does neither.'
 const NO_TENANT = 'Acts on the platform plane, which has no tenant.'
 
 /** Row of a route whose tenant the request names and `resolveTenantId` decides. */
@@ -121,6 +122,7 @@ const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
   'POST /mfa/disable': exempt(AUTHENTICATED),
   'POST /mfa/recovery-codes': exempt(AUTHENTICATED),
   'POST /password/change': exempt(AUTHENTICATED),
+  'POST /password/set': exempt(AUTHENTICATED),
   'GET /sessions': exempt(AUTHENTICATED),
   'DELETE /sessions/:id': exempt(AUTHENTICATED),
   'POST /sessions/revoke-all': exempt(AUTHENTICATED),

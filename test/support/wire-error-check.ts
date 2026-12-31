@@ -242,6 +242,7 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
   ],
   '400 auth.password_reset_token_invalid': ['POST /password/verify-otp'],
   '403 auth.reauthentication_required': [
+    'POST /email/change',
     'POST /platform/mfa/setup',
     'POST /workspaces/:workspaceId/transfer-ownership'
   ],

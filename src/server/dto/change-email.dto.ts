@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer'
-import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator'
+import { IsEmail, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
 
 /**
  * Data Transfer Object for requesting an address change.
@@ -27,15 +27,18 @@ export class ChangeEmailDto {
   newEmail!: string
 
   /**
-   * The account's current password.
+   * The account's current password. Required when the account has a password and ignored when it
+   * has none: that account proves itself by a recent real sign-in, which the service checks. A
+   * missing value for an account with a password is answered like a wrong one.
    *
    * Re-proved because the address is the recovery credential: without this, a stolen access
    * token alone would be enough to point the account at a mailbox the thief controls.
    * Bounded at 128 to match the hasher's input limit — an unbounded field is a cheap way to
    * make someone else pay for a key derivation.
    */
+  @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(128)
-  currentPassword!: string
+  currentPassword?: string
 }

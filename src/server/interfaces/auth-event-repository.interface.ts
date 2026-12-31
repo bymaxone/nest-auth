@@ -62,9 +62,9 @@ export interface AuthEventsFilter {
   reasons?: readonly string[]
   /** When present, only events of this account. */
   userId?: string
-  /** When present, only events of this normalized address; an exact match, never a pattern. */
+  /** When present, only events of this normalized address; an exact, case-sensitive match, never a pattern. */
   email?: string
-  /** When present, only events of this address, compared with the stored form. */
+  /** When present, only events of this address, compared exactly and case-sensitively with the stored form. */
   ip?: string
   /** When present, only events of this session family. */
   sessionFamily?: string
@@ -78,7 +78,10 @@ export interface AuthEventsFilter {
  * repository applies exactly what it is given.
  */
 export interface AuthEventsScope {
-  /** When present, only events of this tenant. The platform plane has the empty tenant. */
+  /**
+   * When present, only events of this tenant. The platform plane has the empty tenant, so `''` is a
+   * tenant like any other, never an absent one.
+   */
   tenantId?: string
   /** When present, only events of these tenants. Never empty. */
   tenantIds?: readonly string[]
@@ -86,7 +89,10 @@ export interface AuthEventsScope {
 
 /** Input to {@link IAuthEventRepository.list}. */
 export interface ListAuthEventsParams extends AuthEventsFilter, AuthEventsScope {
-  /** The cursor a previous page returned, or absent for the first page. */
+  /**
+   * The cursor a previous page returned, or absent for the first page. It is opaque, never empty, at
+   * most 1,024 characters, and keeps a page's place when events are appended or purged between pages.
+   */
   cursor?: string
   /** How many rows to return at most: between 1 and the configured ceiling. */
   limit: number
@@ -112,7 +118,10 @@ export interface AuthEventIpCount {
   /** The stored address. */
   ip: string
   count: number
-  /** How many distinct accounts the events of this address name. */
+  /**
+   * How many distinct accounts the events of this address name. An account is its plane, tenant and
+   * user id together: one id in two tenants, or on the dashboard and the platform plane, is two.
+   */
   distinctUsers: number
 }
 
@@ -129,11 +138,15 @@ export interface AuthEventReadOptions {
  * scope, and an event of one tenant is never returned for another.
  */
 export interface IAuthEventRepository {
-  /** Stores one event. */
+  /**
+   * Stores one event. The record is copied: a caller that changes it afterwards changes nothing
+   * stored.
+   */
   append(event: AuthEventRecord): Promise<void>
 
   /**
-   * Reads one page, newest first.
+   * Reads one page, newest first. Rows that share an instant keep one order, so paging skips none
+   * and repeats none. The library passes `from` and `to` as `Date#toISOString` strings.
    *
    * @returns The rows and the cursor of the next page, `null` on the last.
    */
@@ -156,7 +169,8 @@ export interface IAuthEventRepository {
 
   /**
    * Deletes events older than `before` and returns how many. Called by the host's retention job.
-   * The library calls it only from an audited administrative action.
+   * The library calls it only from an audited administrative action. A `tenantId` of `''` deletes
+   * the platform plane's events only; no `tenantId` deletes across every tenant.
    */
   purge(params: { tenantId?: string; before: Date; limit: number }): Promise<number>
 }

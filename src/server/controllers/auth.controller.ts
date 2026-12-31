@@ -34,7 +34,7 @@ import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { AuthResult, MfaChallengeResult } from '../interfaces/auth-result.interface'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
-import type { SafeAuthUser } from '../interfaces/user-repository.interface'
+import type { AccountView } from '../interfaces/user-repository.interface'
 import { ObserveAuth } from '../observability/observe-auth'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { AuthService } from '../services/auth.service'
@@ -231,7 +231,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Get('me')
   @Pinned()
-  async me(@CurrentUser() user: DashboardJwtPayload): Promise<SafeAuthUser> {
+  async me(@CurrentUser() user: DashboardJwtPayload): Promise<AccountView> {
     return await pinned(this.authService.getMe(user.sub, user.tenantId))
   }
 

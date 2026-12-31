@@ -45,9 +45,7 @@ const mockJwtService = {
   verify: jest.fn()
 }
 
-const mockHooks = {
-  onRefreshTokenReuseDetected: jest.fn()
-}
+const mockHooks = { onRefreshTokenReuseDetected: jest.fn() }
 
 const mockRedis = {
   get: jest.fn(),
@@ -109,6 +107,7 @@ const SAFE_USER = {
   tenantId: 'tenant-1',
   emailVerified: true,
   mfaEnabled: false,
+  hasPassword: true,
   lastLoginAt: null,
   createdAt: new Date('2026-01-01')
 }

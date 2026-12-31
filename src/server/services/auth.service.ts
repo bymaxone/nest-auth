@@ -22,9 +22,9 @@ import type {
 } from '../interfaces/auth-result.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type {
+  AccountView,
   AuthUser,
-  IUserRepository,
-  SafeAuthUser
+  IUserRepository
 } from '../interfaces/user-repository.interface'
 import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
@@ -38,7 +38,7 @@ import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
 import { assertMayLogin } from '../utils/login-gate'
 import { readLogoutOwner } from '../utils/logout-owner'
-import { toSafeUser } from '../utils/mfa-safe-user'
+import { toAccountView, toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout } from '../utils/pending-logout'
 import { readEpochThenLoad } from '../utils/read-epoch-then-load'
@@ -270,7 +270,7 @@ export class AuthService {
     )
 
     const safeUser = toSafeUser(newUser)
-    const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
+    const result = await pinned(this.openNewAccount(toAccountView(newUser), ip, userAgent))
 
     await pinned(this.accounts.announceRegistration(safeUser, tenantId, context))
 
@@ -405,7 +405,7 @@ export class AuthService {
     const safeUser = toSafeUser(user)
     await pinned(recordLogin(this.events, safeUser.id, tenantId, dto.email, ip, userAgent))
     const result = await pinned(
-      this.openSession(safeUser, ip, userAgent, expectedEpoch, {
+      this.openSession(toAccountView(user), ip, userAgent, expectedEpoch, {
         ...CREDENTIAL_PROVED,
         refusedWith: AUTH_ERROR_CODES.INVALID_CREDENTIALS
       })
@@ -474,20 +474,20 @@ export class AuthService {
 
   /** Opens the first session of a new account, reading its epoch at issue; a refusal answers `auth.forbidden`, which `POST /register` declares. */
   private async openNewAccount(
-    safeUser: SafeAuthUser,
+    account: AccountView,
     ip: string,
     userAgent: string
   ): Promise<AuthResult> {
     const epoch = await pinned(
-      this.tokenManager.readEpoch(safeUser.id, safeUser.tenantId, 'dashboard')
+      this.tokenManager.readEpoch(account.id, account.tenantId, 'dashboard')
     )
     const options = { ...CREDENTIAL_PROVED, refusedWith: AUTH_ERROR_CODES.FORBIDDEN }
-    return checked(await this.openSession(safeUser, ip, userAgent, epoch, options))
+    return checked(await this.openSession(account, ip, userAgent, epoch, options))
   }
 
   /** Issues the tokens of a signed-in user and, when sessions are enabled, records the session that holds them. */
   private async openSession(
-    safeUser: SafeAuthUser,
+    account: AccountView,
     ip: string,
     userAgent: string,
     expectedEpoch: number,
@@ -495,14 +495,14 @@ export class AuthService {
   ): Promise<AuthResult> {
     const issuing =
       proof === undefined
-        ? this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch)
-        : this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch, proof)
+        ? this.tokenManager.issueTokens(account, ip, userAgent, expectedEpoch)
+        : this.tokenManager.issueTokens(account, ip, userAgent, expectedEpoch, proof)
     const result = await pinned(issuing)
     if (this.options.sessions.enabled) {
       await pinned(
         this.sessionService.createSession({
-          userId: safeUser.id,
-          tenantId: safeUser.tenantId,
+          userId: account.id,
+          tenantId: account.tenantId,
           rawRefreshToken: result.rawRefreshToken,
           ip,
           userAgent
@@ -782,7 +782,7 @@ export class AuthService {
       )
     }
 
-    return checked({ ...result, accessToken: authoritative, user: toSafeUser(user) })
+    return checked({ ...result, accessToken: authoritative, user: toAccountView(user) })
   }
 
   // ---------------------------------------------------------------------------
@@ -837,15 +837,15 @@ export class AuthService {
    * @param userId - Subject claim from the verified JWT.
    * @param tenantId - Tenant claim from the same token; scopes the lookup, because a repository
    *   id is unique only within a tenant.
-   * @returns Safe user object (credential fields excluded).
+   * @returns The account without credential fields, plus `hasPassword`.
    * @throws {@link AuthException} with `TOKEN_INVALID` if the user no longer exists.
    */
-  async getMe(userId: string, tenantId: string): Promise<SafeAuthUser> {
+  async getMe(userId: string, tenantId: string): Promise<AccountView> {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
     if (!user) {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
-    return checked(toSafeUser(user))
+    return checked(toAccountView(user))
   }
 
   // ---------------------------------------------------------------------------
@@ -923,7 +923,7 @@ export class AuthService {
     }
 
     const safeUser = toSafeUser(user)
-    const result = await pinned(this.openSession(safeUser, ip, userAgent, expectedEpoch))
+    const result = await pinned(this.openSession(toAccountView(user), ip, userAgent, expectedEpoch))
 
     logEvent(this.logger, 'AUTH_TOKENS_ISSUED', { userId: user.id, tenantId: user.tenantId })
 

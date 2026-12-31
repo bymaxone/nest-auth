@@ -116,6 +116,7 @@ describe('a pending address change', () => {
       mockPasswordService as never,
       store as AuthRedisService,
       mockBruteForce as never,
+      { assertReauthenticated: jest.fn() } as never,
       hooksRefOf(null)
     )
   }
@@ -390,5 +391,39 @@ describe('a pending address change', () => {
 
     await expect(pending()).resolves.toBeNull()
     expect(await keys()).toEqual([])
+  })
+
+  // Scenario: the account stores an empty string for "no password". Expected: the request, the read
+  // and the confirmation agree it has none, so the token confirms. Why: the request writes the
+  // empty fingerprint for such an account, and the later readers must compare it as the same absence.
+  describe('an account that stores an empty string for no password', () => {
+    beforeEach(() => {
+      account = { ...account, passwordHash: '' }
+    })
+
+    it('confirms the token it minted', async () => {
+      await request(FIRST)
+
+      await confirm(FIRST)
+
+      expect(mockUserRepo.updateEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ email: FIRST })
+      )
+    })
+
+    it('reads the pending change and keeps the pair', async () => {
+      await request(FIRST)
+
+      await expect(pending()).resolves.toMatchObject({ newEmail: FIRST })
+
+      expect(await keys()).not.toEqual([])
+    })
+
+    it('refuses the token once a password is set in between', async () => {
+      await request(FIRST)
+      account = { ...account, passwordHash: 'scrypt:salt:hash' }
+
+      await expectInvalid(confirm(FIRST))
+    })
   })
 })

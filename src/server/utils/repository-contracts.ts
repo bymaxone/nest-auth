@@ -371,6 +371,7 @@ export const USER_REPOSITORY_CONTRACT: RepositoryContract<IUserRepository> = {
   findByEmail: orNothing(USER),
   create: USER,
   updatePassword: 'void',
+  setPasswordIfAbsent: 'boolean',
   updateMfa: 'void',
   updateLastLogin: 'void',
   updateStatus: 'void',

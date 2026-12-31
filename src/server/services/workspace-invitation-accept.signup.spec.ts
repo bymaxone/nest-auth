@@ -379,6 +379,20 @@ describe('WorkspaceInvitationAcceptService', () => {
       })
     })
 
+    it('gives the hook the account without the view-only hasPassword the session gets', async () => {
+      const afterInvitationAccepted = jest.fn()
+      const h = build(false, { afterInvitationAccepted })
+      await seed(h)
+
+      await h.service.acceptSignup(SIGNUP, REQUEST)
+      await new Promise((resolve) => setImmediate(resolve))
+
+      expect(h.tokens.issueTokens.mock.calls[0]?.[0]).toHaveProperty('hasPassword', false)
+      expect(afterInvitationAccepted).toHaveBeenCalledTimes(1)
+      expect(afterInvitationAccepted.mock.calls[0]?.[0]).not.toHaveProperty('hasPassword')
+      expect(afterInvitationAccepted.mock.calls[0]?.[0]).toHaveProperty('id', 'new')
+    })
+
     it('does not fail a signup that completed when the hook throws synchronously', async () => {
       const afterInvitationAccepted = jest.fn(() => {
         throw new Error('hook broke')

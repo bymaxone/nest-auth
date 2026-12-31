@@ -341,6 +341,7 @@
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
+        "auth.reauthentication_required",
         "auth.untrusted_origin"
       ],
       "409": ["auth.email_already_exists"],
@@ -574,6 +575,25 @@
       "403": ["auth.untrusted_origin"],
       "415": ["auth.validation"],
       "429": ["auth.too_many_requests"]
+    },
+    "POST /password/set": {
+      "400": ["auth.password_compromised", "auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_pending_deletion",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.reauthentication_required",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.session_not_found"],
+      "409": ["auth.password_already_set"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"],
+      "501": ["auth.feature_not_configured"]
     },
     "POST /password/verify-otp": {
       "400": ["auth.password_reset_token_invalid", "auth.validation"],

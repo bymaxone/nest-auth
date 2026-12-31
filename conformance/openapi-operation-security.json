@@ -69,6 +69,7 @@
     "POST /password/forgot-password": "none",
     "POST /password/resend-otp": "none",
     "POST /password/reset-password": "none",
+    "POST /password/set": "accessWithOptionalRefresh",
     "POST /password/verify-otp": "none",
     "POST /platform/login": "none",
     "POST /platform/logout": "platformLogout",
