@@ -927,6 +927,18 @@ the upstream `429` or `5xx` as it came, with its `Retry-After` when it sent one,
 did not answer or answered a status above `599`. Only `401` ends the session in the browser; the other answers leave the user signed in so the
 next check can refresh again.
 
+The silent-refresh route keeps the session the same way. When the upstream does not answer, or answers
+`429` or `5xx`, it clears no cookie: a destination that carries the proxy's retry counter (`_r`) is
+redirected to with the counter set to its largest value, which the proxy reads as spent whatever
+`maxRefreshAttempts` is, so a public page renders and a protected one goes to `loginPath?reason=expired`, and the proxy does not
+send the browser back to the route; a destination without the counter goes to
+`loginPath?reason=expired`; every cookie stays in all of these.
+A refusal (any other `4xx`, an opaque redirect, a `2xx` that set no cookie) still clears the three
+cookies. One outage costs one upstream request per navigation, and two when `serializeTabRefresh` is
+on and the navigation is a document one (the page's refresh, then the plain request). A URL left
+with the counter spent is not refreshed when it is reloaded (a public page renders, a protected one
+goes to the login page); the next navigation to a clean URL tries once.
+
 ```typescript
 // app/api/auth/logout/route.ts
 import { createLogoutHandler } from '@bymax-one/nest-auth/nextjs'

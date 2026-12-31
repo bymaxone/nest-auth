@@ -169,7 +169,8 @@ export interface AuthProxyConfig {
   /**
    * Maximum number of consecutive silent-refresh redirects the
    * proxy will chain before giving up and rendering the page
-   * as-is. Two is the documented default.
+   * as-is. Two is the documented default. A counter the silent-refresh handler has spent after
+   * a transient upstream failure ends the chain whatever this is set to.
    */
   readonly maxRefreshAttempts?: number
 
