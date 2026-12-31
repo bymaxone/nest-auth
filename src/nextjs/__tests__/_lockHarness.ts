@@ -10,6 +10,7 @@ import { createClientRefreshHandler } from '../createClientRefreshHandler'
 import { LOCK_SCRIPT, PAGE_DEADLINE_SECONDS, PAGE_TITLE } from '../internal/refreshLockPage'
 import { makeMockRequest } from './_testHelpers'
 
+/** One document of the origin the served script runs in: what it did, and how a test drives it. */
 export interface Tab {
   /** The URL of the first `location.replace`: the navigation that unloads the document. */
   readonly replaced: string[]
@@ -23,6 +24,7 @@ export interface Tab {
   close(): void
 }
 
+/** The browser engines whose handling of the page deadline the harness models. */
 export type Engine = 'chromium' | 'firefox' | 'webkit'
 
 /**
@@ -36,7 +38,9 @@ function cancelsDeadline(engine: Engine, calls: readonly string[]): boolean {
   return calls.includes('open')
 }
 
+/** Every engine a spec that depends on the engine runs against. */
 export const ENGINES: readonly Engine[] = ['chromium', 'firefox', 'webkit']
+/** The time after which the page leaves for the plain route by itself, in milliseconds. */
 export const DEADLINE_MS = PAGE_DEADLINE_SECONDS * 1000
 
 /**
@@ -182,6 +186,11 @@ export class Origin {
   viaHandler = false
   /** The status each refresh answer carried when it reached a page, in order. */
   readonly answered: number[] = []
+  /**
+   * When set, every refresh request of a tab is answered by this instead of the script: a model
+   * of the server that sees the request at the moment it arrives.
+   */
+  exchange: ((tab: number) => Promise<{ ok: boolean; status: number }>) | undefined = undefined
   /** The time of each refresh request, in the order sent, with the tab that sent it. */
   readonly sent: Array<{ at: number; tab: number }> = []
   private readonly listeners = new Map<number, (event: { key: string | null }) => void>()
@@ -191,6 +200,8 @@ export class Origin {
    */
   private readonly lagging = new Map<string, string | null>()
   private readonly busy = new Map<string, number>()
+  /** The locks some document holds right now, by name: what `query()` lists as `held`. */
+  private readonly heldNow = new Map<string, number>()
   private tabs = 0
   /** How long a lock request that finds the lock free waits before it is granted. */
   grantDelay = 0
@@ -228,12 +239,60 @@ export class Origin {
       } else {
         await previous
       }
+      this.heldNow.set(name, (this.heldNow.get(name) ?? 0) + 1)
       try {
         return await callback({})
       } finally {
+        this.heldNow.set(name, (this.heldNow.get(name) ?? 1) - 1)
         this.busy.set(name, (this.busy.get(name) ?? 1) - 1)
         release()
       }
+    }
+  }
+
+  /**
+   * The lock manager of a page that runs the client code: exclusive requests that an `AbortSignal`
+   * cancels while they are queued, and `query()`, which lists only the locks held at that moment.
+   */
+  clientLocks(): {
+    request(
+      name: string,
+      options: { signal?: AbortSignal },
+      callback: () => Promise<unknown> | unknown
+    ): Promise<unknown>
+    query(): Promise<{ held: Array<{ name: string }> }>
+  } {
+    return {
+      request: (name, options, callback): Promise<unknown> => {
+        this.names.push(name)
+        const signal = options.signal
+        if (signal?.aborted === true)
+          return Promise.reject(new DOMException('aborted', 'AbortError'))
+        let leave!: () => void
+        const gone = new Promise<void>((resolve) => (leave = resolve))
+        let started = false
+        const asked = this.locks.request(
+          name,
+          {},
+          () => {
+            started = true
+            return callback()
+          },
+          gone
+        )
+        if (signal === undefined) return asked
+        return new Promise((resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            if (started) return
+            leave()
+            reject(new DOMException('aborted', 'AbortError'))
+          })
+          asked.then(resolve, reject)
+        })
+      },
+      query: async () => ({
+        held: [...this.heldNow].filter(([, count]) => count > 0).map(([name]) => ({ name }))
+      })
     }
   }
 
@@ -380,6 +439,7 @@ export class Origin {
       })
       this.fetchSignals.push(init.signal)
       this.sent.push({ at: Date.now(), tab })
+      if (this.exchange !== undefined) return this.exchange(tab)
       const step = this.script.shift() ?? { delay: this.refreshDelay, status: this.refreshStatus }
       let answered = false
       let gone = false

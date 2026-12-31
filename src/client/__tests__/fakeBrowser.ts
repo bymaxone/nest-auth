@@ -198,6 +198,11 @@ export class FakeLocks {
   }
 }
 
+/** The part of a lock manager a page install needs: the class below, or any manager with its calls. */
+export type PageLocks = Pick<FakeLocks, 'request'> & {
+  query?: () => Promise<{ held: Array<{ name: string }> }>
+}
+
 /** The globals the page install replaces. */
 type PageGlobal = 'document' | 'navigator' | 'location'
 
@@ -215,7 +220,7 @@ function define(name: PageGlobal, value: unknown): void {
  * @returns The lock manager installed, if any.
  */
 export function installPage(
-  locks: FakeLocks | undefined,
+  locks: PageLocks | undefined,
   href = 'https://app.test/dash',
   baseURI = href
 ): void {

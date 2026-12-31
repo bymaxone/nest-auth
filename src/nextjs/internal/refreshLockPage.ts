@@ -55,7 +55,7 @@ export const PAGE_TITLE = 'Restoring your session'
 /**
  * Prefix of the key under which a tab records its last successful refresh as `<id> <time>`: the id
  * of the attempt that succeeded and the time. The lock name is appended, so two refresh endpoints
- * on one origin keep separate records. A bare time, as an earlier script wrote it, reads as id ''.
+ * on one origin keep separate records. A bare time, with no id, reads as id ''.
  */
 const STORAGE_KEY_PREFIX = '@bymax-one/nest-auth:refreshed:'
 

@@ -1030,7 +1030,7 @@ available the script still refreshes under the lock and only loses the skip.
   moment (the window minus 2 seconds, or two thirds of a short window), so a tab that arrives
   after it gets none; the same holds with a window below 3 seconds or without `localStorage`. Known
   cases that remain make three presentations of one cookie: the holder is closed,
-  the next holder is slow, and an extra presentation follows; or the holder's request and the extra
+  the next holder, or a client refresh, is slow, and an extra presentation follows; or the holder's request and the extra
   presentation both fail (a refusal or a network error), and the plain request that follows
   presents the cookie a third time: the holder's own, or the next holder's when that tab was
   closed. The extra presentation also uses the one more presentation the window allows.
@@ -1050,7 +1050,11 @@ available the script still refreshes under the lock and only loses the skip.
   a tab that loads later, and a client refresh on the same lock (which gives up after its own
   timeout and keeps the session), wait until that request ends. The lock is not released early
   because the next tab's refresh would rotate the successor away from the grace pointer, and the
-  pending request, read after that, would be answered as reuse and revoke the family.
+  pending request, read after that, would be answered as reuse and revoke the family. The extra
+  presentation is made under its own lock, named like the refresh lock with `:hedge:` and the id of
+  the attempt. A client refresh that is granted the refresh lock lists the locks held at that
+  moment and waits for each of those before it sends, inside the bound of its own wait; a browser
+  that cannot list locks skips that wait.
 - A host rate limit on `silent-refresh` counts the page, the script and the plain request of one
   navigation separately.
 - A script request that connects and never answers keeps the browser's load event from firing, and

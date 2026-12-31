@@ -20,8 +20,56 @@ interface LockManagerLike {
   request: (
     name: string,
     options: { signal: AbortSignal },
-    callback: () => Promise<unknown>
+    callback: () => Promise<unknown> | unknown
   ) => Promise<unknown>
+  /** Absent in an engine that does not list locks; then no extra presentation is known. */
+  query?: () => Promise<{ held?: ReadonlyArray<{ name?: string }> }>
+}
+
+/** What the lock callback returns when the wait ran out while it was still waiting. */
+const EXPIRED = Symbol('expired')
+
+/** The held locks of the extra presentations of this endpoint, `undefined` when none can be listed. */
+async function listedHedges(locks: LockManagerLike, name: string): Promise<string[] | undefined> {
+  try {
+    const snapshot = await locks.query?.()
+    return (snapshot?.held ?? [])
+      .map((lock) => lock.name)
+      .filter((n): n is string => typeof n === 'string' && n.startsWith(`${name}:hedge:`))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Wait until every extra presentation of the endpoint that is in flight has ended.
+ *
+ * The page script of `serializeTabRefresh` lets one waiting tab present the cookie a second time
+ * while it holds only a lock named `<main lock>:hedge:<id>`. A refresh sent now would rotate the
+ * token before that presentation arrives, which the server then reads as a replay of a rotated
+ * token. Only locks held at the moment of the query are waited on. An engine without `query`, or
+ * a `query` that fails, means no extra presentation is known.
+ *
+ * @returns `false` when the signal aborted while waiting, `true` otherwise.
+ */
+async function awaitExtraPresentations(
+  locks: LockManagerLike,
+  name: string,
+  signal: AbortSignal
+): Promise<boolean> {
+  const held = await listedHedges(locks, name)
+  if (held === undefined) return !signal.aborted
+  await Promise.all(
+    held.map((hedge) =>
+      locks
+        .request(hedge, { signal }, () => undefined)
+        .then(
+          () => undefined,
+          () => undefined
+        )
+    )
+  )
+  return !signal.aborted
 }
 
 /**
@@ -59,11 +107,12 @@ export function refreshLockName(endpoint: string): string | undefined {
  * Run a refresh while holding the lock of its endpoint.
  *
  * @param endpoint - The refresh URL, which names the lock.
- * @param waitMs - How long to wait for the lock, `0` to wait without a bound. The refresh itself
- *   keeps its own timeout, which starts once the lock is held.
+ * @param waitMs - How long to wait for the lock and for the extra presentations of the page script
+ *   that are in flight when it is granted, `0` to wait without a bound. The refresh itself keeps
+ *   its own timeout, which starts once it is sent.
  * @param run - The refresh. Called directly when there is no lock to take, or when taking it fails
  *   for a reason other than the wait running out.
- * @param onExpired - What the call answers when the wait runs out before the lock is granted. It
+ * @param onExpired - What the call answers when the wait runs out before the refresh may be sent. It
  *   may throw. The refresh is not sent in that case: an unlocked one is the race this prevents.
  * @returns What `run` or `onExpired` produced. A rejection of `run` is passed on unchanged.
  */
@@ -82,11 +131,13 @@ export async function underRefreshLock<T>(
   const timer = waitMs > 0 ? setTimeout(() => controller.abort(), waitMs) : undefined
   let granted = false
   try {
-    return (await locks.request(name, { signal: controller.signal }, () => {
+    const result = await locks.request(name, { signal: controller.signal }, async () => {
+      if (!(await awaitExtraPresentations(locks, name, controller.signal))) return EXPIRED
       granted = true
       clearTimeout(timer)
       return run()
-    })) as T
+    })
+    return result === EXPIRED ? onExpired() : (result as T)
   } catch (err: unknown) {
     // Once the lock was granted, a rejection is the refresh's own.
     if (granted) throw err
