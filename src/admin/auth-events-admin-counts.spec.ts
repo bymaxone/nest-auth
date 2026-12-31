@@ -242,6 +242,35 @@ describe('AuthEventsAdminService counts', () => {
       })
     })
 
+    // Scenario: the dashboard actor's own tenant is planted on Object.prototype, so a scope that names no tenant of its own
+    // reads it through the prototype and would let that actor in.
+    // Expected: each platform-only count still answers 403, the store is not asked and no audit event is written.
+    it('refuses a dashboard actor on every platform-only count with its tenant planted on Object.prototype', async () => {
+      const r = rig()
+      const calls: [string, () => Promise<unknown>][] = [
+        [
+          'countByReason with the empty tenant',
+          () => r.service.countByReason({ ...QUERY, tenantId: '' }, MEMBER)
+        ],
+        [
+          'countByIp with the empty tenant',
+          () => r.service.countByIp({ ...QUERY, tenantId: '' }, MEMBER)
+        ],
+        ['countByReasonAcrossTenants', () => r.service.countByReasonAcrossTenants(WINDOW, MEMBER)],
+        ['countByIpAcrossTenants', () => r.service.countByIpAcrossTenants(WINDOW, MEMBER)]
+      ]
+      Object.assign(Object.prototype, { tenantId: MEMBER.tenantId })
+      try {
+        for (const [name, call] of calls) {
+          expect([name, (await refusal(call())).status]).toEqual([name, 403])
+        }
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'tenantId')
+      }
+      expect(r.counted).toEqual([])
+      expect(r.seen).toEqual([])
+    })
+
     it('lets a platform actor count any tenant', async () => {
       const r = rig()
       await r.service.countByReason({ ...QUERY, tenantId: 'other' }, PLATFORM)
