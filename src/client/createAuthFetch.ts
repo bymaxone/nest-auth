@@ -786,7 +786,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     }
 
     // A stream was read by the first send, so there is nothing left to send again.
-    if (!plan.replayable || !outcome.ok) return markTransientFailure(response, outcome)
+    if (!outcome.ok || !plan.replayable) return markTransientFailure(response, outcome)
 
     // Retry the original request once. We deliberately do not loop —
     // a fresh 401 after a successful refresh indicates a server-side

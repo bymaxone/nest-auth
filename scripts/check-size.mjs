@@ -503,12 +503,12 @@ const SURFACES = [
     brotli: 3_992
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
-  // no session list imports neither. Each line holds its measurement with 30 B of headroom; both carry the fetch wrapper's refresh lock (mfa 3,846 B).
+  // no session list imports neither. Each line holds its measurement with 30 B of headroom; both carry the fetch wrapper's refresh lock (mfa 3,892 B).
   {
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_876
+    brotli: 3_922
   },
   // 30 B above the measured 3,995 B, which includes the `auth.workspace_status_conflict` error code the shared constants now carry and the fetch wrapper's refresh lock.
   {

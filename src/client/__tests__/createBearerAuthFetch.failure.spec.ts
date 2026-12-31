@@ -137,6 +137,11 @@ describe('createBearerAuthFetch — a refused refresh token', () => {
       'a 403 for an account pending deletion',
       json(403, { error: { code: 'auth.account_pending_deletion' } }),
       403
+    ],
+    [
+      'a 403 for an email that is not verified',
+      json(403, { error: { code: 'auth.email_not_verified' } }),
+      403
     ]
   ])('clears the store on %s and reports the expiry once', async (_label, answer, status) => {
     /* The server looked at the refresh token and refused it: the session is over. */

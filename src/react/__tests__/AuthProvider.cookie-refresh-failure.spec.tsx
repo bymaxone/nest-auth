@@ -32,6 +32,9 @@ const API = 'https://api.test'
 const TIMEOUT_MS = 1000
 const REVALIDATE_MS = 5000
 
+/** The refresh route of a client that talks to the API itself, not through the Next.js route. */
+const DIRECT_REFRESH = '/auth/refresh'
+
 /** The account the recovered check answers with, so the state proves the second answer applied. */
 const RECOVERED_USER = { ...MOCK_USER, email: 'recovered@example.test', name: 'Recovered' }
 
@@ -58,7 +61,7 @@ interface Calls {
 function scriptedFetch(me: Array<() => Response>, refresh: RefreshStep[], calls: Calls): jest.Mock {
   return jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
-    if (url.endsWith('/client-refresh')) {
+    if (url.endsWith('/client-refresh') || url.endsWith(DIRECT_REFRESH)) {
       calls.refresh++
       const step = refresh.shift()
       if (step === undefined) {
@@ -100,7 +103,7 @@ interface Snapshot {
  * tick's refresh answers `failing`; the second tick's refresh succeeds and its retried check
  * answers the recovered account.
  */
-async function run(failing: RefreshStep) {
+async function run(failing: RefreshStep, direct = false) {
   const calls: Calls = { me: 0, refresh: 0, unscripted: [] }
   const meQueue = [meOk(MOCK_USER), meExpired, meExpired, meOk(RECOVERED_USER)]
   const refreshQueue: RefreshStep[] = [failing, json(200, {})]
@@ -108,7 +111,11 @@ async function run(failing: RefreshStep) {
   const onSessionExpired = jest.fn()
   const view = render(
     <AuthProvider
-      client={createAuthClient({ baseUrl: API, timeout: TIMEOUT_MS })}
+      client={createAuthClient({
+        baseUrl: API,
+        timeout: TIMEOUT_MS,
+        ...(direct ? { refreshEndpoint: DIRECT_REFRESH } : {})
+      })}
       onSessionExpired={onSessionExpired}
       revalidateInterval={REVALIDATE_MS}
     >
@@ -186,5 +193,38 @@ describe('AuthProvider over the cookie client, a refresh that decides nothing', 
     expect(out.afterFailure).toEqual({ state: 'unauthenticated:none', me: 2, refresh: 1 })
     expect(out.onSessionExpired).toHaveBeenCalledTimes(1)
     expect(out.calls.unscripted).toEqual([])
+  })
+})
+
+describe('AuthProvider over the cookie client calling the API directly, a 403 from the refresh', () => {
+  const realFetch = globalThis.fetch
+  beforeEach(() => {
+    jest.useFakeTimers()
+  })
+  afterEach(() => {
+    jest.useRealTimers()
+    globalThis.fetch = realFetch
+  })
+
+  // Scenario: the refresh answers a 403 whose code says the credential or the account is refused.
+  // Expected: the session ends and the host is told once.
+  it.each(['auth.account_suspended', 'auth.email_not_verified'])(
+    'ends the session and tells the host once when the refresh answers 403 %s',
+    async (code) => {
+      const out = await run(json(403, { error: { code } }), true)
+
+      expect(out.afterFailure).toEqual({ state: 'unauthenticated:none', me: 2, refresh: 1 })
+      expect(out.onSessionExpired).toHaveBeenCalledTimes(1)
+      expect(out.calls.unscripted).toEqual([])
+    }
+  )
+
+  // Scenario: the origin guard refuses the request. Expected: it says nothing about the credential,
+  // so the user stays.
+  it('keeps the user signed in when the refresh answers 403 auth.untrusted_origin', async () => {
+    const out = await run(json(403, { error: { code: 'auth.untrusted_origin' } }), true)
+
+    expect(out.afterFailure).toEqual({ state: SIGNED_IN, me: 2, refresh: 1 })
+    expect(out.onSessionExpired).not.toHaveBeenCalled()
   })
 })

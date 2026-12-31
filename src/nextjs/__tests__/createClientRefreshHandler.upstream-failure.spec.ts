@@ -40,7 +40,8 @@ describe('createClientRefreshHandler — an upstream that did not decide the ses
     [500, null],
     [502, null],
     [503, '120'],
-    [504, null]
+    [504, null],
+    [599, null]
   ] as const)(
     'passes a %i on, empty and not storable, keeping Retry-After %s',
     async (status, after) => {

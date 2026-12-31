@@ -21,7 +21,7 @@
  *   - 401 Unauthorized with an empty body when the credential was
  *     refused — the caller should transition to logged-out UI.
  *   - 429, 5xx (the upstream status) or 502 (the upstream did not
- *     answer) with an empty body when the refresh was not decided —
+ *     answer, or its status is above 599) with an empty body when the refresh was not decided —
  *     the caller keeps the session and tries again later.
  *   - 405 Method Not Allowed for non-POST methods. Keeps the handler
  *     robust against misconfigured Next.js route files that would
@@ -102,7 +102,7 @@ export type ClientRefreshHandler = (request: NextRequest) => Promise<Response>
  *   5. Returns `401` with an empty body for every other failure (a
  *      `4xx` from the upstream, a 2xx upstream that failed to emit
  *      cookies, or an upstream 3xx that `fetch` exposed as an opaque
- *      redirect): the refresh credential was refused. Never leaks
+ *      redirect): treated as a refusal. Never leaks
  *      upstream error bodies to the browser.
  *
  * @remarks
@@ -171,7 +171,7 @@ export function createClientRefreshHandler(
 /**
  * The answer for an upstream that did not succeed, or `null` when it did. A throttle or an outage
  * decided nothing about the session, so its status goes on and the client keeps the user signed
- * in; every other failure is a refusal of the refresh credential.
+ * in; every other failure is treated as a refusal.
  */
 function failureOf(upstream: Response): Response | null {
   if (upstream.type === 'opaqueredirect') return buildUnauthorisedResponse()

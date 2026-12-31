@@ -14,6 +14,8 @@ import { AUTH_ERROR_CODES } from '@bymax-one/nest-auth/shared'
  * `AuthService.refresh` revokes EVERY session for the user before rethrowing a blocked-status or
  * pending-deletion error, so once one reaches a client there is nothing left to refresh. Treating
  * them as retryable would leave a signed-out user staring at failures with no redirect.
+ * `auth.email_not_verified` revokes nothing: the refresh refuses it after the presented token is
+ * already spent, so the credential is gone just the same.
  *
  * The other 403 a refresh can answer is `auth.untrusted_origin`, from the origin guard that covers
  * the whole controller. That one says nothing about the credential — a deployment with a wrong
@@ -25,7 +27,8 @@ export const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
   AUTH_ERROR_CODES.ACCOUNT_INACTIVE,
   AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
   AUTH_ERROR_CODES.ACCOUNT_BANNED,
-  AUTH_ERROR_CODES.PENDING_APPROVAL
+  AUTH_ERROR_CODES.PENDING_APPROVAL,
+  AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED
 ])
 
 /**
