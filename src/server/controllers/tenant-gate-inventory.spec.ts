@@ -64,8 +64,9 @@ interface Row {
 }
 
 const AUTHENTICATED =
-  'Authenticated: the access token is verified before the handler runs, and its tenant is only ' +
-  'compared with the request tenant, and only under `enforceTenantBinding`; the gate is not asked here.'
+  'Authenticated: the access token is verified before the handler runs. Under `enforceTenantBinding` ' +
+  "the access-token guard compares the token's tenant with the request tenant and then asks the gate; " +
+  'without that option it does neither.'
 const NO_TENANT = 'Acts on the platform plane, which has no tenant.'
 
 /** Row of a route whose tenant the request names and `resolveTenantId` decides. */

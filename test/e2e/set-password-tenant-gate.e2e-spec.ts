@@ -1,6 +1,7 @@
 /**
  * @fileoverview `POST /password/set` meets the tenant gate where every authenticated route does: at
- * the access-token guard, through the real gate and a real registry.
+ * the access-token guard, through the real gate and a real registry. That holds with
+ * `enforceTenantBinding` on, as this spec sets it; without that option the guard does not ask the gate.
  *
  * The registry holds the caller's tenant as suspended and the module runs in `observe`, so the
  * request goes on and the one thing that shows the gate was asked is the counted refusal. A route
