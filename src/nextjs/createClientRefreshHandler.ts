@@ -23,6 +23,8 @@
  *   - 429, 5xx (the upstream status) or 502 (the upstream did not
  *     answer, or its status is above 599) with an empty body when the refresh was not decided —
  *     the caller keeps the session and tries again later.
+ *   - 403 Forbidden with an empty body for a cross-site request, before the
+ *     upstream is called.
  *   - 405 Method Not Allowed for non-POST methods. Keeps the handler
  *     robust against misconfigured Next.js route files that would
  *     otherwise let a `GET <img src>` cross-origin attack forward

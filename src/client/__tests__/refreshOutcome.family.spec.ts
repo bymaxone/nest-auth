@@ -1,7 +1,8 @@
 /**
- * Every 403 code the refresh routes can answer is either one that ends the session or a named
- * exception that says nothing about the credential. The list comes from the contract file, so a
- * code added to a refresh route fails here until it is placed.
+ * Every 403 code that the contract file lists for a refresh route is either one that ends the
+ * session or a named exception that says nothing about the credential, so a code added to the
+ * file's entry for a refresh route fails here until it is placed. A throw in the refresh service
+ * that is never added to the file is not seen here.
  */
 
 import { readFileSync } from 'node:fs'
@@ -27,7 +28,7 @@ describe('the 403 codes of the refresh routes', () => {
     (operation) => {
       const codes = contract.operations[operation]?.['403']
 
-      expect(codes).toBeDefined()
+      expect(codes?.length ?? 0).toBeGreaterThan(0)
       const unplaced = (codes ?? []).filter(
         (code) => !TERMINAL_REFRESH_CODES.has(code) && !(code in NOT_ABOUT_THE_CREDENTIAL)
       )

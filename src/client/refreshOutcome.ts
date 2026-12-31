@@ -15,7 +15,7 @@ import { AUTH_ERROR_CODES } from '@bymax-one/nest-auth/shared'
  * pending-deletion error, so once one reaches a client there is nothing left to refresh. Treating
  * them as retryable would leave a signed-out user staring at failures with no redirect.
  * `auth.email_not_verified` revokes nothing: the refresh refuses it after the presented token is
- * already spent, so the credential is gone just the same.
+ * already spent.
  *
  * The other 403 a refresh can answer is `auth.untrusted_origin`, from the origin guard that covers
  * the whole controller. That one says nothing about the credential — a deployment with a wrong

@@ -903,7 +903,7 @@ import { createClientRefreshHandler } from '@bymax-one/nest-auth/nextjs'
 export const POST = createClientRefreshHandler({ apiBase: process.env.API_BASE_URL! })
 ```
 
-The refresh route answers `200` with the new cookies, or an empty body with one of these statuses: `401` when
+The refresh route answers `200` with the new cookies, or an empty body with one of these statuses: `403` for a cross-site request and `405` for any method but `POST`, before the upstream is called; `401` when
 the refresh is treated as refused (any `4xx` other than `429`, an opaque redirect, or a `2xx` that set no cookie);
 the upstream `429` or `5xx` as it came, with its `Retry-After` when it sent one, and `502` when the upstream
 did not answer or answered a status above `599`. Only `401` ends the session in the browser; the other answers leave the user signed in so the
@@ -1309,8 +1309,10 @@ What the bearer client does, and what it guarantees:
   expired token cause one refresh, which sends `{ refreshToken }` in the body. The new pair is
   written to the store, and that write has finished, before any request is retried.
 - **The store is cleared only when the refresh token is refused or the store refuses the new pair.**
-  A 401, or a 403 for a blocked account, calls `onRefreshFailed({ reason: 'rejected' })`, clears it
-  and calls `onSessionExpired`, once. Any other failure calls `onRefreshFailed`
+  A 401, or a 403 whose code ends the session (a blocked account, one pending deletion or awaiting
+  approval, or an unverified email), calls `onRefreshFailed({ reason: 'rejected' })`, clears it and
+  calls `onSessionExpired`, once; that holds while the access token is still valid, on an explicit
+  `refresh()` and when a route answers `401`. Any other failure calls `onRefreshFailed`
   with `'unavailable'` or `'unreachable'` and keeps the pair. Only a rejected rotation keeps the status
   it was answered with: a failure that decided nothing about the session reaches `getMe()` and `refresh()` as
   status `0`, `429` or `5xx`, so a `403` or `404` from a proxy never reads as a refused session. A store whose `set` throws makes the

@@ -1054,6 +1054,7 @@ describe('createAuthFetch — refresh failure paths', () => {
   // signed-out user staring at failures with no redirect.
   it.each([
     ['suspended', 'auth.account_suspended'],
+    ['pending deletion', 'auth.account_pending_deletion'],
     ['banned', 'auth.account_banned'],
     ['inactive', 'auth.account_inactive'],
     ['awaiting approval', 'auth.pending_approval'],
