@@ -6,7 +6,9 @@
 
 import vm from 'node:vm'
 
+import { createClientRefreshHandler } from '../createClientRefreshHandler'
 import { LOCK_SCRIPT, PAGE_DEADLINE_SECONDS, PAGE_TITLE } from '../internal/refreshLockPage'
+import { makeMockRequest } from './_testHelpers'
 
 export interface Tab {
   /** The URL of the first `location.replace`: the navigation that unloads the document. */
@@ -163,7 +165,18 @@ export class Origin {
    * What the next refresh requests do, in order, then the defaults above. `delay` is how long the
    * answer takes (`Infinity`: it never comes) and `status` its HTTP status; `fails` makes the request reject, as a network error does.
    */
-  script: Array<{ delay: number; status: number; fails?: boolean }> = []
+  script: Array<{
+    delay: number
+    status: number
+    fails?: boolean
+    /** Answer through the real client refresh route: `status` is then the upstream's status. */
+    retryAfter?: string
+    upstreamFails?: boolean
+  }> = []
+  /** Run every refresh through the real client refresh route, with only its upstream faked. */
+  viaHandler = false
+  /** The status each refresh answer carried when it reached a page, in order. */
+  readonly answered: number[] = []
   /** The time of each refresh request, in the order sent, with the tab that sent it. */
   readonly sent: Array<{ at: number; tab: number }> = []
   private readonly listeners = new Map<number, (event: { key: string | null }) => void>()
@@ -347,7 +360,7 @@ export class Origin {
   ): (
     url: string,
     init: { signal?: AbortSignal; redirect?: unknown; method?: unknown; credentials?: unknown }
-  ) => Promise<{ ok: boolean }> {
+  ) => Promise<{ ok: boolean; status: number }> {
     return async (
       url: string,
       init: { signal?: AbortSignal; redirect?: unknown; method?: unknown; credentials?: unknown }
@@ -380,12 +393,55 @@ export class Origin {
           this.aborted += 1
         })
       })
-      if (this.redirectsToLogin) {
-        if (init.redirect === 'error') throw new TypeError('redirect')
-        return { ok: true }
-      }
-      if (step.fails) throw new TypeError('network')
-      return { ok: step.status >= 200 && step.status < 300 }
+      return this.answerOf(step, init.redirect)
+    }
+  }
+
+  /** What a refresh that was answered looks like to the page that sent it. */
+  private async answerOf(
+    step: (typeof this.script)[number],
+    redirect: unknown
+  ): Promise<{ ok: boolean; status: number }> {
+    if (this.redirectsToLogin) {
+      if (redirect === 'error') throw new TypeError('redirect')
+      return { ok: true, status: 200 }
+    }
+    if (step.fails) throw new TypeError('network')
+    if (this.viaHandler || step.upstreamFails || step.retryAfter !== undefined) {
+      const response = await this.throughHandler(step)
+      this.answered.push(response.status)
+      return { ok: response.ok, status: response.status }
+    }
+    return { ok: step.status >= 200 && step.status < 300, status: step.status }
+  }
+
+  /** The answer of the real client refresh route to one refresh, with its upstream faked. */
+  private async throughHandler(step: {
+    status: number
+    retryAfter?: string
+    upstreamFails?: boolean
+  }): Promise<Response> {
+    const spy = jest.spyOn(globalThis, 'fetch' as never)
+    if (step.upstreamFails === true)
+      spy.mockRejectedValueOnce(new TypeError('fetch failed') as never)
+    else {
+      const upstream = new Response(null, {
+        status: step.status,
+        headers: step.retryAfter === undefined ? {} : { 'retry-after': step.retryAfter }
+      })
+      if (step.status === 200) upstream.headers.append('set-cookie', 'access_token=a; Path=/')
+      spy.mockResolvedValueOnce(upstream as never)
+    }
+    try {
+      const handler = createClientRefreshHandler({ apiBase: 'https://api.example.com' })
+      return await handler(
+        makeMockRequest({
+          url: 'https://app.example.com/api/auth/client-refresh',
+          method: 'POST'
+        }) as never
+      )
+    } finally {
+      spy.mockRestore()
     }
   }
 
