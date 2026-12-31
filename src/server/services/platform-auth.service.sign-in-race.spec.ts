@@ -13,6 +13,7 @@ import { Logger } from '@nestjs/common'
 import { PlatformAuthService } from './platform-auth.service'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const OLD = 'scrypt:salt:old'
 const NEW = 'scrypt:salt:new'
@@ -74,7 +75,7 @@ function build(
     bruteForce as never,
     {} as never,
     { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never,
-    null,
+    hooksRefOf(null),
     events as never
   )
   return { service, order, passwords, tokens, bruteForce }

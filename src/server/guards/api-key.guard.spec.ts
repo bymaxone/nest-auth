@@ -26,6 +26,7 @@ import {
   makeRow
 } from '../services/__tests__/api-key-fixtures'
 import { ApiKeyGuard } from './api-key.guard'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 // ---------------------------------------------------------------------------
 // Routes under test: the metadata is real, so the guard reads what Nest would give it.
@@ -167,7 +168,8 @@ function build(
   jest.spyOn(Logger.prototype, 'error').mockImplementation((m) => {
     errors.push(m)
   })
-  return { guard: new ApiKeyGuard(new Reflector(), verifier, opts, hooks), repo, events, errors }
+  const guard = new ApiKeyGuard(new Reflector(), verifier, opts, hooksRefOf(hooks))
+  return { guard, repo, events, errors }
 }
 
 /** Calls the guard on `method` of `cls` with a well-formed key. */
@@ -229,7 +231,7 @@ describe('ApiKeyGuard', () => {
       const verifier = new ApiKeyVerifierService(repo, new FakeClock(), opts, {
         record: jest.fn()
       } as never)
-      const guard = new ApiKeyGuard(new Reflector(), verifier, opts, null)
+      const guard = new ApiKeyGuard(new Reflector(), verifier, opts, hooksRefOf(null))
       const req = request(undefined, { headers: { 'x-machine-key': sentinelKey() } })
       await expect(guard.canActivate(contextFor(routes.Plain, 'read', req))).resolves.toBe(true)
     })
@@ -483,11 +485,8 @@ describe('ApiKeyGuard', () => {
         { record: jest.fn() } as never
       )
       const reasons: unknown[] = []
-      const guard = new ApiKeyGuard(new Reflector(), verifier, opts, {
-        onApiKeyRequest: (event) => {
-          reasons.push(event.reason)
-        }
-      })
+      const hooks: IAuthHooks = { onApiKeyRequest: (event) => void reasons.push(event.reason) }
+      const guard = new ApiKeyGuard(new Reflector(), verifier, opts, hooksRefOf(hooks))
 
       await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(undefined))))
 
@@ -610,11 +609,8 @@ describe('ApiKeyGuard', () => {
       const verifier = new ApiKeyVerifierService(repo, new FakeClock(), opts, {
         record: jest.fn()
       } as never)
-      const guard = new ApiKeyGuard(new Reflector(), verifier, opts, {
-        onApiKeyRequest: (_e, context) => {
-          events.push(context)
-        }
-      })
+      const hooks: IAuthHooks = { onApiKeyRequest: (_e, context) => void events.push(context) }
+      const guard = new ApiKeyGuard(new Reflector(), verifier, opts, hooksRefOf(hooks))
       await guard.canActivate(
         contextFor(
           routes.Plain,

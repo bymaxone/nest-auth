@@ -7,6 +7,7 @@
  * @layer Test
  */
 
+import { hooksRefOf } from '../../__tests__/hooks-ref-of'
 import { AuthException } from '../../errors/auth-exception'
 import type { HookContext } from '../../interfaces/auth-hooks.interface'
 import { revokeEverySession as revokeEverySession_ } from '../../utils/session-revocation'
@@ -117,7 +118,7 @@ export function build(
     { assertReauthenticated: jest.fn(async () => undefined) } as never,
     accountStatus as never,
     { invalidate: jest.fn(async () => undefined) } as never,
-    (over.bare ? null : hooks) as never,
+    hooksRefOf(over.bare ? null : hooks),
     (over.bare ? undefined : memberships) as never,
     undefined,
     undefined,

@@ -11,9 +11,7 @@
 
 // Mock sleep so tests don't wait 300ms in timing normalization paths
 jest.mock('../utils/sleep', () => ({ sleep: jest.fn().mockResolvedValue(undefined) }))
-
 import { createHash } from 'node:crypto'
-
 import { Logger } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
 
@@ -24,14 +22,13 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import { userSubject } from '../constants/user-subject'
-import { hmacSha256 } from '../crypto/secure-token'
+import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
-import { sha256 } from '../crypto/secure-token'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { sleep } from '../utils/sleep'
@@ -39,6 +36,7 @@ import type { Request } from 'express'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { storedResetRecord } from './__tests__/reset-record-fixtures'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const mockSleep = sleep as jest.MockedFunction<typeof sleep>
 
@@ -153,7 +151,7 @@ async function buildModule(
       { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: emailProviderValue },
-      { provide: BYMAX_AUTH_HOOKS, useValue: hooksValue },
+      hooksRefProvider(hooksValue as never),
       { provide: OtpService, useValue: mockOtpService },
       { provide: PasswordService, useValue: mockPasswordService },
       { provide: AuthRedisService, useValue: mockRedis },
@@ -1046,7 +1044,7 @@ describe('PasswordResetService', () => {
             { provide: BYMAX_AUTH_OPTIONS, useValue: optionsWithOtp },
             { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
             { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-            { provide: BYMAX_AUTH_HOOKS, useValue: null },
+            hooksRefProvider(null),
             { provide: OtpService, useValue: mockOtpService },
             { provide: PasswordService, useValue: mockPasswordService },
             { provide: AuthRedisService, useValue: mockRedis },
@@ -1615,6 +1613,7 @@ describe('PasswordResetService', () => {
       }
       const module = await Test.createTestingModule({
         providers: [
+          hooksRefProvider(null),
           PasswordResetService,
           { provide: BYMAX_AUTH_OPTIONS, useValue: optionsWithOtp },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
@@ -1947,6 +1946,7 @@ describe('PasswordResetService', () => {
       const method = 'token' in payload ? ('token' as const) : ('otp' as const)
       const module = await Test.createTestingModule({
         providers: [
+          hooksRefProvider(null),
           PasswordResetService,
           {
             provide: BYMAX_AUTH_OPTIONS,
@@ -2039,7 +2039,7 @@ describe('PasswordResetService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: optionsWithOtp },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: null },
+          hooksRefProvider(null),
           { provide: OtpService, useValue: mockOtpService },
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: AuthRedisService, useValue: mockRedis },
@@ -2249,7 +2249,7 @@ describe('PasswordResetService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: optionsWithOtp },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: null },
-          { provide: BYMAX_AUTH_HOOKS, useValue: null },
+          hooksRefProvider(null),
           { provide: OtpService, useValue: mockOtpService },
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: AuthRedisService, useValue: mockRedis },

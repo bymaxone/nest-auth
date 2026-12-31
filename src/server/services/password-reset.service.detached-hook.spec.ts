@@ -14,7 +14,6 @@ import { Test } from '@nestjs/testing'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -25,6 +24,8 @@ import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const USER = {
   id: 'u1',
@@ -58,12 +59,12 @@ async function build(): Promise<PasswordResetService> {
       },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: null },
       {
-        provide: BYMAX_AUTH_HOOKS,
-        useValue: {
+        provide: AuthHooksRef,
+        useValue: hooksRefOf({
           afterPasswordReset: jest.fn(() => {
             throw new Error('hook broke')
           })
-        }
+        })
       },
       { provide: OtpService, useValue: {} },
       { provide: PasswordService, useValue: { hash: jest.fn().mockResolvedValue('new') } },

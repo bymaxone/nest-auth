@@ -17,6 +17,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const mockRedis = {
   get: jest.fn<Promise<string | null>, [string]>(),
@@ -46,7 +47,7 @@ beforeEach(async () => {
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
       { provide: GUARDED_USER_REPOSITORY, useValue: {} },
-      { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+      hooksRefProvider({})
     ]
   }).compile()
   service = module.get(SessionService)

@@ -8,6 +8,7 @@
  */
 
 import { AccountDeletionService } from './account-deletion.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' }
 
@@ -37,7 +38,7 @@ function build(memberships: { soleOwnedBlocking: jest.Mock } | undefined): {
     reauthentication as never,
     {} as never,
     {} as never,
-    hooks,
+    hooksRefOf(hooks),
     memberships as never,
     undefined,
     undefined,

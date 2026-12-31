@@ -4,14 +4,15 @@
  * @layer Service
  */
 
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 
-import { BYMAX_AUTH_HOOKS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
+import { GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { IUserRepository, SafeAuthUser } from '../interfaces/user-repository.interface'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { runDetached } from '../utils/run-detached'
 import { checked, pinned, PinnedAll } from '../utils/settle'
@@ -29,8 +30,13 @@ export class ProfileService implements OnModuleInit {
 
   constructor(
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   /**
    * Refuses to boot when the route is enabled but the repository cannot write a name.

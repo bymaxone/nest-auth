@@ -30,6 +30,7 @@ import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -138,7 +139,7 @@ describe('MfaService.challenge — the plane of a refusal', () => {
           useValue: { createSession: jest.fn(), revokeSession: jest.fn() }
         },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(MfaService)

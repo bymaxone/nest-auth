@@ -15,11 +15,12 @@ import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const TOKEN = 'a'.repeat(64)
 const RESULT = { user: { id: 'new-user-1' }, accessToken: 'access.jwt', rawRefreshToken: 'raw' }
@@ -41,7 +42,7 @@ const tokenManager = (): object => ({
 })
 
 async function serviceWith(
-  afterInvitationAccepted: (() => unknown) | null
+  afterInvitationAccepted: (() => void) | null
 ): Promise<InvitationService> {
   const stored = JSON.stringify({
     email: 'invited@example.com',
@@ -66,8 +67,8 @@ async function serviceWith(
       },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
       {
-        provide: BYMAX_AUTH_HOOKS,
-        useValue: afterInvitationAccepted === null ? null : { afterInvitationAccepted }
+        provide: AuthHooksRef,
+        useValue: hooksRefOf(afterInvitationAccepted === null ? null : { afterInvitationAccepted })
       },
       {
         provide: PasswordService,

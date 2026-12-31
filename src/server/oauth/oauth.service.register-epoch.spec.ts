@@ -27,6 +27,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const ACCOUNT = {
   id: 'user-1',
@@ -166,7 +167,7 @@ describe('OAuthService: a created account is registered inside its epoch window'
         { provide: OAUTH_ID_TOKEN_VERIFIERS, useValue: [verifier] },
         { provide: GUARDED_USER_REPOSITORY, useValue: userRepo },
         { provide: GUARDED_AUTH_EVENT_REPOSITORY, useValue: { append } },
-        { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+        hooksRefProvider(hooks),
         { provide: AuthRedisService, useValue: redis },
         { provide: TokenManagerService, useValue: tokenManager },
         { provide: SessionService, useValue: { createSession: jest.fn() } },

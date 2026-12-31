@@ -7,9 +7,9 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
 
-import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { runDetached } from '../utils/run-detached'
 
 /**
@@ -25,7 +25,12 @@ import { runDetached } from '../utils/run-detached'
 export class WorkspaceEventsService {
   private readonly logger = new Logger(WorkspaceEventsService.name)
 
-  constructor(@Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks) {}
+  constructor(@Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks {
+    return this.hooksRef.require()
+  }
 
   /**
    * Hands an event to the `onWorkspaceEvent` hook, if the host defined one.

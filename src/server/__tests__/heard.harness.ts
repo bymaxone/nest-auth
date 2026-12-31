@@ -110,7 +110,7 @@ function sessionOverRejectingLookup(): SessionService {
   return new SessionService(
     options as never,
     users as never,
-    { onNewSession: () => undefined } as never,
+    { get: () => ({ onNewSession: () => undefined }) } as never,
     redis as never
   )
 }

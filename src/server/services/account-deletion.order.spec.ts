@@ -13,6 +13,7 @@ import type { HookContext } from '../interfaces/auth-hooks.interface'
 import { logStore as logStore_ } from '../observability/log-event'
 import { revokeEverySession as revokeEverySession_ } from '../utils/session-revocation'
 import { AccountDeletionService } from './account-deletion.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 jest.mock('../utils/session-revocation', () => ({ revokeEverySession: jest.fn() }))
 jest.mock('../observability/log-event', () => {
@@ -123,7 +124,7 @@ function build(outcome = 'scheduled'): Rig {
     { assertReauthenticated: jest.fn(async () => void calls.push('reauth')) } as never,
     { invalidate: jest.fn(async () => void calls.push('drop-cache')) } as never,
     { invalidate: jest.fn(async () => undefined) } as never,
-    hooks as never,
+    hooksRefOf(hooks),
     memberships as never,
     undefined,
     workspaces as never,

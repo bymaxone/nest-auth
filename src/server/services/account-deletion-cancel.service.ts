@@ -9,19 +9,16 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request } from 'express'
 
-import {
-  BYMAX_AUTH_HOOKS,
-  BYMAX_AUTH_OPTIONS,
-  GUARDED_USER_REPOSITORY
-} from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { dashboardLockoutSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type { HookContext } from '../interfaces/auth-hooks.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
@@ -71,7 +68,7 @@ export class AccountDeletionCancelService {
     @Inject(PasswordService) private readonly passwords: PasswordService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
     @Inject(AccountDeletionService) private readonly deletion: AccountDeletionService,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null = null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null,
@@ -82,7 +79,7 @@ export class AccountDeletionCancelService {
   ) {
     this.failures = new LoginFailureReporter(
       this.bruteForce,
-      this.hooks,
+      this.hooksRef,
       this.options,
       this.logger,
       this.events

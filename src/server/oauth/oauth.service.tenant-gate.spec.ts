@@ -37,6 +37,7 @@ import { TokenDeliveryService } from '../services/token-delivery.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
 import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const STATE = 'c'.repeat(64)
 const CODE = 'h'.repeat(64)
@@ -128,7 +129,7 @@ async function build(
       OAuthCallbackFlow,
       { provide: OAUTH_PLUGINS, useValue: [plugin] },
       { provide: GUARDED_USER_REPOSITORY, useValue: users },
-      { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+      hooksRefProvider(hooks),
       { provide: AuthRedisService, useValue: redis },
       { provide: TokenManagerService, useValue: tokens },
       { provide: SessionService, useValue: sessions },

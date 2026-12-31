@@ -15,6 +15,7 @@ import type { ITenantRegistry, TenantPatch } from '../interfaces/tenant-registry
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
 import { TenantGateService } from './tenant-gate.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const OBSERVE = { mode: 'observe', cacheTtlSeconds: 30 }
 
@@ -73,14 +74,7 @@ function gateOf(
   const redis = fakeRedis()
   const mounted = stubOf<RegisteredControllers>({ tenantProbe: false })
   return {
-    gate: new TenantGateService(
-      options,
-      redis,
-      mounted,
-      registry,
-      undefined,
-      stubOf<ModuleRef>({ get: jest.fn().mockReturnValue(hooks) })
-    ),
+    gate: new TenantGateService(options, redis, mounted, registry, undefined, hooksRefOf(hooks)),
     redis
   }
 }

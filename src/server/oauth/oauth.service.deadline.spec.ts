@@ -22,6 +22,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const STORED_STATE = JSON.stringify({
   provider: 'google',
@@ -66,7 +67,7 @@ async function serviceWith(target: FakePlugin): Promise<OAuthService> {
       OAuthService,
       { provide: OAUTH_PLUGINS, useValue: [target] },
       { provide: GUARDED_USER_REPOSITORY, useValue: {} },
-      { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+      hooksRefProvider({}),
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: TokenManagerService, useValue: {} },
       { provide: SessionService, useValue: {} },

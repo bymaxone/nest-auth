@@ -11,6 +11,7 @@
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { LoginFailureReporter } from './login-failure'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const WHO = { email: 'a@example.com', tenantId: 't1' }
 const CONTEXT = { ip: '1.2.3.4', userAgent: 'jest', sanitizedHeaders: {} }
@@ -30,7 +31,7 @@ function build(
   const logger = { warn: jest.fn(), log: jest.fn(), error: jest.fn() }
   const reporter = new LoginFailureReporter(
     bruteForce as never,
-    hooks,
+    hooksRefOf(hooks),
     { bruteForce: { maxAttempts: 5, windowSeconds: 900 } },
     logger as never,
     events as never

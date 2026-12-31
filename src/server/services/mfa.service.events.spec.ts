@@ -34,6 +34,7 @@ import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -178,7 +179,7 @@ describe('MfaService — the factor changes record events', () => {
         { provide: PasswordService, useValue: { hash: jest.fn(), compare: jest.fn() } },
         { provide: SessionService, useValue: { createSession: jest.fn() } },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmail },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+        hooksRefProvider(mockHooks),
         { provide: AuthEventsRecorder, useValue: { settle } }
       ]
     }).compile()

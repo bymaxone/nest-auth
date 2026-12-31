@@ -29,12 +29,15 @@
 import { Module, type DynamicModule, type Provider } from '@nestjs/common'
 
 import {
+  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { OAuthProviderPlugin } from '../interfaces/oauth-provider.interface'
+import { AuthHooksRef, type HooksSource } from '../utils/auth-hooks-ref'
 import { guardedViewProvider } from '../utils/host-read'
 import { USER_REPOSITORY_CONTRACT } from '../utils/repository-contracts'
 import { GoogleOAuthPlugin } from './google/google-oauth.plugin'
@@ -123,6 +126,24 @@ export function buildOAuthIdTokenVerifiers(options: ResolvedOptions): OAuthIdTok
   })
 }
 
+/**
+ * The hooks reference of a standalone assembly: it answers with whatever the host bound to
+ * `BYMAX_AUTH_HOOKS`, or with no hooks when nothing is bound. `BymaxAuthModule` does not use it; it
+ * registers the lazy {@link AuthHooksRef} instead.
+ *
+ * @returns The factory provider for {@link AuthHooksRef}.
+ */
+function standaloneHooksRef(): Provider {
+  return {
+    provide: AuthHooksRef,
+    inject: [{ token: BYMAX_AUTH_HOOKS, optional: true }],
+    useFactory: (hooks: IAuthHooks | null | undefined): HooksSource => {
+      const bound = hooks ?? null
+      return { get: () => bound }
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // OAuthModule
 // ---------------------------------------------------------------------------
@@ -192,7 +213,7 @@ export class OAuthModule {
   static register(options: ResolvedOptions): DynamicModule {
     return {
       module: OAuthModule,
-      providers: OAuthModule.getOAuthProviders(options),
+      providers: [...OAuthModule.getOAuthProviders(options), standaloneHooksRef()],
       controllers: OAuthModule.getOAuthControllers(),
       exports: [OAuthService]
     }

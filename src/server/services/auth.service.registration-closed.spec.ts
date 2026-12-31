@@ -10,6 +10,7 @@ import { AuthService } from './auth.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const DTO = { email: 'new@example.com', password: 'SecureP@ss1', name: 'New User', tenantId: 't1' }
 const REQUEST = { ip: '1.2.3.4', headers: { 'user-agent': 'jest' } } as Partial<Request> as Request
@@ -29,7 +30,7 @@ function build(registration: 'open' | 'invitation-only'): {
     { registration } as Partial<ResolvedOptions> as ResolvedOptions,
     userRepo as never,
     null,
-    hooks as never,
+    hooksRefOf(hooks),
     {} as never,
     {} as never,
     {} as never,

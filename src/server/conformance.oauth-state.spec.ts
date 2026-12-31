@@ -23,6 +23,7 @@ import { AuthRedisService } from './redis/auth-redis.service'
 import { SessionService } from './services/session.service'
 import { TokenManagerService } from './services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from './services/workspace-invitation-accept.service'
+import { hooksRefProvider } from './__tests__/hooks-ref-of'
 
 interface OAuthStateContract {
   redisKeyPrefixes: Record<string, string>
@@ -49,7 +50,7 @@ async function written(
         useValue: [{ name: 'google', authorizeUrl: () => 'https://idp.example/a' }]
       },
       { provide: GUARDED_USER_REPOSITORY, useValue: {} },
-      { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+      hooksRefProvider({}),
       { provide: AuthRedisService, useValue: { set } },
       { provide: TokenManagerService, useValue: {} },
       { provide: SessionService, useValue: {} },

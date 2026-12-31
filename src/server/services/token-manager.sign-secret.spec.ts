@@ -13,6 +13,7 @@ import { Test } from '@nestjs/testing'
 import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const SECRET = 'test-jwt-secret-for-hmac-that-is-at-least-32-chars-long'
 
@@ -79,7 +80,7 @@ describe('the secret every token is signed with', () => {
         { provide: JwtService, useValue: mockJwtService },
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(TokenManagerService)

@@ -20,6 +20,7 @@ import {
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const TOKEN = 'a'.repeat(64)
 const OPTIONS = {
@@ -57,7 +58,7 @@ async function serviceWith(tokens: object, createSession?: jest.Mock): Promise<I
         }
       },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-      { provide: BYMAX_AUTH_HOOKS, useValue: null },
+      hooksRefProvider(null),
       {
         provide: PasswordService,
         useValue: {

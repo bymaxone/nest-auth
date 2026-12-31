@@ -17,6 +17,7 @@ import { AuthService } from './auth.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const OLD = 'scrypt:salt:old'
 const NEW = 'scrypt:salt:new'
@@ -112,7 +113,7 @@ function build(
     options,
     userRepo as never,
     null,
-    null as never,
+    hooksRefOf(null),
     passwords as never,
     tokens as never,
     bruteForce as never,

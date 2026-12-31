@@ -19,6 +19,7 @@ import {
 } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 describe('InvitationService.revokeInvitation for an account pending deletion', () => {
   it('refuses the revoker before any lookup', async () => {
@@ -49,7 +50,7 @@ describe('InvitationService.revokeInvitation for an account pending deletion', (
           }
         },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: null },
+        hooksRefProvider(null),
         { provide: PasswordService, useValue: {} },
         { provide: SessionService, useValue: {} },
         { provide: TokenManagerService, useValue: {} },

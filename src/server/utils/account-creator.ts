@@ -16,7 +16,7 @@ import type {
   ProvisionAccountInput,
   ProvisionedAccount
 } from '../interfaces/account-provisioner.interface'
-import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type { HookContext } from '../interfaces/auth-hooks.interface'
 import type {
   AuthUser,
   IUserRepository,
@@ -25,6 +25,7 @@ import type {
 import { logEvent } from '../observability/log-event'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import type { PasswordService } from '../services/password.service'
+import type { HooksSource } from './auth-hooks-ref'
 import { toSafeUser } from './mfa-safe-user'
 import { normalizeEmail } from './normalize-email'
 import { runDetached } from './run-detached'
@@ -35,7 +36,7 @@ import { checked, pinned } from './settle'
 export interface AccountCreatorDeps {
   readonly options: ResolvedOptions
   readonly userRepo: IUserRepository
-  readonly hooks: IAuthHooks | null
+  readonly hooks: HooksSource
   readonly passwordService: PasswordService
   readonly logger: Logger
   /** Where `register` is recorded; absent for an owner that records nothing. */
@@ -126,7 +127,8 @@ export class AccountCreator {
     context: HookContext,
     via: 'password' | 'admin' = 'password'
   ): Promise<unknown> {
-    const { hooks, logger, events } = this.deps
+    const { logger, events } = this.deps
+    const hooks = this.deps.hooks.get()
     logEvent(logger, 'AUTH_USER_REGISTERED', { userId: safeUser.id, tenantId, via })
 
     // afterRegister — fire-and-forget; errors must not propagate.
@@ -227,7 +229,7 @@ export class AccountCreator {
     data: { email: string; name: string; tenantId: string },
     context: HookContext
   ): Promise<{ role?: string; status?: string; emailVerified?: boolean }> {
-    const { hooks } = this.deps
+    const hooks = this.deps.hooks.get()
     if (!hooks?.beforeRegister) return checked({})
     const hookResult = await pinned(hooks.beforeRegister(data, context))
     if (!hookResult.allowed) {

@@ -17,6 +17,7 @@ import { AuthService } from './auth.service'
 import { settleMocks } from '../__tests__/settle-mocks'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { expectEvent } from '../__tests__/log-events'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const USER = {
   id: 'user-1',
@@ -73,7 +74,7 @@ function build(
     options,
     userRepo as never,
     null,
-    hooks as never,
+    hooksRefOf(hooks),
     passwords as never,
     {
       readEpoch: jest.fn().mockResolvedValue(0),

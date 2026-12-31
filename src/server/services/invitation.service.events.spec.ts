@@ -20,6 +20,7 @@ import { InvitationService } from './invitation.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const STORED = JSON.stringify({
   email: 'invited@example.com',
@@ -71,7 +72,7 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
       }
     },
     { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-    { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+    hooksRefProvider({}),
     {
       provide: PasswordService,
       useValue: {

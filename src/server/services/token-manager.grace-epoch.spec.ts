@@ -13,6 +13,7 @@ import { TokenManagerService } from './token-manager.service'
 import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const redis = {
   get: jest.fn(),
@@ -90,7 +91,7 @@ describe('TokenManagerService grace recovery epoch', () => {
         { provide: JwtService, useValue: jwt },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: AuthRedisService, useValue: redis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(TokenManagerService)

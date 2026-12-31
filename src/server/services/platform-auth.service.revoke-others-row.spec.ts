@@ -19,6 +19,7 @@ import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
 import { PlatformAuthService } from './platform-auth.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const SID = '11111111-2222-4333-8444-555555555555'
 const redis = {
@@ -50,7 +51,7 @@ async function build(events: AuthEventsRecorder): Promise<PlatformAuthService> {
       { provide: TokenManagerService, useValue: {} },
       { provide: BruteForceService, useValue: {} },
       { provide: AuthRedisService, useValue: redis },
-      { provide: BYMAX_AUTH_HOOKS, useValue: { onSessionsRevoked: jest.fn() } },
+      hooksRefProvider({ onSessionsRevoked: jest.fn() }),
       { provide: AuthEventsRecorder, useValue: events }
     ]
   }).compile()
