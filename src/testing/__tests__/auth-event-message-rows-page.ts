@@ -443,6 +443,42 @@ export const PAGE_MESSAGES: MessageRow[] = [
     message: 'the empty tenant is the platform: expected 203.0.113.9|1|0, got 203.0.113.9|1|1'
   },
   {
+    defects: ['ipUsersAreBareIds'],
+    name: 'count-ip.same-id-in-two-tenants',
+    message:
+      'one id in two tenants is two accounts, and its repeated events count once: expected conformance-<id>|3|2, got conformance-<id>|3|1'
+  },
+  {
+    defects: ['ipUsersAreBareIds'],
+    name: 'count-ip.same-id-on-two-planes',
+    message:
+      'one id on the dashboard plane and on the platform plane is two accounts: expected conformance-<id>|3|2, got conformance-<id>|3|1'
+  },
+  {
+    defects: ['ipUsersIgnorePlane'],
+    name: 'count-ip.same-id-on-two-planes',
+    message:
+      'one id on the dashboard plane and on the platform plane is two accounts: expected conformance-<id>|3|2, got conformance-<id>|3|1'
+  },
+  {
+    defects: ['ipUsersAreEvents'],
+    name: 'count-ip.same-id-in-two-tenants',
+    message:
+      'one id in two tenants is two accounts, and its repeated events count once: expected conformance-<id>|3|2, got conformance-<id>|3|3'
+  },
+  {
+    defects: ['ipUsersAreEvents'],
+    name: 'count-ip.same-id-on-two-planes',
+    message:
+      'one id on the dashboard plane and on the platform plane is two accounts: expected conformance-<id>|3|2, got conformance-<id>|3|3'
+  },
+  {
+    defects: ['platformTenantMangled'],
+    name: 'count-ip.same-id-on-two-planes',
+    message:
+      'one id on the dashboard plane and on the platform plane is two accounts: expected conformance-<id>|3|2, got '
+  },
+  {
     defects: ['ipUsersOfBusiest'],
     name: 'count-ip.groups-by-stored-address',
     message:

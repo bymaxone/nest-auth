@@ -118,7 +118,10 @@ export interface AuthEventIpCount {
   /** The stored address. */
   ip: string
   count: number
-  /** How many distinct accounts the events of this address name. */
+  /**
+   * How many distinct accounts the events of this address name. An account is its plane, tenant and
+   * user id together: one id in two tenants, or on the dashboard and the platform plane, is two.
+   */
   distinctUsers: number
 }
 

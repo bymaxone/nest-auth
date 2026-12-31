@@ -137,6 +137,43 @@ const userCases: AuthEventKitCase[] = [
       ['203.0.113.7|2|2', '203.0.113.8|1|1'],
       'the accounts of an address are counted for that address'
     )
+  }),
+  defineCase('count-ip.same-id-in-two-tenants', async (kit) => {
+    const [first, second] = [kit.tenant(), kit.tenant()]
+    const [user, ip, spot] = [randomUUID(), `conformance-${randomUUID()}`, kit.spot()]
+    for (const [tenantId, offset] of [
+      [first, 0],
+      [first, 1],
+      [second, 2]
+    ] as const) {
+      await kit.put({ tenantId, userId: user, ip, at: kit.instant(spot.at + offset) })
+    }
+    const rows = await kit.repository.countByIp({
+      ...spot.window,
+      tenantIds: [first, second],
+      topN: 100
+    })
+    expectIps(
+      rows.filter((row) => row.ip === ip),
+      [`${ip}|3|2`],
+      'one id in two tenants is two accounts, and its repeated events count once'
+    )
+  }),
+  defineCase('count-ip.same-id-on-two-planes', async (kit) => {
+    const [user, ip, spot] = [randomUUID(), `conformance-${randomUUID()}`, kit.spot()]
+    for (const [plane, offset] of [
+      ['dashboard', 0],
+      ['platform', 1],
+      ['platform', 2]
+    ] as const) {
+      await kit.put({ plane, tenantId: '', userId: user, ip, at: kit.instant(spot.at + offset) })
+    }
+    const rows = await kit.repository.countByIp({ ...spot.window, tenantId: '', topN: 100 })
+    expectIps(
+      rows.filter((row) => row.ip === ip),
+      [`${ip}|3|2`],
+      'one id on the dashboard plane and on the platform plane is two accounts'
+    )
   })
 ]
 

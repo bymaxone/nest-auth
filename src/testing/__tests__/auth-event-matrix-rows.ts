@@ -68,6 +68,7 @@ export const MATRIX: MatrixRow[] = [
     defects: ['platformTenantMangled'],
     failsIn: 'append.platform-row',
     alsoFails: [
+      { name: 'count-ip.same-id-on-two-planes', because: READS_PLATFORM },
       { name: 'count-ip.scope', because: READS_PLATFORM },
       { name: 'count-reason.plane-is-not-a-group', because: READS_PLATFORM },
       { name: 'count-reason.scope', because: READS_PLATFORM },
@@ -576,7 +577,33 @@ export const MATRIX: MatrixRow[] = [
     wrongStore: 'the distinct users of an address are its events',
     defects: ['ipUsersAreEvents'],
     failsIn: 'count-ip.distinct-users',
-    alsoFails: [{ name: 'count-ip.scope', because: 'it counts a platform event with no account' }]
+    alsoFails: [
+      {
+        name: 'count-ip.same-id-in-two-tenants',
+        because: 'it counts a repeated event as an account'
+      },
+      {
+        name: 'count-ip.same-id-on-two-planes',
+        because: 'it counts a repeated event as an account'
+      },
+      { name: 'count-ip.scope', because: 'it counts a platform event with no account' }
+    ]
+  },
+  {
+    rule: 'count-ip: an account is its tenant and its id',
+    wrongStore: 'the accounts of an address are its bare user ids',
+    defects: ['ipUsersAreBareIds'],
+    failsIn: 'count-ip.same-id-in-two-tenants',
+    alsoFails: [
+      { name: 'count-ip.same-id-on-two-planes', because: 'it merges one id of two planes' }
+    ]
+  },
+  {
+    rule: 'count-ip: an account is its plane too',
+    wrongStore: 'the accounts of an address are keyed on the tenant and the id, without the plane',
+    defects: ['ipUsersIgnorePlane'],
+    failsIn: 'count-ip.same-id-on-two-planes',
+    alsoFails: []
   },
   {
     rule: 'count-ip: the accounts of an address are its own',

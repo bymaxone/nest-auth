@@ -8,6 +8,7 @@
 import type {
   AuthEventIpCount,
   AuthEventReasonCount,
+  AuthEventRecord,
   CountAuthEventsParams,
   IAuthEventRepository
 } from '../../server/interfaces/auth-event-repository.interface'
@@ -33,6 +34,8 @@ export type CountFault =
   | 'ipTopNOneMore'
   | 'ipUsersAreEvents'
   | 'ipUsersOfBusiest'
+  | 'ipUsersAreBareIds'
+  | 'ipUsersIgnorePlane'
 
 /** A page of the reference store; counts above it are the ones a capped store gets wrong. */
 const PAGE = 100
@@ -91,6 +94,37 @@ function foldedCase(rows: AuthEventIpCount[]): AuthEventIpCount[] {
   return [...byIp.values()]
 }
 
+/** The key a broken count gives an account: the id alone, or the tenant and the id without the plane. */
+function accountKey(row: AuthEventRecord, has: (f: CountFault) => boolean): string {
+  return has('ipUsersAreBareIds') ? (row.userId ?? '') : JSON.stringify([row.tenantId, row.userId])
+}
+
+/** The address rows with their accounts counted by a key that leaves part of an account out. */
+async function recounted(
+  inner: IAuthEventRepository,
+  rows: AuthEventIpCount[],
+  params: CountAuthEventsParams,
+  has: (f: CountFault) => boolean
+): Promise<AuthEventIpCount[]> {
+  const { topN: _topN, ...read } = params
+  const accounts = new Map<string, Set<string>>()
+  let cursor: string | null = null
+  do {
+    const page: Awaited<ReturnType<IAuthEventRepository['list']>> = await inner.list({
+      ...read,
+      limit: 100,
+      ...(cursor === null ? {} : { cursor })
+    })
+    for (const row of page.items) {
+      if (row.userId === null) continue
+      const own = accounts.get(row.ip) ?? new Set<string>()
+      accounts.set(row.ip, own.add(accountKey(row, has)))
+    }
+    cursor = page.nextCursor
+  } while (cursor !== null)
+  return rows.map((row) => ({ ...row, distinctUsers: accounts.get(row.ip)?.size ?? 0 }))
+}
+
 /** The address rows as a broken count answers them, from the events of the whole read. */
 function ipsAnswered(
   rows: AuthEventIpCount[],
@@ -137,7 +171,11 @@ export function countedWrongly(
       if (has('ipTopNOneMore') && params.topN !== undefined) sent.topN = params.topN + 1
       if (has('ipIgnoresTopN')) delete sent.topN
       const rows = await inner.countByIp(sent, options)
-      return ipsAnswered(rows, has, params)
+      const counted =
+        has('ipUsersAreBareIds') || has('ipUsersIgnorePlane')
+          ? await recounted(inner, rows, sent, has)
+          : rows
+      return ipsAnswered(counted, has, params)
     }
   }
 }

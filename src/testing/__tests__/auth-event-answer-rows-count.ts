@@ -286,6 +286,18 @@ export const COUNT_ANSWERS: readonly AnswerRow[] = [
       'the accounts of an address are counted for that address: expected 203.0.113.7|2|2 203.0.113.8|1|1, got '
   },
   {
+    name: 'count-ip.same-id-in-two-tenants',
+    at: { call: 3, kind: 'empty-rows' },
+    message:
+      'one id in two tenants is two accounts, and its repeated events count once: expected conformance-<id>|3|2, got '
+  },
+  {
+    name: 'count-ip.same-id-on-two-planes',
+    at: { call: 3, kind: 'empty-rows' },
+    message:
+      'one id on the dashboard plane and on the platform plane is two accounts: expected conformance-<id>|3|2, got '
+  },
+  {
     name: 'count-ip.window',
     at: { call: 4, kind: 'empty-rows' },
     message: 'a count takes `from` and leaves `to`: expected 203.0.113.7|2|2, got '

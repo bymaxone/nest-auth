@@ -120,7 +120,11 @@ function ipCounts(rows: readonly AuthEventRecord[], topN: number | undefined): A
   const addresses = [...new Set(rows.map((row) => row.ip))].sort()
   const counted = addresses.map((ip) => {
     const own = rows.filter((row) => row.ip === ip)
-    const users = new Set(own.flatMap((row) => (row.userId === null ? [] : [row.userId])))
+    const users = new Set(
+      own.flatMap((row) =>
+        row.userId === null ? [] : [JSON.stringify([row.plane, row.tenantId, row.userId])]
+      )
+    )
     return { ip, count: own.length, distinctUsers: users.size }
   })
   counted.sort((a, b) => b.count - a.count)

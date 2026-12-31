@@ -32,6 +32,18 @@ export const CALL_SCRIPTS: Readonly<Record<string, readonly string[]>> = {
     'append "#8" {"at":"+60021","tenantId":"tenant-#2","userId":null}',
     'countByIp {"from":"+0","to":"+0","tenantId":"tenant-#2","topN":5}'
   ],
+  'count-ip.same-id-in-two-tenants': [
+    'append "#1" {"at":"+43200000","tenantId":"tenant-#2","userId":"#3","ip":"conformance-#4"}',
+    'append "#5" {"at":"+43200001","tenantId":"tenant-#2","userId":"#3","ip":"conformance-#4"}',
+    'append "#6" {"at":"+43200002","tenantId":"tenant-#7","userId":"#3","ip":"conformance-#4"}',
+    'countByIp {"from":"+43200000","to":"+43200010","tenantIds":["tenant-#2","tenant-#7"],"topN":100}'
+  ],
+  'count-ip.same-id-on-two-planes': [
+    'append "#1" {"at":"+43200000","tenantId":"","userId":"#2","ip":"conformance-#3"}',
+    'append "#4" {"at":"+43200001","plane":"platform","tenantId":"","userId":"#2","ip":"conformance-#3"}',
+    'append "#5" {"at":"+43200002","plane":"platform","tenantId":"","userId":"#2","ip":"conformance-#3"}',
+    'countByIp {"from":"+43200000","to":"+43200010","tenantId":"","topN":100}'
+  ],
   'count-ip.top-n': [
     'append "#1" {"at":"+60000","tenantId":"tenant-#2","userId":"#3","ip":"203.0.113.10"}',
     'append "#4" {"at":"+60001","tenantId":"tenant-#2","userId":"#5","ip":"203.0.113.10"}',
