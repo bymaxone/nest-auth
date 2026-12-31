@@ -26,15 +26,15 @@ interface LockManagerLike {
   query?: () => Promise<{ held?: ReadonlyArray<{ name?: string }> }>
 }
 
-/** The held locks of the extra presentations of this endpoint, `undefined` when none can be listed. */
-async function listedHedges(locks: LockManagerLike, name: string): Promise<string[] | undefined> {
+/** The held locks of the extra presentations of this endpoint, none when they cannot be listed. */
+async function listedHedges(locks: LockManagerLike, name: string): Promise<string[]> {
   try {
     const snapshot = await locks.query?.()
     return (snapshot?.held ?? [])
       .map((lock) => lock.name)
       .filter((n): n is string => typeof n === 'string' && n.startsWith(`${name}:hedge:`))
   } catch {
-    return undefined
+    return []
   }
 }
 
@@ -54,16 +54,8 @@ async function awaitExtraPresentations(
   signal: AbortSignal
 ): Promise<void> {
   const held = await listedHedges(locks, name)
-  if (held === undefined) return
-  await Promise.all(
-    held.map((hedge) =>
-      locks
-        .request(hedge, { signal }, () => undefined)
-        .then(
-          () => undefined,
-          () => undefined
-        )
-    )
+  await Promise.allSettled(
+    held.map(async (hedge) => locks.request(hedge, { signal }, () => undefined))
   )
 }
 

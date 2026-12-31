@@ -16,6 +16,11 @@ class Listing extends FakeLocks {
   private readonly heldNames = new Set<string>()
   failQuery: 'throw' | 'reject' | 'absent' | 'none' = 'none'
   refuseHedges = false
+  throwHedges = false
+  nameless = false
+  mainHeld = false
+  /** Whether the main lock was held at each moment `run` was called. */
+  readonly underMain: boolean[] = []
   hangQuery = false
 
   override request(
@@ -23,8 +28,19 @@ class Listing extends FakeLocks {
     options: { signal: AbortSignal },
     callback: () => Promise<unknown>
   ): Promise<unknown> {
-    if (this.refuseHedges && name.includes(':hedge:')) return Promise.reject(new Error('refused'))
-    return super.request(name, options, callback)
+    if (name.includes(':hedge:')) {
+      if (this.throwHedges) throw new Error('thrown')
+      if (this.refuseHedges) return Promise.reject(new Error('refused'))
+    }
+    if (name !== NAME) return super.request(name, options, callback)
+    return super.request(name, options, async () => {
+      this.mainHeld = true
+      try {
+        return await callback()
+      } finally {
+        this.mainHeld = false
+      }
+    })
   }
 
   override hold(name: string): () => void {
@@ -39,7 +55,8 @@ class Listing extends FakeLocks {
   async query(): Promise<{ held: Array<{ name: string }> }> {
     if (this.hangQuery) return new Promise(() => undefined)
     if (this.failQuery === 'reject') throw new Error('query refused')
-    return { held: [...this.heldNames].map((name) => ({ name })) }
+    const named = [...this.heldNames].map((name) => ({ name }))
+    return { held: this.nameless ? [...named, {} as { name: string }] : named }
   }
 }
 
@@ -53,7 +70,11 @@ describe('underRefreshLock with an extra presentation in flight', () => {
   const setup = (): { locks: Listing; run: jest.Mock; expired: jest.Mock } => {
     const locks = new Listing()
     installPage(locks, 'https://app.test/dash')
-    return { locks, run: jest.fn(async () => 'sent'), expired: jest.fn(() => 'expired') }
+    const run = jest.fn(async () => {
+      locks.underMain.push(locks.mainHeld)
+      return 'sent'
+    })
+    return { locks, run, expired: jest.fn(() => 'expired') }
   }
   const elapse = (ms: number): Promise<void> => jest.advanceTimersByTimeAsync(ms)
 
@@ -122,9 +143,12 @@ describe('underRefreshLock with an extra presentation in flight', () => {
       } else if (mode === 'reject') locks.failQuery = 'reject'
       else (locks as { query?: unknown }).query = undefined
       installPage(locks, 'https://app.test/dash')
-      const run = jest.fn(async () => 'sent')
+      const run = jest.fn(async () => {
+        locks.underMain.push(locks.mainHeld)
+        return 'sent'
+      })
       await expect(underRefreshLock(ENDPOINT, 10_000, run, () => 'expired')).resolves.toBe('sent')
-      expect(run).toHaveBeenCalledTimes(1)
+      expect(locks.underMain).toEqual([true])
     }
   )
 
@@ -178,5 +202,26 @@ describe('underRefreshLock with an extra presentation in flight', () => {
     locks.hold(hedgeOf('a'))
     locks.refuseHedges = true
     await expect(underRefreshLock(ENDPOINT, 10_000, run, expired)).resolves.toBe('sent')
+    expect(locks.underMain).toEqual([true])
+  })
+
+  it('sends under the main lock when the request for an extra lock throws at once', async () => {
+    const { locks, run, expired } = setup()
+    locks.hold(hedgeOf('a'))
+    locks.throwHedges = true
+    await expect(underRefreshLock(ENDPOINT, 10_000, run, expired)).resolves.toBe('sent')
+    expect(locks.underMain).toEqual([true])
+  })
+
+  it('skips a held lock that has no name and still waits on the extra ones that have', async () => {
+    const { locks, run, expired } = setup()
+    locks.nameless = true
+    const release = locks.hold(hedgeOf('a'))
+    const call = underRefreshLock(ENDPOINT, 10_000, run, expired)
+    await elapse(1_000)
+    expect(run).not.toHaveBeenCalled()
+    release()
+    await expect(call).resolves.toBe('sent')
+    expect(locks.underMain).toEqual([true])
   })
 })
