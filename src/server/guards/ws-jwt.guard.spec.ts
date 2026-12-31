@@ -84,7 +84,8 @@ const mockWsTickets = {
 }
 
 const mockOptions = {
-  jwt: { algorithm: 'HS256' }
+  jwt: { algorithm: 'HS256' },
+  tenants: { mode: 'off' }
 }
 
 /** The account's current-status check the verifier runs; a usable account by default. */

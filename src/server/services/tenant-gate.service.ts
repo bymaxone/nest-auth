@@ -20,6 +20,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit
 } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
 import type { Response } from 'express'
 
 import {
@@ -91,6 +92,8 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TenantGateService.name)
   private readonly cache: TenantRegistryCache | null
   private bound: RegistryResolverSlot | null = null
+  private hooksRead = false
+  private hooks: IAuthHooks | undefined
 
   constructor(
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
@@ -100,7 +103,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     @Inject(BYMAX_AUTH_TENANT_REGISTRY)
     private readonly registry?: ITenantRegistry | null,
     @Optional() @Inject(AuthMetricsTally) private readonly tally?: AuthMetricsTally,
-    @Optional() @Inject(BYMAX_AUTH_HOOKS) private readonly hooks?: IAuthHooks
+    @Optional() @Inject(ModuleRef) private readonly moduleRef?: ModuleRef
   ) {
     this.cache =
       this.registry && options.tenants.mode !== 'off'
@@ -213,6 +216,48 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Finds the tenant that owns the host of a request, and counts and logs the refusal the resolver will raise.
+   *
+   * An unknown host is counted under `not_found` on every lookup, in `observe` mode too, and logged as
+   * `AUTH_TENANT_HOST_UNKNOWN` once per window under one fixed key: the host belongs to the caller, so it
+   * names no key and no log field. A registry that cannot answer is counted once under `registry_unavailable`
+   * and logged as `AUTH_STORE_FAILED` on every failed lookup, and the same error is rethrown. A failed log
+   * changes nothing.
+   *
+   * @param hostname - The request's host name, as the resolver was given it.
+   * @param baseDomain - The domain host labels live under.
+   * @returns The tenant, or `null` for a host that does not parse or that no tenant owns.
+   * @throws {AuthException} `auth.tenant_registry_unavailable` when the registry cannot answer.
+   */
+  @Pinned()
+  async resolveRequestHost(hostname: string, baseDomain: string): Promise<GateTenant | null> {
+    const host = normaliseHost(hostname)
+    let found: GateTenant | null = null
+    try {
+      if (host !== null) found = await pinned(this.resolveHost(host.host, baseDomain))
+    } catch (error: unknown) {
+      this.tally?.tenantRefusal('registry_unavailable')
+      logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_host_lookup', error)
+      throw error
+    }
+    if (found === null) await pinned(this.reportUnknownHost())
+    return checked(found)
+  }
+
+  /** Counts a host nobody owns, then logs it once per window; a failed log changes nothing. */
+  private async reportUnknownHost(): Promise<void> {
+    this.tally?.tenantRefusal('not_found')
+    try {
+      const ttl = Math.max(1, this.options.tenants.cacheTtlSeconds)
+      if (await pinned(this.redis.setIfAbsent('tn:host_unknown', '1', ttl))) {
+        logEvent(this.logger, 'AUTH_TENANT_HOST_UNKNOWN')
+      }
+    } catch (error: unknown) {
+      logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
+    }
+  }
+
+  /**
    * Forgets that a scheduled deletion instant was reported, once the deletion is cancelled.
    *
    * Does nothing when no registry is bound or `tenants.mode` is `off`.
@@ -233,12 +278,36 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * The hooks of the host, read from the container on first use instead of injected: the host's
+   * hooks class may itself inject a service that holds this gate, and an edge from the gate to the
+   * hooks would close that cycle, which Nest resolves by leaving one end empty. A hooks provider
+   * that is request or transient scoped reads as no hooks, and is said once.
+   */
+  private hostHooks(): IAuthHooks | undefined {
+    if (!this.hooksRead) {
+      this.hooksRead = true
+      try {
+        this.hooks = this.moduleRef?.get<IAuthHooks>(BYMAX_AUTH_HOOKS)
+      } catch {
+        this.hooks = undefined
+        // The module always binds the hooks, so what Nest throws here is a request or transient scoped provider,
+        // which a singleton cannot hold; that is said instead of read as no hooks.
+        this.logger.warn(
+          'BYMAX_AUTH_HOOKS is not a singleton provider, so the tenant gate cannot deliver ' +
+            'auth.tenant.deletion_due to it. Declare the hooks class without a request or transient scope.'
+        )
+      }
+    }
+    return this.hooks
+  }
+
   private async noteDue(cache: TenantRegistryCache, tenant: GateTenant | null): Promise<void> {
     if (tenant === null) return
     await pinned(
       reportDeletionDue(
         this.redis,
-        this.hooks,
+        this.hostHooks(),
         this.logger,
         (id) => cache.readStore(id),
         tenant,

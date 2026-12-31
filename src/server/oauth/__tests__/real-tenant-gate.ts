@@ -33,7 +33,7 @@ export interface RealGate {
 }
 
 /** A Redis double that holds what the gate writes in memory. */
-function memoryRedis(): AuthRedisService {
+export function memoryRedis(): AuthRedisService {
   const store = new Map<string, string>()
   return stubOf<AuthRedisService>({
     get: jest.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
@@ -72,11 +72,13 @@ export function gateOptions(
  * @param options - The result of {@link gateOptions}, which the service under test also reads.
  * @param status - The status the seeded tenant holds.
  * @param registry - A registry to use instead of the seeded one.
+ * @param redis - A Redis double to use instead of {@link memoryRedis}.
  */
 export async function realGate(
   options: Pick<ResolvedOptions, 'tenants' | 'tenantIdResolver'>,
   status: TenantStatus = 'active',
-  registry?: ITenantRegistry
+  registry?: ITenantRegistry,
+  redis: AuthRedisService = memoryRedis()
 ): Promise<RealGate> {
   const memory = createInMemoryTenantRegistry().registry
   const held = registry ?? memory
@@ -95,13 +97,7 @@ export async function realGate(
   }
   const tally = new AuthMetricsTally()
   const mounted = stubOf<RegisteredControllers>({ tenantProbe: false })
-  const gate = new TenantGateService(
-    stubOf<ResolvedOptions>(options),
-    memoryRedis(),
-    mounted,
-    held,
-    tally
-  )
+  const gate = new TenantGateService(stubOf<ResolvedOptions>(options), redis, mounted, held, tally)
   gate.onModuleInit()
   return { gate, tally, registry: held }
 }

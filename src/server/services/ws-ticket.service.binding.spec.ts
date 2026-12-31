@@ -89,6 +89,7 @@ async function build(enforced: boolean): Promise<WsTicketService> {
         useValue: {
           blockedStatuses: ['SUSPENDED'],
           platform: { mfa: 'optional' },
+          tenants: { mode: 'off' },
           enforceTenantBinding: enforced,
           tenantIdResolver,
           isTrustedProxy

@@ -18,6 +18,7 @@ export type ApiKeyDenyReason =
   | 'route_undeclared'
   | 'store_error'
   | 'tenant_mismatch'
+  | 'tenant_unusable'
 
 /** One write to a service key, with its owner (`null` for an installation-level key). See `onApiKeyLifecycle`. */
 export interface ApiKeyLifecycleEvent {

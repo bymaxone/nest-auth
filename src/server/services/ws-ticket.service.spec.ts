@@ -82,7 +82,11 @@ describe('WsTicketService', () => {
         { provide: AuthRedisService, useValue: mockRedis },
         {
           provide: BYMAX_AUTH_OPTIONS,
-          useValue: { blockedStatuses: ['BANNED', 'SUSPENDED'], platform: mockPlatformOptions }
+          useValue: {
+            blockedStatuses: ['BANNED', 'SUSPENDED'],
+            platform: mockPlatformOptions,
+            tenants: { mode: 'off' }
+          }
         },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: AuthRevocationService, useValue: mockRevocation },
