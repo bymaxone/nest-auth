@@ -27,7 +27,7 @@ import {
 import { readErrorCodeFrom } from '../shared/utils/error-body'
 import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 import { joinOnBase } from './joinOnBase'
-import { underRefreshLock } from './refreshLock'
+import { refreshLockName, underRefreshLock } from './refreshLock'
 import { TERMINAL_REFRESH_CODES, type RefreshFailure, type RefreshOutcome } from './refreshOutcome'
 
 export { TERMINAL_REFRESH_CODES } from './refreshOutcome'
@@ -603,6 +603,35 @@ function lockedRefresh(
 }
 
 /**
+ * Whether a request goes to the refresh endpoint this wrapper refreshes through.
+ *
+ * A 401 from that route says the refresh token is refused, which another refresh cannot fix. It
+ * also matters for the lock: a caller holding the refresh lock whose own request is answered 401
+ * would otherwise start a refresh that waits for the lock its caller holds.
+ *
+ * @param url - The resolved request URL.
+ * @param endpoint - The configured refresh endpoint.
+ * @returns `true` when both name the same route; `false` when either cannot be resolved.
+ */
+function isRefreshRoute(url: string, endpoint: string): boolean {
+  const name = refreshLockName(url)
+  return name !== undefined && name === refreshLockName(endpoint)
+}
+
+/**
+ * Whether a 401 from this URL never starts a refresh: a credential-issuing route on the skip list,
+ * or the refresh route itself.
+ *
+ * @param url - The resolved request URL.
+ * @param suffixes - The skip list for the configured `routePrefix`.
+ * @param endpoint - The configured refresh endpoint.
+ * @returns `true` when the 401 is returned as it came.
+ */
+function isNeverRefreshed(url: string, suffixes: readonly string[], endpoint: string): boolean {
+  return shouldSkipRefreshOnUrl(url, suffixes) || isRefreshRoute(url, endpoint)
+}
+
+/**
  * The per-request timeout a configuration asks for.
  *
  * @param timeout - The `timeout` option, `undefined` for the default.
@@ -703,7 +732,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     // The skip list covers credential-issuing endpoints (login, refresh,
     // mfa challenge, etc.) where a 401 means "wrong credentials" rather
     // than "session expired".
-    if (response.status !== 401 || shouldSkipRefreshOnUrl(url, skipRefreshSuffixes)) {
+    if (response.status !== 401 || isNeverRefreshed(url, skipRefreshSuffixes, refreshEndpoint)) {
       return response
     }
 

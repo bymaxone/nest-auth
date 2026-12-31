@@ -24,11 +24,102 @@ export interface ServerLog {
 
 const ANSWER_DELAY_MS = 5
 
+const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+const json = (status: number, body: unknown): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' }
+  })
+
 /**
  * The backend: a live token, a single-use grace pointer for the token it replaced, and a family
  * that is revoked by any other presentation. A refresh request carries the jar's token as it is
  * when the request is sent, and the answer's cookie lands after a delay.
  */
+class Backend {
+  readonly log: ServerLog = { rotations: 0, graces: 0, reuses: 0, peak: 0, refreshes: 0 }
+  private live: string | null
+  private readonly grace = new Map<string, string>()
+  private counter = 0
+  private lose = 0
+  private failWith: number | null = null
+  private inFlight = 0
+
+  constructor(private readonly jar: Jar) {
+    this.live = jar.refresh
+  }
+
+  loseNextAnswer(): void {
+    this.lose++
+  }
+
+  failNextRefreshWith(status: number): void {
+    this.failWith = status
+  }
+
+  endWindow(): void {
+    this.grace.clear()
+  }
+
+  private present(sent: string): { status: number; next: string | null } {
+    if (this.live !== null && sent === this.live) {
+      const next = `rt${++this.counter}`
+      this.grace.set(sent, next)
+      this.live = next
+      this.log.rotations++
+      return { status: 200, next }
+    }
+    const recovered = this.live !== null ? this.grace.get(sent) : undefined
+    if (recovered !== undefined) {
+      this.grace.delete(sent)
+      this.log.graces++
+      return { status: 200, next: recovered }
+    }
+    this.live = null
+    this.log.reuses++
+    return { status: 401, next: null }
+  }
+
+  private async refresh(): Promise<Response> {
+    this.log.refreshes++
+    this.inFlight++
+    this.log.peak = Math.max(this.log.peak, this.inFlight)
+    try {
+      if (this.failWith !== null) {
+        const status = this.failWith
+        this.failWith = null
+        await later(ANSWER_DELAY_MS)
+        return new Response('{}', { status })
+      }
+      const { status, next } = this.present(this.jar.refresh)
+      await later(ANSWER_DELAY_MS)
+      if (this.lose > 0) {
+        this.lose--
+        throw new TypeError('Failed to fetch')
+      }
+      if (status === 200 && next !== null) {
+        this.jar.refresh = next
+        this.jar.access = 'valid'
+      }
+      return json(
+        status,
+        status === 200 ? { ok: true } : { error: { code: 'auth.refresh_token_invalid' } }
+      )
+    } finally {
+      this.inFlight--
+    }
+  }
+
+  async handle(input: RequestInfo | URL): Promise<Response> {
+    const url = String(input)
+    if (url.endsWith('/auth/refresh') || url.endsWith('/client-refresh')) return this.refresh()
+    if (this.jar.access === 'expired') return json(401, { error: { code: 'auth.token_invalid' } })
+    return new Response('{}', { status: 200 })
+  }
+}
+
+/** The backend over a jar, as the pieces a spec uses. */
 export function makeServer(jar: Jar): {
   fetchImpl: (input: RequestInfo | URL) => Promise<Response>
   log: ServerLog
@@ -37,90 +128,13 @@ export function makeServer(jar: Jar): {
   /** The grace pointers expire: a consumed token is no longer recoverable. */
   endWindow: () => void
 } {
-  let live: string | null = jar.refresh
-  const grace = new Map<string, string>()
-  let counter = 0
-  let lose = 0
-  let failWith: number | null = null
-  let inFlight = 0
-  const log: ServerLog = { rotations: 0, graces: 0, reuses: 0, peak: 0, refreshes: 0 }
-
-  const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
-
-  function present(sent: string): { status: number; next: string | null } {
-    if (live !== null && sent === live) {
-      const next = `rt${++counter}`
-      grace.set(sent, next)
-      live = next
-      log.rotations++
-      return { status: 200, next }
-    }
-    const recovered = live !== null ? grace.get(sent) : undefined
-    if (recovered !== undefined) {
-      grace.delete(sent)
-      log.graces++
-      return { status: 200, next: recovered }
-    }
-    live = null
-    log.reuses++
-    return { status: 401, next: null }
-  }
-
-  async function refresh(): Promise<Response> {
-    log.refreshes++
-    inFlight++
-    log.peak = Math.max(log.peak, inFlight)
-    try {
-      if (failWith !== null) {
-        const status = failWith
-        failWith = null
-        await later(ANSWER_DELAY_MS)
-        return new Response('{}', { status })
-      }
-      const { status, next } = present(jar.refresh)
-      await later(ANSWER_DELAY_MS)
-      if (lose > 0) {
-        lose--
-        throw new TypeError('Failed to fetch')
-      }
-      if (status === 200 && next !== null) {
-        jar.refresh = next
-        jar.access = 'valid'
-      }
-      const body = status === 200 ? { ok: true } : { error: { code: 'auth.refresh_token_invalid' } }
-      return new Response(JSON.stringify(body), {
-        status,
-        headers: { 'Content-Type': 'application/json' }
-      })
-    } finally {
-      inFlight--
-    }
-  }
-
-  const fetchImpl = async (input: RequestInfo | URL): Promise<Response> => {
-    const url = String(input)
-    if (url.endsWith('/auth/refresh') || url.endsWith('/client-refresh')) return refresh()
-    if (jar.access === 'expired') {
-      return new Response(JSON.stringify({ error: { code: 'auth.token_invalid' } }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' }
-      })
-    }
-    return new Response('{}', { status: 200 })
-  }
-
+  const backend = new Backend(jar)
   return {
-    fetchImpl,
-    log,
-    loseNextAnswer: (): void => {
-      lose++
-    },
-    failNextRefreshWith: (status): void => {
-      failWith = status
-    },
-    endWindow: (): void => {
-      grace.clear()
-    }
+    fetchImpl: (input) => backend.handle(input),
+    log: backend.log,
+    loseNextAnswer: () => backend.loseNextAnswer(),
+    failNextRefreshWith: (status) => backend.failNextRefreshWith(status),
+    endWindow: () => backend.endWindow()
   }
 }
 

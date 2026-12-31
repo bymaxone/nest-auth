@@ -21,7 +21,7 @@ beforeEach(() => {
   server = makeServer(jar)
   locks = new FakeLocks()
   installPage(locks)
-  globalThis.fetch = jest.fn(server.fetchImpl) as unknown as typeof fetch
+  globalThis.fetch = jest.fn(server.fetchImpl)
 })
 
 afterEach(() => {
@@ -102,7 +102,50 @@ describe('createAuthClient refresh', () => {
     await pending
   })
 
-  it('passes on the refusal of the server as it did before', async () => {
+  it('rejects with the 401 and sends one refresh when the server refuses the lock holder itself', async () => {
+    jar.refresh = 'unknown'
+    const client = createAuthClient({
+      baseUrl: API,
+      refreshEndpoint: `${API}/auth/refresh`,
+      timeout: 0
+    })
+
+    await expect(client.refresh()).rejects.toMatchObject({ status: 401 })
+
+    expect(locks.requested).toEqual([LOCK])
+    expect(server.log.refreshes).toBe(1)
+  })
+
+  it('does not wait on its own lock when the supplied fetch skips a different refresh route', async () => {
+    jest.useFakeTimers()
+    jar.refresh = 'unknown'
+    const authFetch = createAuthFetch({
+      baseUrl: API,
+      routePrefix: 'other',
+      refreshEndpoint: `${API}/sso/refresh`,
+      timeout: 0
+    })
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/sso/refresh')) {
+        return new Response('{}', { status: 401 })
+      }
+      return server.fetchImpl(input)
+    })
+    const client = createAuthClient({
+      baseUrl: API,
+      routePrefix: 'sso',
+      refreshEndpoint: `${API}/sso/refresh`,
+      authFetch,
+      timeout: 0
+    })
+
+    const outcome = client.refresh().catch((err: unknown) => err)
+    await jest.advanceTimersByTimeAsync(60_000)
+
+    await expect(outcome).resolves.toMatchObject({ status: 401 })
+  })
+
+  it('rejects with the status the server answered', async () => {
     jar.refresh = 'unknown'
 
     await expect(createAuthClient({ baseUrl: API }).refresh()).rejects.toMatchObject({

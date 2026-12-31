@@ -12,7 +12,7 @@
  *
  * The lock exists only in a browsing context. Node 26 has `navigator.locks` too, but there it is
  * process-wide, and an endpoint-keyed lock would queue the refreshes of unrelated users of a
- * server. Where there is no lock, `run` is called directly, as it was before.
+ * server. Where there is no lock, `run` is called directly.
  */
 
 /** The part of `LockManager` this module calls, so it does not depend on the DOM typings. */

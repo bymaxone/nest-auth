@@ -18,8 +18,8 @@ describe('createSilentRefreshHandler — navigations that present one cookie tog
     const server = makeServer(jar)
     log = server.log
     fetchSpy = jest
-      .spyOn(globalThis, 'fetch' as never)
-      .mockImplementation(((input: RequestInfo | URL) => server.fetchImpl(input)) as never)
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input: RequestInfo | URL) => server.fetchImpl(input))
   })
 
   afterEach(() => {

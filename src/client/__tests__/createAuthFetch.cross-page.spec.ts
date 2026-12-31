@@ -29,7 +29,7 @@ beforeEach(() => {
   expired = jest.fn()
   failed = jest.fn()
   installPage(locks)
-  globalThis.fetch = jest.fn(server.fetchImpl) as unknown as typeof fetch
+  globalThis.fetch = jest.fn(server.fetchImpl)
 })
 
 afterEach(() => {
@@ -121,7 +121,7 @@ describe('pages that renew together', () => {
         return new Response('{}', { status: 200 })
       }
       return server.fetchImpl(input)
-    }) as unknown as typeof fetch
+    })
 
     const answer = await other('/api/me')
 
@@ -191,7 +191,7 @@ describe('when the lock cannot be had', () => {
         return new Response('{}', { status: 200 })
       }
       return server.fetchImpl(input)
-    }) as unknown as typeof fetch
+    })
 
     const answer = await page('https://api.test/api/me')
 
@@ -208,7 +208,7 @@ describe('when the lock cannot be had', () => {
         return new Response('{}', { status: 200 })
       }
       return server.fetchImpl(input)
-    }) as unknown as typeof fetch
+    })
 
     const answer = await page('https://api.test/api/me')
 
