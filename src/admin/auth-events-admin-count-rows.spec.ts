@@ -1,0 +1,102 @@
+/**
+ * @fileoverview The projection of a store's answer to a count: shape checks, the cut to `topN` and the address handle.
+ *
+ * @layer Test
+ */
+
+import { hmacSha256 } from '@bymax-one/nest-auth'
+
+import { projectIpCounts, projectReasonCounts } from './auth-events-admin-count-rows'
+import { KEY } from './auth-events-admin.rig.spec'
+
+const ROW = { ip: '198.51.100.7', count: 3, distinctUsers: 2 }
+const REASON = { type: 'login_failed', reason: 'invalid_credentials', count: 4 }
+
+describe('projectReasonCounts', () => {
+  it('copies type, reason and count, and keeps a null reason null', () => {
+    expect(projectReasonCounts([REASON, { type: 'login', reason: null, count: 1 }])).toEqual([
+      REASON,
+      { type: 'login', reason: null, count: 1 }
+    ])
+  })
+
+  it.each([
+    ['an answer that is not a list', {}],
+    ['a row that is not an object', [1]],
+    ['a row that is an array', [[]]],
+    ['a type outside the vocabulary', [{ ...REASON, type: 'nope' }]],
+    ['a reason that is not text or null', [{ ...REASON, reason: 3 }]],
+    ['a missing reason', [{ type: 'login_failed', count: 1 }]],
+    ['a negative count', [{ ...REASON, count: -1 }]],
+    ['a fractional count', [{ ...REASON, count: 1.5 }]],
+    ['a count that is not a number', [{ ...REASON, count: '1' }]],
+    ['a type and reason that repeat', [REASON, REASON]]
+  ])('refuses %s with 503', (_name, answer) => {
+    expect(() => projectReasonCounts(answer)).toThrow(
+      expect.objectContaining({ status: 503 }) as Error
+    )
+  })
+
+  it('keeps one row for the same type with two different reasons, and for a null and a text reason', () => {
+    expect(
+      projectReasonCounts([REASON, { ...REASON, reason: 'other' }, { ...REASON, reason: null }])
+    ).toHaveLength(3)
+  })
+})
+
+describe('projectIpCounts', () => {
+  it('projects an address to its network and its handle, and never returns the address', () => {
+    const [item] = projectIpCounts([ROW], 10, KEY).items
+    expect(item).toEqual({
+      ipMasked: '198.51.100.x',
+      ipHandle: hmacSha256('auth-event-ip:198.51.100.7', KEY),
+      count: 3,
+      distinctAccounts: 2
+    })
+    expect(JSON.stringify(projectIpCounts([ROW], 10, KEY))).not.toContain('198.51.100.7')
+  })
+
+  it('keeps two addresses that mask alike as two rows with two handles', () => {
+    const { items } = projectIpCounts([ROW, { ...ROW, ip: '198.51.100.8' }], 10, KEY)
+    expect(items.map((i) => i.ipMasked)).toEqual(['198.51.100.x', '198.51.100.x'])
+    expect(new Set(items.map((i) => i.ipHandle)).size).toBe(2)
+  })
+
+  it('keeps the form of a store that holds the network, and answers unknown for an address that is none', () => {
+    const { items } = projectIpCounts(
+      [
+        { ...ROW, ip: '203.0.113.x' },
+        { ...ROW, ip: 'unknown' }
+      ],
+      10,
+      KEY
+    )
+    expect(items.map((i) => i.ipMasked)).toEqual(['203.0.113.x', 'unknown'])
+  })
+
+  it('cuts the answer to topN and says it is not complete when the store held more', () => {
+    const rows = [1, 2, 3].map((n) => ({ ...ROW, ip: `198.51.100.${n}` }))
+    const cut = projectIpCounts(rows, 2, KEY)
+    expect(cut.items).toHaveLength(2)
+    expect(cut.isComplete).toBe(false)
+    expect(projectIpCounts(rows.slice(0, 2), 2, KEY).isComplete).toBe(true)
+    expect(projectIpCounts([], 2, KEY)).toEqual({ items: [], isComplete: true })
+  })
+
+  it('keeps the order the store answered', () => {
+    const rows = [1, 2].map((n) => ({ ...ROW, ip: `198.51.100.${n}`, count: n }))
+    expect(projectIpCounts(rows, 5, KEY).items.map((i) => i.count)).toEqual([1, 2])
+  })
+
+  it.each([
+    ['an answer that is not a list', null],
+    ['an address that is not text', [{ ...ROW, ip: 7 }]],
+    ['a count that is not whole', [{ ...ROW, count: 0.5 }]],
+    ['distinctUsers that is missing', [{ ip: 'a', count: 1 }]],
+    ['an address that repeats', [ROW, ROW]]
+  ])('refuses %s with 503', (_name, answer) => {
+    expect(() => projectIpCounts(answer, 5, KEY)).toThrow(
+      expect.objectContaining({ status: 503 }) as Error
+    )
+  })
+})

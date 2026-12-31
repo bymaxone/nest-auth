@@ -110,9 +110,19 @@ function matches(row: Row, query: EventQuery): boolean {
   )
 }
 
+/**
+ * The two things a console may show of a stored address: its network, and a handle that tells two addresses apart.
+ *
+ * @param stored - The address the store holds.
+ * @param key - The library's derived key.
+ * @returns The network and the handle; never the address.
+ */
+export function addressView(stored: string, key: string): { ipMasked: string; ipHandle: string } {
+  return { ipMasked: networkOf(stored), ipHandle: hmacSha256(IP_DOMAIN + stored, key) }
+}
+
 /** The view of a row that passed the checks, built field by field. */
 function toView(row: Row, key: string): AuthEventView {
-  const stored = row.ip as string
   return {
     id: row.id as string,
     at: row.at as string,
@@ -121,8 +131,7 @@ function toView(row: Row, key: string): AuthEventView {
     userId: row.userId as string | null,
     email: row.email as string | null,
     reason: row.reason as string | null,
-    ipMasked: networkOf(stored),
-    ipHandle: hmacSha256(IP_DOMAIN + stored, key),
+    ...addressView(row.ip as string, key),
     userAgent: row.userAgent as string,
     sessionFamily: row.sessionFamily as string | null,
     via: row.via as AuthEventVia | null

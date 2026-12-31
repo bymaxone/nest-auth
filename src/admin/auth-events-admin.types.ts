@@ -114,6 +114,83 @@ export interface ListAuthEventsAcrossTenantsInput extends Omit<ListAuthEventsInp
   tenantIds?: readonly string[]
 }
 
+/**
+ * The parameters of a count of one tenant's events. The window is bound as in {@link ListAuthEventsInput}.
+ */
+export interface CountAuthEventsInput {
+  /** The tenant to count. A dashboard actor may count only their own. */
+  tenantId: string
+  /** The first instant, inclusive: an ISO-8601 string with a `Z` offset. */
+  from: string
+  /** The last instant, exclusive. `to - from` is at most `maxWindowMs`, and `from` is before `to`. */
+  to: string
+  /** Only these types: at most one of each, from the vocabulary. */
+  types?: readonly AuthEventType[]
+}
+
+/** The parameters of a count across tenants: those of {@link CountAuthEventsInput} with a list of tenants. */
+export interface CountAuthEventsAcrossTenantsInput extends Omit<CountAuthEventsInput, 'tenantId'> {
+  /** Only these tenants: one to 50 distinct ids. Absent means every tenant and the platform plane. */
+  tenantIds?: readonly string[]
+}
+
+/**
+ * The parameters of a count of addresses. `types` defaults to `login_failed` and `lockout`, among the types the host
+ * records.
+ */
+export interface CountAuthEventsByIpInput extends CountAuthEventsInput {
+  /** How many addresses to show: 1 to 50; absent means 10. */
+  topN?: number
+}
+
+/** The parameters of a count of addresses across tenants. */
+export interface CountAuthEventsByIpAcrossTenantsInput extends CountAuthEventsAcrossTenantsInput {
+  /** How many addresses to show: 1 to 50; absent means 10. */
+  topN?: number
+}
+
+/** One row of a count by reason. */
+export interface AuthEventReasonCountView {
+  /** The type of the events counted. */
+  type: AuthEventType
+  /** Their reason, or `null` for a type that carries none. */
+  reason: string | null
+  /** How many events. */
+  count: number
+}
+
+/** A count by reason. */
+export interface AuthEventReasonCounts {
+  /** One row for each type and reason that has events, in the order the store answered. */
+  items: AuthEventReasonCountView[]
+}
+
+/**
+ * One row of a count by address. The address is never returned: `ipMasked` names the network and `ipHandle` tells two
+ * addresses that mask alike apart.
+ */
+export interface AuthEventIpCountView {
+  /** The network of the address, as in {@link AuthEventView.ipMasked}. */
+  ipMasked: string
+  /** A stable, non-reversible handle of the address the store holds, as in {@link AuthEventView.ipHandle}. */
+  ipHandle: string
+  /** How many events the address has. */
+  count: number
+  /**
+   * How many distinct accounts those events name. An account is its plane, tenant and user id together, never a bare
+   * user id: the same id in two tenants, or on two planes, is two accounts.
+   */
+  distinctAccounts: number
+}
+
+/** A count by address. */
+export interface AuthEventIpCounts {
+  /** The busiest addresses first, at most `topN`. */
+  items: AuthEventIpCountView[]
+  /** `false` when the store held more addresses than `topN`, so the list is a cut of the whole. */
+  isComplete: boolean
+}
+
 /** What {@link AuthEventsAdminService.describeConfig} reports. */
 export interface AuthEventsConfig {
   /** An event repository is bound and `events.enabled` is on. */
@@ -134,4 +211,6 @@ export interface AuthEventsConfig {
   timeoutMs: number
   /** How long the host keeps events, in days. Declared by the host and not enforced by the library. */
   retentionDays: number
+  /** The most rows one export returns. */
+  maxExportRows: number
 }

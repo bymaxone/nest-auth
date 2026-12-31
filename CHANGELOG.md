@@ -30,6 +30,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   too long answers `503`.
   **Apply to a derived backend:** nothing is required. The main module now exports `BYMAX_AUTH_EVENT_REPOSITORY` when the host binds
   it, so the admin module reads the instance the host supplied.
+- `AuthEventsAdminService` counts the authentication events: `countByReason` and `countByIp`, and `countByReasonAcrossTenants` and
+  `countByIpAcrossTenants` for a platform actor. `countByIp` shows the busiest addresses as a network and a keyed handle, never the
+  address, asks the store for one more than `topN` (1 to 50) and reports `isComplete`. Each call is audited as `auth.events.read`
+  before the store is asked. `describeConfig` also reports `maxExportRows`. **Apply to a derived backend:** nothing is required; a
+  store passes `runAuthEventPortConformance` to be sure of the order and the empty answer of `countByIp`.
 - `AuthEventsAdminService.listEventsAcrossTenants` on the admin entry point: a platform actor reads the event log of up to 50
   tenants, or of every tenant and the platform plane, newest first. Each view also carries the `tenantId` of its row (the empty
   string for the platform plane). A dashboard actor and the system caller are refused with `403` before the store is asked. The

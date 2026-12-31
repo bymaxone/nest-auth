@@ -27,24 +27,34 @@ import type {
 } from '@bymax-one/nest-auth'
 
 import { assertActor } from './admin-actor'
-import type { AdminActorInput } from './admin-actor'
+import type { AdminActorInput, AdminScope } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 import type { AdminAuditedAction } from './admin-audit-runner'
+import { readCountQuery } from './auth-events-admin-count-input'
+import type { CountKind, CountQuery } from './auth-events-admin-count-input'
+import { countAddresses, countReasons } from './auth-events-admin-counts'
+import type { CountDeps, CountWhere } from './auth-events-admin-counts'
 import { openCursor, sealCursor } from './auth-events-admin-cursor'
 import type { EventScope } from './auth-events-admin-cursor'
 import { readEventQuery } from './auth-events-admin-input'
 import type { EventQuery } from './auth-events-admin-input'
 import { projectAcrossPage, projectPage } from './auth-events-admin-rows'
 import type { ProjectedPage } from './auth-events-admin-rows'
+import { readStore } from './auth-events-admin-store-read'
 import type {
+  AuthEventIpCounts,
+  AuthEventReasonCounts,
   AuthEventsConfig,
   AuthEventsPage,
   AuthEventView,
   AuthEventViewAcrossTenants,
+  CountAuthEventsAcrossTenantsInput,
+  CountAuthEventsByIpAcrossTenantsInput,
+  CountAuthEventsByIpInput,
+  CountAuthEventsInput,
   ListAuthEventsAcrossTenantsInput,
   ListAuthEventsInput
 } from './auth-events-admin.types'
-import { boundedRace } from './bounded-race'
 
 /** The audit action of a read of the log. */
 const READ_ACTION = 'auth.events.read'
@@ -61,6 +71,35 @@ function auditDetails(
     to: query.filter.to,
     pageSize: query.limit,
     hasCursor: query.cursor !== undefined
+  }
+}
+
+/** The scope of a count of one tenant. */
+function tenantWhere(tenantId: string): CountWhere {
+  return {
+    scope: { tenantId },
+    target: { type: 'auth_events', tenantId },
+    kind: 'tenant',
+    tenantCount: 1
+  }
+}
+
+/**
+ * What a count of one tenant requires of its caller: a dashboard actor of that tenant or a platform actor, or, for the
+ * platform plane (the empty tenant id, which no tenant owns), a platform actor alone.
+ */
+function tenantScope(tenantId: string): AdminScope {
+  return tenantId === '' ? { platformOnly: true } : { tenantId, requireTenant: true }
+}
+
+/** The scope of a count across tenants: the tenants named, or every tenant and the platform plane. */
+function acrossWhere(query: CountQuery): CountWhere {
+  const { tenantIds } = query
+  return {
+    scope: tenantIds === undefined ? {} : { tenantIds },
+    target: { type: 'auth_events' },
+    kind: tenantIds === undefined ? 'all' : 'tenants',
+    tenantCount: tenantIds?.length ?? 0
   }
 }
 
@@ -117,7 +156,8 @@ export class AuthEventsAdminService {
       maxLimit: events.maxLimit,
       defaultLimit: events.defaultLimit,
       timeoutMs: events.timeoutMs,
-      retentionDays: events.retentionDays
+      retentionDays: events.retentionDays,
+      maxExportRows: events.maxExportRows
     }
   }
 
@@ -176,6 +216,95 @@ export class AuthEventsAdminService {
       scope: tenantIds === undefined ? 'all' : 'tenants',
       tenantCount: tenantIds?.length ?? 0
     })
+  }
+
+  /**
+   * Counts the events of one tenant by type and reason.
+   *
+   * @param params - The tenant, the window and, optionally, the types.
+   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor.
+   * @returns One row for each type and reason that has events.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEvents}.
+   */
+  async countByReason(
+    params: CountAuthEventsInput,
+    actor: AdminActorInput
+  ): Promise<AuthEventReasonCounts> {
+    const query = this.countQuery(params, { across: false, byIp: false })
+    const tenantId = query.tenantId as string
+    const auditActor = assertActor(actor, tenantScope(tenantId))
+    return countReasons(this.countDeps(), query, auditActor, tenantWhere(tenantId))
+  }
+
+  /**
+   * Counts the events of several tenants, or of every tenant and the platform plane, by type and reason. Only a platform
+   * actor may call.
+   *
+   * @param params - The tenants, the window and, optionally, the types.
+   * @param actor - The caller: a platform actor.
+   * @returns One row for each type and reason that has events.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEventsAcrossTenants}.
+   */
+  async countByReasonAcrossTenants(
+    params: CountAuthEventsAcrossTenantsInput,
+    actor: AdminActorInput
+  ): Promise<AuthEventReasonCounts> {
+    const query = this.countQuery(params, { across: true, byIp: false })
+    const auditActor = assertActor(actor, { platformOnly: true })
+    return countReasons(this.countDeps(), query, auditActor, acrossWhere(query))
+  }
+
+  /**
+   * Counts the events of one tenant by address, the busiest first. The address is never returned: each row carries its
+   * network and a handle. `isComplete` is `false` when the store held more addresses than `topN`.
+   *
+   * @param params - The tenant, the window, the types (default `login_failed` and `lockout`) and `topN` (1 to 50, default 10).
+   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor.
+   * @returns The busiest addresses.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEvents}.
+   */
+  async countByIp(
+    params: CountAuthEventsByIpInput,
+    actor: AdminActorInput
+  ): Promise<AuthEventIpCounts> {
+    const query = this.countQuery(params, { across: false, byIp: true })
+    const tenantId = query.tenantId as string
+    const auditActor = assertActor(actor, tenantScope(tenantId))
+    return countAddresses(this.countDeps(), query, auditActor, tenantWhere(tenantId))
+  }
+
+  /**
+   * Counts the events of several tenants, or of every tenant and the platform plane, by address. Only a platform actor
+   * may call.
+   *
+   * @param params - The tenants, the window, the types and `topN`.
+   * @param actor - The caller: a platform actor.
+   * @returns The busiest addresses.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEventsAcrossTenants}.
+   */
+  async countByIpAcrossTenants(
+    params: CountAuthEventsByIpAcrossTenantsInput,
+    actor: AdminActorInput
+  ): Promise<AuthEventIpCounts> {
+    const query = this.countQuery(params, { across: true, byIp: true })
+    const auditActor = assertActor(actor, { platformOnly: true })
+    return countAddresses(this.countDeps(), query, auditActor, acrossWhere(query))
+  }
+
+  /** Validates a count against the window and the types this host records. */
+  private countQuery(params: unknown, kind: CountKind): CountQuery {
+    const { events } = this.options
+    return readCountQuery(params, { maxWindowMs: events.maxWindowMs, types: events.types }, kind)
+  }
+
+  /** What a count needs: the store, once the log is known to be on, the audit runner and the bounds. */
+  private countDeps(): CountDeps {
+    return {
+      store: this.requireStore(),
+      audit: this.audit,
+      timeoutMs: this.options.events.timeoutMs,
+      hmacKey: this.options.hmacKey
+    }
   }
 
   /**
@@ -281,17 +410,8 @@ export class AuthEventsAdminService {
     }
   }
 
-  /** One `list` of the store under `timeoutMs`: the signal tells the store to stop and the race bounds a store that ignores it. */
-  private async read(store: IAuthEventRepository, params: ListAuthEventsParams): Promise<unknown> {
-    const { timeoutMs } = this.options.events
-    const signal = AbortSignal.timeout(timeoutMs)
-    let bounded
-    try {
-      bounded = await boundedRace(() => store.list(params, { signal }), timeoutMs)
-    } catch (cause) {
-      throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE, undefined, { cause })
-    }
-    if ('timedOut' in bounded) throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
-    return bounded.settled
+  /** One `list` of the store under `timeoutMs`. */
+  private read(store: IAuthEventRepository, params: ListAuthEventsParams): Promise<unknown> {
+    return readStore(this.options.events.timeoutMs, (signal) => store.list(params, { signal }))
   }
 }

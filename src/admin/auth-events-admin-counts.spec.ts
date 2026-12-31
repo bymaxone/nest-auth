@@ -1,0 +1,318 @@
+/**
+ * @fileoverview The four counts of `AuthEventsAdminService`: what the store is asked, who may ask, what is audited first,
+ * and what a store that fails or lies becomes.
+ *
+ * @layer Test
+ */
+
+import { AuthException } from '@bymax-one/nest-auth'
+
+import {
+  MEMBER,
+  OTHER,
+  PLATFORM,
+  QUERY,
+  SYSTEM,
+  refusal,
+  rig as baseRig
+} from './auth-events-admin.rig.spec'
+
+/** The rig with the recorded types the options resolve to when none is set: every type. */
+const ALL_TYPES = ['login_failed', 'lockout', 'login', 'logout'] as never
+function rig(over: Parameters<typeof baseRig>[0] = {}): ReturnType<typeof baseRig> {
+  return baseRig({ ...over, events: { types: ALL_TYPES, ...over.events } })
+}
+
+const { tenantId: _tenant, ...WINDOW } = QUERY
+const REASONS = [{ type: 'login_failed', reason: 'invalid_credentials', count: 4 }]
+const IPS = [
+  { ip: '198.51.100.1', count: 5, distinctUsers: 2 },
+  { ip: '198.51.100.2', count: 3, distinctUsers: 1 }
+]
+
+describe('AuthEventsAdminService counts', () => {
+  describe('countByReason', () => {
+    it('asks the store for the tenant, the window and no types, and returns the rows', async () => {
+      const r = rig()
+      r.countAnswer.value = REASONS
+      await expect(r.service.countByReason(QUERY, MEMBER)).resolves.toEqual({ items: REASONS })
+      expect(r.counted).toEqual([{ from: QUERY.from, to: QUERY.to, tenantId: 't1' }])
+    })
+
+    it('passes the types the caller names, and the platform plane as the empty tenant', async () => {
+      const r = rig()
+      await r.service.countByReason({ ...QUERY, tenantId: '', types: ['lockout'] }, PLATFORM)
+      expect(r.counted).toEqual([
+        { from: QUERY.from, to: QUERY.to, tenantId: '', types: ['lockout'] }
+      ])
+    })
+
+    it('hands the store a signal that the timeout aborts', async () => {
+      const r = rig({ events: { timeoutMs: 20 } })
+      let seen: AbortSignal | undefined
+      r.countAnswer.value = (): Promise<unknown> => new Promise(() => undefined)
+      const store = (r.service as never as { store: { countByReason: jest.Mock } }).store
+      const original = store.countByReason
+      store.countByReason = jest.fn((p: unknown, o?: { signal?: AbortSignal }) => {
+        seen = o?.signal
+        return original(p, o)
+      })
+      expect((await refusal(r.service.countByReason(QUERY, MEMBER))).status).toBe(503)
+      expect(seen?.aborted).toBe(true)
+    })
+  })
+
+  describe('countByReasonAcrossTenants', () => {
+    it('names the tenants, or none for every tenant, and never a single tenant', async () => {
+      const r = rig()
+      await r.service.countByReasonAcrossTenants({ ...WINDOW, tenantIds: ['t1', 't2'] }, PLATFORM)
+      await r.service.countByReasonAcrossTenants(WINDOW, PLATFORM)
+      expect(r.counted).toEqual([
+        { from: QUERY.from, to: QUERY.to, tenantIds: ['t1', 't2'] },
+        { from: QUERY.from, to: QUERY.to }
+      ])
+    })
+  })
+
+  describe('countByIp', () => {
+    it('asks one address more than topN, defaults the types and returns the first topN', async () => {
+      const r = rig()
+      r.countAnswer.value = IPS
+      const result = await r.service.countByIp({ ...QUERY, topN: 1 }, MEMBER)
+      expect(r.counted).toEqual([
+        {
+          from: QUERY.from,
+          to: QUERY.to,
+          tenantId: 't1',
+          types: ['login_failed', 'lockout'],
+          topN: 2
+        }
+      ])
+      expect(result.items).toHaveLength(1)
+      expect(result.isComplete).toBe(false)
+    })
+
+    it('says the list is complete when the store held no more than topN', async () => {
+      const r = rig()
+      r.countAnswer.value = IPS
+      const result = await r.service.countByIp({ ...QUERY, topN: 2 }, MEMBER)
+      expect(result.items).toHaveLength(2)
+      expect(result.isComplete).toBe(true)
+      expect(r.counted[0]?.topN).toBe(3)
+    })
+
+    it('asks for ten addresses when topN is absent', async () => {
+      const r = rig()
+      await r.service.countByIp(QUERY, MEMBER)
+      expect(r.counted[0]?.topN).toBe(11)
+    })
+
+    it('never returns an address, whole or lower-cased', async () => {
+      const r = rig()
+      r.countAnswer.value = [{ ip: '2001:DB8::AB', count: 1, distinctUsers: 1 }, ...IPS]
+      const text = JSON.stringify(await r.service.countByIp(QUERY, MEMBER))
+      for (const address of ['2001:DB8::AB', '2001:db8::ab', '198.51.100.1', '198.51.100.2']) {
+        expect(text.toLowerCase()).not.toContain(address.toLowerCase())
+      }
+    })
+
+    it('answers an empty, complete list and does not ask the store when no default type is recorded', async () => {
+      const r = rig({ events: { types: ['login'] } })
+      await expect(r.service.countByIp(QUERY, MEMBER)).resolves.toEqual({
+        items: [],
+        isComplete: true
+      })
+      expect(r.counted).toEqual([])
+      expect(r.seen.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+    })
+
+    it('narrows the default to the recorded types', async () => {
+      const r = rig({ events: { types: ['lockout', 'login'] } })
+      await r.service.countByIp(QUERY, MEMBER)
+      expect(r.counted[0]?.types).toEqual(['lockout'])
+    })
+  })
+
+  describe('countByIpAcrossTenants', () => {
+    it('names the tenants and asks one more than topN', async () => {
+      const r = rig()
+      await r.service.countByIpAcrossTenants({ ...WINDOW, tenantIds: ['t2'], topN: 5 }, PLATFORM)
+      expect(r.counted).toEqual([
+        {
+          from: QUERY.from,
+          to: QUERY.to,
+          tenantIds: ['t2'],
+          types: ['login_failed', 'lockout'],
+          topN: 6
+        }
+      ])
+    })
+  })
+
+  describe('bounds', () => {
+    const bad: [string, () => Promise<unknown>][] = [
+      ['an empty window', () => rig().service.countByReason({ ...QUERY, to: QUERY.from }, MEMBER)],
+      ['topN 0', () => rig().service.countByIp({ ...QUERY, topN: 0 }, MEMBER)],
+      ['topN 51', () => rig().service.countByIp({ ...QUERY, topN: 51 }, MEMBER)],
+      [
+        'an unknown type',
+        () => rig().service.countByReason({ ...QUERY, types: ['x' as never] }, MEMBER)
+      ],
+      [
+        'an unknown key',
+        () => rig().service.countByReason({ ...QUERY, limit: 5 } as never, MEMBER)
+      ],
+      ['no tenant', () => rig().service.countByReason({ ...WINDOW } as never, MEMBER)],
+      [
+        'a null tenant',
+        () => rig().service.countByIp({ ...QUERY, tenantId: null } as never, PLATFORM)
+      ],
+      [
+        'a tenant that is not text',
+        () => rig().service.countByReason({ ...QUERY, tenantId: 7 } as never, PLATFORM)
+      ]
+    ]
+
+    it.each(bad)('refuses %s with 400 before the store or the audit hook', async (_name, call) => {
+      expect((await refusal(call())).code).toBe('auth.validation')
+    })
+
+    it('asks neither the store nor the audit hook for a refused bound', async () => {
+      const r = rig()
+      await refusal(r.service.countByIp({ ...QUERY, topN: 51 }, MEMBER))
+      await refusal(r.service.countByReason({ ...WINDOW } as never, PLATFORM))
+      expect(r.counted).toEqual([])
+      expect(r.seen).toEqual([])
+    })
+  })
+
+  describe('who may count', () => {
+    it('refuses a dashboard actor on another tenant and the system caller, before the store', async () => {
+      const r = rig()
+      for (const actor of [OTHER, SYSTEM]) {
+        for (const call of [
+          r.service.countByReason(QUERY, actor),
+          r.service.countByIp(QUERY, actor)
+        ]) {
+          expect(await refusal(call)).toMatchObject({ status: 403, code: 'auth.forbidden' })
+        }
+      }
+      expect(r.counted).toEqual([])
+      expect(r.seen).toEqual([])
+    })
+
+    it('refuses a dashboard actor and the system caller on every count across tenants', async () => {
+      const r = rig()
+      for (const actor of [MEMBER, SYSTEM]) {
+        expect((await refusal(r.service.countByReasonAcrossTenants(WINDOW, actor))).status).toBe(
+          403
+        )
+        expect((await refusal(r.service.countByIpAcrossTenants(WINDOW, actor))).status).toBe(403)
+      }
+      expect(r.counted).toEqual([])
+    })
+
+    it('lets a platform actor count any tenant', async () => {
+      const r = rig()
+      await r.service.countByReason({ ...QUERY, tenantId: 'other' }, PLATFORM)
+      expect(r.counted[0]?.tenantId).toBe('other')
+    })
+  })
+
+  describe('audit', () => {
+    it('records requested before the store is asked and succeeded after, with the size and no filter value', async () => {
+      const r = rig()
+      r.countAnswer.value = IPS
+      await r.service.countByIp({ ...QUERY, topN: 5, types: ['lockout'] }, MEMBER)
+      expect(r.seen.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+      const [requested, closed] = r.seen
+      expect(requested).toMatchObject({
+        action: 'auth.events.read',
+        target: { type: 'auth_events', tenantId: 't1' },
+        details: { scope: 'tenant', tenantCount: 1, from: QUERY.from, to: QUERY.to, topN: 5 }
+      })
+      expect(closed?.details).toMatchObject({ returned: 2 })
+      expect(JSON.stringify(r.seen)).not.toContain('lockout')
+      expect(JSON.stringify(r.seen)).not.toContain('198.51.100')
+    })
+
+    it('names no tenant of a count across tenants', async () => {
+      const r = rig()
+      await r.service.countByReasonAcrossTenants(
+        { ...WINDOW, tenantIds: ['secret-tenant'] },
+        PLATFORM
+      )
+      expect(JSON.stringify(r.seen)).not.toContain('secret-tenant')
+      expect(r.seen[0]).toMatchObject({
+        target: { type: 'auth_events' },
+        details: { scope: 'tenants', tenantCount: 1 }
+      })
+    })
+
+    it('refuses with 503 audit_unavailable when no hook is bound, and does not ask the store', async () => {
+      const r = rig({ hook: null })
+      expect(await refusal(r.service.countByReason(QUERY, MEMBER))).toMatchObject({
+        status: 503,
+        code: 'auth.audit_unavailable'
+      })
+      expect(r.counted).toEqual([])
+    })
+
+    it('refuses with 503 audit_failed when the hook throws, and does not ask the store', async () => {
+      const r = rig({
+        hook: () => {
+          throw new Error('down')
+        }
+      })
+      expect(await refusal(r.service.countByIp(QUERY, MEMBER))).toMatchObject({
+        status: 503,
+        code: 'auth.audit_failed'
+      })
+      expect(r.counted).toEqual([])
+    })
+
+    it('closes failed when the store throws', async () => {
+      const r = rig()
+      r.countAnswer.value = (): Promise<unknown> => Promise.reject(new Error('boom'))
+      await refusal(r.service.countByReason(QUERY, MEMBER))
+      expect(r.seen.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    })
+  })
+
+  describe('a store that fails', () => {
+    it('answers 503 and keeps the cause when it throws', async () => {
+      const r = rig()
+      const cause = new Error('boom')
+      r.countAnswer.value = (): Promise<unknown> => Promise.reject(cause)
+      const refused = await refusal(r.service.countByIp(QUERY, MEMBER))
+      expect(refused).toMatchObject({ status: 503, code: 'auth.service_unavailable' })
+      expect((refused.error as AuthException).cause).toBe(cause)
+    })
+
+    it('answers 503 when it does not answer within timeoutMs', async () => {
+      const r = rig({ events: { timeoutMs: 20 } })
+      r.countAnswer.value = (): Promise<unknown> => new Promise(() => undefined)
+      expect((await refusal(r.service.countByReason(QUERY, MEMBER))).status).toBe(503)
+    })
+
+    it.each([null, {}, [{ type: 'login_failed' }], 'x'])(
+      'answers 503 for the answer %p',
+      async (answer) => {
+        const r = rig()
+        r.countAnswer.value = answer
+        expect((await refusal(r.service.countByReason(QUERY, MEMBER))).status).toBe(503)
+        expect((await refusal(r.service.countByIp(QUERY, MEMBER))).status).toBe(503)
+      }
+    )
+  })
+
+  it('answers feature_not_configured when no store is bound, after the bounds and the actor', async () => {
+    const r = rig({ store: false })
+    expect((await refusal(r.service.countByReason(QUERY, MEMBER))).code).toBe(
+      'auth.feature_not_configured'
+    )
+    expect(
+      (await refusal(r.service.countByReason({ ...QUERY, to: QUERY.from }, MEMBER))).code
+    ).toBe('auth.validation')
+  })
+})
