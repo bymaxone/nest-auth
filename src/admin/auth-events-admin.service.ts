@@ -355,7 +355,7 @@ export class AuthEventsAdminService {
    *
    * A consumer that stops the iteration closes the audit `succeeded` with `completed: false`; one that abandons the iterator
    * without ending it leaves `requested` alone. Aborting `signal` closes it `failed` and the iterator throws the signal's
-   * reason: it never returns a summary after an abort, so a cut file is never taken for a whole one. The iterator returns
+   * reason: it never returns a summary for an export it cut short, so a cut file is never taken for a whole one. An abort that lands after the last row of the last page has nothing left to stop: the export finishes `succeeded` with `completed: true`. The iterator returns
    * `{ rows, truncated }`, which `for await` discards: read it with `next()`.
    *
    * @param params - The tenant (`''` for the platform plane), the window, the filters and the signal. A `limit` or a
@@ -365,7 +365,7 @@ export class AuthEventsAdminService {
    * @returns The views, newest first.
    * @throws {@link AuthException} At the call: `auth.validation`, `auth.forbidden`, `auth.feature_not_configured`. On the
    *   first pull: `auth.audit_unavailable` and `auth.audit_failed`. While walking: `auth.service_unavailable` when the store
-   *   throws, answers a malformed page, repeats a cursor, answers an empty page with a cursor, leaves out more rows than the
+   *   throws, answers a malformed page, answers more rows than it was asked for, repeats a cursor, answers an empty page with a cursor, leaves out more rows than the
    *   cap or does not answer a page within `timeoutMs`; the `signal`'s reason when it aborts.
    */
   exportEvents(

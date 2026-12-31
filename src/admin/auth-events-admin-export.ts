@@ -77,6 +77,65 @@ function untrusted(): AuthException {
   return new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
 }
 
+/** One page of the walk: asked of the store, projected, and refused when the store cannot be trusted. */
+async function readPage(
+  deps: ExportDeps,
+  ctx: {
+    query: ExportQuery['query']
+    scope: Extract<EventScope, { kind: 'tenant' }>
+    signal?: AbortSignal | undefined
+  },
+  ask: { limit: number; cursor: string | undefined; sent: Set<string>; dropped: number }
+): Promise<ReturnType<typeof projectPage>> {
+  const { query, scope, signal } = ctx
+  const { limit, cursor, sent } = ask
+  const answer = await readStore(
+    deps.timeoutMs,
+    (storeSignal) =>
+      deps.store.list(
+        {
+          ...query.filter,
+          tenantId: scope.tenantId,
+          limit,
+          ...(cursor === undefined ? {} : { cursor })
+        },
+        { signal: storeSignal }
+      ),
+    signal
+  )
+  const page = projectPage(answer, { ...query, limit }, scope, deps.hmacKey)
+  if (page.items.length + page.dropped > limit) throw untrusted()
+  if (page.dropped > 0) deps.onDropped(page.dropped)
+  if (ask.dropped + page.dropped > deps.maxRows) throw untrusted()
+  if (page.next !== null) {
+    if (sent.has(page.next)) throw untrusted()
+    if (page.items.length === 0 && page.dropped === 0) throw untrusted()
+    sent.add(page.next)
+  }
+  return page
+}
+
+/** Records the export as requested, with the scope, the window, the names of the filters and the cap, never a value. */
+function openExport(
+  deps: ExportDeps,
+  query: ExportQuery['query'],
+  actor: AdminAuditActor,
+  target: { type: string; tenantId: string }
+): ReturnType<ExportDeps['audit']['open']> {
+  return deps.audit.open({
+    action: EXPORT_ACTION,
+    actor,
+    target,
+    details: {
+      scope: 'tenant',
+      from: query.filter.from,
+      to: query.filter.to,
+      filters: filterNames(query).join(','),
+      maxRows: deps.maxRows
+    }
+  })
+}
+
 /**
  * Walks the pages of one export, between its audit events.
  *
@@ -91,8 +150,8 @@ function untrusted(): AuthException {
  * @param target - What the audit trail names as the target.
  * @returns The rows and whether more matched than `maxRows` allowed.
  * @throws {@link AuthException} `auth.audit_unavailable` or `auth.audit_failed` before any read; `auth.service_unavailable` when
- *   the store throws, times out on a page, answers a malformed page, repeats a cursor, answers an empty page with a cursor
- *   or leaves out more rows than `maxRows`. The `signal`'s reason when it aborts.
+ *   the store throws, times out on a page, answers a malformed page, answers more rows than it was asked for, repeats a cursor,
+ *   answers an empty page with a cursor or leaves out more rows than `maxRows`. The `signal`'s reason when it aborts.
  */
 export async function* walkEvents(
   deps: ExportDeps,
@@ -104,18 +163,7 @@ export async function* walkEvents(
   const { query, signal } = exportQuery
   const { maxRows } = deps
   signal?.throwIfAborted()
-  const record = await deps.audit.open({
-    action: EXPORT_ACTION,
-    actor,
-    target,
-    details: {
-      scope: 'tenant',
-      from: query.filter.from,
-      to: query.filter.to,
-      filters: filterNames(query).join(','),
-      maxRows
-    }
-  })
+  const record = await openExport(deps, query, actor, target)
   let rows = 0
   let dropped = 0
   let truncated = false
@@ -125,29 +173,8 @@ export async function* walkEvents(
     let cursor: string | undefined
     while (!truncated) {
       const limit = Math.min(deps.pageSize, maxRows - rows + 1)
-      const answer = await readStore(
-        deps.timeoutMs,
-        (storeSignal) =>
-          deps.store.list(
-            {
-              ...query.filter,
-              tenantId: scope.tenantId,
-              limit,
-              ...(cursor === undefined ? {} : { cursor })
-            },
-            { signal: storeSignal }
-          ),
-        signal
-      )
-      const page = projectPage(answer, { ...query, limit }, scope, deps.hmacKey)
-      if (page.dropped > 0) deps.onDropped(page.dropped)
+      const page = await readPage(deps, { query, scope, signal }, { limit, cursor, sent, dropped })
       dropped += page.dropped
-      if (dropped > maxRows) throw untrusted()
-      if (page.next !== null) {
-        if (sent.has(page.next)) throw untrusted()
-        if (page.items.length === 0 && page.dropped === 0) throw untrusted()
-        sent.add(page.next)
-      }
       for (const view of page.items) {
         signal?.throwIfAborted()
         if (rows >= maxRows) {

@@ -251,7 +251,7 @@ describe('AuthEventsAdminService.exportEvents', () => {
       failed(h)
     })
 
-    it('gives each page its own timeoutMs', async () => {
+    it('ends the export when one page does not answer within timeoutMs, after the pages before it', async () => {
       const pages = [page([record(1)], 'c1')]
       const h = harness({
         answer: (_c, i) => pages[i] ?? new Promise(() => undefined),
@@ -295,11 +295,58 @@ describe('AuthEventsAdminService.exportEvents', () => {
       failed(h)
     })
 
-    it('never yields more rows than the cap from a store that ignores the limit', async () => {
-      const rows = [1, 2, 3, 4, 5].map((n) => record(n))
-      const h = harness({ answer: page(rows, null), max: 2 })
+    it('refuses a page with more rows than it was asked for, before yielding any row of it or logging a drop', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      const pages = [
+        page(
+          [1, 2, 3, 4].map((n) => record(n)),
+          'c1'
+        ),
+        page([record(5)], null)
+      ]
+      const h = harness({ answer: (_c, i) => pages[i], maxLimit: 2 })
+      const seenRows: string[] = []
+      const it = h.service.exportEvents(INPUT, MEMBER)
+      await expect(
+        (async () => {
+          for (;;) {
+            const step = await it.next()
+            if (step.done === true) return
+            seenRows.push(step.value.id)
+          }
+        })()
+      ).rejects.toMatchObject({ status: 503 })
+      expect(seenRows).toEqual([])
+      expect(h.calls).toHaveLength(1)
+      expect(outcomes(h.seen)).toEqual(['requested', 'failed'])
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it('does not refuse a page of exactly the rows asked for', async () => {
+      const h = harness({
+        answer: page(
+          [1, 2].map((n) => record(n)),
+          null
+        ),
+        maxLimit: 2
+      })
       const { items } = await drain(h.service.exportEvents(INPUT, MEMBER))
       expect(items).toHaveLength(2)
+    })
+
+    it('keeps no deadline for the whole export: pages that each answer in time but together take longer all come out', async () => {
+      const slow = async (rows: AuthEventRecord[], next: string | null) => {
+        await new Promise((r) => setTimeout(r, 120))
+        return page(rows, next)
+      }
+      const h = harness({
+        answer: (_c, i) => (i === 0 ? slow([record(1)], 'c1') : slow([record(2)], null)),
+        timeoutMs: 200,
+        maxLimit: 1
+      })
+      const { items } = await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(items.map((v) => v.id)).toEqual(['e1', 'e2'])
     })
   })
 
@@ -391,16 +438,16 @@ describe('AuthEventsAdminService.exportEvents', () => {
       const h = harness({ answer: page([record(1)], null) })
       Object.assign(Object.prototype, { limit: 1, cursor: 'planted', signal: 'x' })
       try {
-        await h.service.exportEvents(INPUT, MEMBER).next()
-      } catch {
-        // The runtime may refuse a polluted root; what the store was asked is the invariant.
+        // The library refuses to run on a polluted root, at the first row's address handle, after the store read.
+        await expect(h.service.exportEvents(INPUT, MEMBER).next()).rejects.toThrow(
+          'Internal server error'
+        )
       } finally {
         for (const k of ['limit', 'cursor', 'signal']) Reflect.deleteProperty(Object.prototype, k)
       }
-      for (const call of h.calls) {
-        expect(Object.hasOwn(call.params, 'cursor')).toBe(false)
-        expect(call.params.limit).toBe(200)
-      }
+      expect(h.calls).toHaveLength(1)
+      expect(Object.hasOwn(h.calls[0]?.params ?? {}, 'cursor')).toBe(false)
+      expect(h.calls[0]?.params.limit).toBe(200)
     })
 
     it('answers feature_not_configured at the call when no repository is bound', () => {
@@ -470,6 +517,13 @@ describe('AuthEventsAdminService.exportEvents', () => {
       const service = await over(['cursorWhenFull'], 4, 4)
       const { result } = await drain(service.exportEvents(INPUT, MEMBER))
       expect(result).toEqual({ rows: 4, truncated: false })
+    })
+
+    it('refuses a store that ignores the limit, over more than one page', async () => {
+      const service = await over(['ignoresLimit'], 5, 100)
+      expect((await refusal(drain(service.exportEvents(INPUT, MEMBER)))).code).toBe(
+        'auth.service_unavailable'
+      )
     })
 
     it('refuses a store that answers an empty page with a cursor', async () => {
