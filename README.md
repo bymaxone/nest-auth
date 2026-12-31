@@ -1028,8 +1028,8 @@ available the script still refreshes under the lock and only loses the skip.
   the first request longer than the grace window before it rotates the token, the extra one
   is read first and the held one is then a replay. No extra presentation is made after the latest
   moment (the window minus 2 seconds, or two thirds of a short window), so a tab that arrives
-  after it gets none; the same holds with a window below 3 seconds or without `localStorage`. Two
-  cases are known to remain, and both make three presentations of one cookie: the holder is closed,
+  after it gets none; the same holds with a window below 3 seconds or without `localStorage`. Known
+  cases that remain make three presentations of one cookie: the holder is closed,
   the next holder is slow, and an extra presentation follows; or the holder's request and the extra
   presentation both fail (a refusal or a network error), and the plain request that follows
   presents the cookie a third time: the holder's own, or the next holder's when that tab was
