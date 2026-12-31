@@ -44,7 +44,9 @@ async function listedHedges(locks: LockManagerLike, name: string): Promise<strin
  * The page script of `serializeTabRefresh` lets one waiting tab present the cookie a second time
  * while it holds only a lock named `<main lock>:hedge:<id>`. A refresh sent now would rotate the
  * token before that presentation arrives, which the server then reads as a replay of a rotated
- * token. Only locks held at the moment of the query are waited on. An engine without `query`, a
+ * token. Only locks held at the moment of the query are waited on, and a lock is held only while
+ * its tab is open: when that tab closes with its request still in transit, the lock is released
+ * at once and nothing here can tell. An engine without `query`, a
  * `query` that fails and a request the lock manager refuses all mean no extra presentation is
  * known, so this never rejects.
  */
@@ -91,7 +93,9 @@ export function refreshLockName(endpoint: string): string | undefined {
 }
 
 /**
- * Run a refresh while holding the lock of its endpoint.
+ * Run a refresh while holding the lock of its endpoint, after the extra presentations of the page
+ * script that its tabs hold a lock for. An extra presentation whose tab closed with its request in
+ * transit holds none, so the refresh can still rotate the token before that request arrives.
  *
  * @param endpoint - The refresh URL, which names the lock.
  * @param waitMs - How long to wait for the lock and for the extra presentations of the page script

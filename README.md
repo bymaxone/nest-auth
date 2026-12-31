@@ -1033,7 +1033,10 @@ available the script still refreshes under the lock and only loses the skip.
   the next holder, or a client refresh, is slow, and an extra presentation follows; or the holder's
   request and the extra presentation both fail (a refusal or a network error), and the plain request that follows
   presents the cookie a third time: the holder's own, or the next holder's when that tab was
-  closed. The extra presentation also uses the one more presentation the window allows.
+  closed. A client refresh waits only for an extra presentation whose tab still holds its lock: if
+  that tab is closed while its request is in transit, the lock is released at once, the client sends
+  and rotates the token, and the server then reads the old cookie of the request still in transit as
+  a replay and revokes the family. The client cannot detect it. The extra presentation also uses the one more presentation the window allows.
 - A refresh that never answers keeps the holder on the blank page with no deadline: the script's
   request has no timeout of its own, so the browser's or the server's decides. The tabs queued
   behind it leave after the extra presentation succeeds, and otherwise stay until it is decided.
