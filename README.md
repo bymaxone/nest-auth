@@ -966,19 +966,18 @@ While it waits the page is blank, apart from its title, "Restoring your session"
 
 **The extra presentation.** The server accepts one more presentation of a consumed token inside its
 grace window, so a holder whose request is still undecided (its answer was lost, or the server is
-slow) must not leave the queue behind it until the window has run out. While the holder's request
-is undecided, one waiting tab presents the same cookie once more, from a third of the window
-(at least 1.5 seconds, at most 10) after the holder started, until the later of the window minus 2
-seconds and two thirds of the window; a tab that arrives after the first moment and inside the
-span presents at once. A waiting tab reads the holder's record and the
-record of a success again every second, and a `storage` event for the success reads them at once,
-so a tab that receives no event still presents on time and leaves within a second of a success. A
-success leaves every tab, the holder included. A refusal leaves nobody
-presenting for that attempt, and no page presents while that request is in flight: a tab granted the
-lock, and a tab on its way to the plain handler, first wait for it, and a tab whose own request
-was refused keeps the attempt on record until that wait is over. A window below 3 seconds and a
-browser with no usable `localStorage` get no extra presentation; the tabs then queue without a
-bound.
+slow) must not leave the queue behind it until the window has run out. While the holder's request is
+undecided, one waiting tab presents the same cookie once more, from a third of the window (at least
+1.5 seconds, at most 10) after the holder started, until the later of the window minus 2 seconds and
+two thirds of the window; a tab that arrives after the first moment and inside the span presents at
+once. A waiting tab reads the holder's record and the record of a success again every second, and a
+`storage` event for the success reads them at once, so a tab that receives no event still presents
+on time and leaves within a second of a success. A success leaves every tab, the holder included. A
+refusal leaves nobody presenting for that attempt, and no page presents while that request is in
+flight: a tab granted the lock, and a tab on its way to the plain handler, first wait for it, and a
+tab whose own request was refused keeps the attempt on record until that wait is over. A window
+below 3 seconds and a browser with no usable `localStorage` get no extra presentation; the tabs then
+queue without a bound.
 
 **Bounds and fallbacks.** The script waits for the lock without a bound: a waiter that gave up and
 presented the cookie again would present one the holder's refresh has already consumed. For the

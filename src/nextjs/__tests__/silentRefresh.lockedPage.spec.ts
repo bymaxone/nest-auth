@@ -252,6 +252,41 @@ describe.each([
       expect(first.replaced).toEqual([plain])
       expect(second.replaced).toEqual([plain])
     })
+
+    it('always refreshes on a page that comes back from the proxy after a tab skipped', async () => {
+      const origin = new Origin()
+      origin.refreshDelay = 5
+      const first = origin.tab({ script })
+      const skipper = origin.tab({ script })
+      first.run()
+      await jest.advanceTimersByTimeAsync(2)
+      skipper.run()
+      await jest.advanceTimersByTimeAsync(30)
+      expect(origin.refreshes).toBe(1)
+      expect(skipper.replaced).toEqual(['/dashboard'])
+
+      const returned = origin.tab({ script })
+      returned.run()
+      await jest.advanceTimersByTimeAsync(30)
+      expect(origin.refreshes).toBe(2)
+      expect(returned.replaced).toEqual(['/dashboard'])
+    })
+
+    it('keeps a separate skip record for each refresh endpoint of one origin', async () => {
+      const origin = new Origin()
+      origin.refreshDelay = 5
+      const first = origin.tab({ script, endpoint: '/api/auth/client-refresh' })
+      const other = origin.tab({ script, endpoint: '/other/refresh' })
+      first.run()
+      await jest.advanceTimersByTimeAsync(2)
+      other.run()
+      await jest.advanceTimersByTimeAsync(30)
+      expect(origin.refreshes).toBe(2)
+      expect([...origin.storage.keys()].sort()).toEqual([
+        '@bymax-one/nest-auth:refreshed:https://app.example.com/api/auth/client-refresh',
+        '@bymax-one/nest-auth:refreshed:https://app.example.com/other/refresh'
+      ])
+    })
   })
 
   it.each([
@@ -278,27 +313,6 @@ describe.each([
     expect(tab.replaced).toEqual(['/dashboard'])
   })
 
-  it('always refreshes on a page that comes back from the proxy after a tab skipped', async () => {
-    const origin = new Origin()
-    origin.refreshDelay = 5
-    const first = origin.tab({ script })
-    const skipper = origin.tab({ script })
-    first.run()
-    await new Promise((resolve) => setTimeout(resolve, 2))
-    skipper.run()
-    await new Promise((resolve) => setTimeout(resolve, 30))
-    await settle()
-    expect(origin.refreshes).toBe(1)
-    expect(skipper.replaced).toEqual(['/dashboard'])
-
-    const returned = origin.tab({ script })
-    returned.run()
-    await new Promise((resolve) => setTimeout(resolve, 30))
-    await settle()
-    expect(origin.refreshes).toBe(2)
-    expect(returned.replaced).toEqual(['/dashboard'])
-  })
-
   it('does not let a refresh redirected by a middleware count as a success', async () => {
     const origin = new Origin()
     origin.redirectsToLogin = true
@@ -310,23 +324,6 @@ describe.each([
       '@bymax-one/nest-auth:hedged:https://app.example.com/api/auth/client-refresh'
     ])
     expect(tab.replaced).toEqual(['/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'])
-  })
-
-  it('keeps a separate skip record for each refresh endpoint of one origin', async () => {
-    const origin = new Origin()
-    origin.refreshDelay = 5
-    const first = origin.tab({ script, endpoint: '/api/auth/client-refresh' })
-    const other = origin.tab({ script, endpoint: '/other/refresh' })
-    first.run()
-    await new Promise((resolve) => setTimeout(resolve, 2))
-    other.run()
-    await new Promise((resolve) => setTimeout(resolve, 30))
-    await settle()
-    expect(origin.refreshes).toBe(2)
-    expect([...origin.storage.keys()].sort()).toEqual([
-      '@bymax-one/nest-auth:refreshed:https://app.example.com/api/auth/client-refresh',
-      '@bymax-one/nest-auth:refreshed:https://app.example.com/other/refresh'
-    ])
   })
 
   it.each([

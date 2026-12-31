@@ -67,9 +67,9 @@ const STARTED_KEY_PREFIX = '@bymax-one/nest-auth:started:'
 const HEDGED_KEY_PREFIX = '@bymax-one/nest-auth:hedged:'
 
 /**
- * How often a waiting tab reads the records of the other tabs again. A `storage` event is the fast
- * path to the same read, and a tab that does not receive one still learns of an attempt or a
- * success within this long.
+ * How often a waiting tab reads the records of the other tabs again. A tab learns of an attempt
+ * only by this timed read; a `storage` event is the fast path for a success, which leaves the tab
+ * at once instead of within this long.
  */
 export const RECHECK_MS = 1000
 
@@ -93,23 +93,23 @@ export const GRACE_MAX_SECONDS = 300
  * abort cannot undo a rotation the server is completing, and a second presentation of the same
  * cookie after the grace window is itself a replay. The holder records its attempt (an id and a
  * start time) before it sends. While that attempt is undecided, one waiting tab takes a lock named
- * after the attempt's id and presents the cookie once more, from a third of the grace window
- * (1.5 s at least, 10 s at most) after the start until the later of the window minus 2 s and two
- * thirds of the window; a tab that arrives later inside that span presents at once, and the span
- * is checked again once the lock is granted. A waiting tab reads the holder's record, and the
- * record of a success, again every {@link RECHECK_MS} (sooner when the extra presentation is due),
- * and a `storage` event for the success record reads them at once, so a tab that receives no event
- * still presents on time and leaves within that long of a success. A success leaves every tab, the
- * holder included. A refusal leaves nobody presenting for that attempt. No page presents while
- * that request is in flight: a tab granted the main lock, and a tab sent to the plain route, first wait on the lock of
- * the last recorded attempt. A grace window below 3 s, which makes the latest moment fall before
- * the earliest, and a page without `localStorage` get no extra presentation. A refresh that is
- * refused or fails (a network error, or a redirect, which the `redirect` option turns into a
- * failure) marks the attempt as spent, waits for any extra presentation of it to end, removes the
- * attempt's record and then either leaves for the destination, when that presentation succeeded,
- * or sends the tab to the plain route. It keeps the lock until the document unloads, or for
- * {@link HOLD_MAX_MS} when it does not, so the next tab does not present a cookie that this request
- * was still deciding about.
+ * after the attempt's id and presents the cookie once more, from a third of the grace window (1.5 s
+ * at least, 10 s at most) after the start until the later of the window minus 2 s and two thirds of
+ * the window; a tab that arrives later inside that span presents at once, and the span is checked
+ * again once the lock is granted. A waiting tab reads the holder's record, and the record of a
+ * success, again every {@link RECHECK_MS} (sooner when the extra presentation is due), and a
+ * `storage` event for the success record reads them at once, so a tab that receives no event still
+ * presents on time and leaves within that long of a success. A success leaves every tab, the holder
+ * included. A refusal leaves nobody presenting for that attempt. No page presents while that
+ * request is in flight: a tab granted the main lock, and a tab sent to the plain route, first wait
+ * on the lock of the last recorded attempt. A grace window below 3 s, which makes the latest moment
+ * fall before the earliest, and a page without `localStorage` get no extra presentation. A refresh
+ * that is refused or fails (a network error, or a redirect, which the `redirect` option turns into
+ * a failure) marks the attempt as spent, waits for any extra presentation of it to end, removes the
+ * attempt's record and then either leaves for the destination, when that presentation succeeded, or
+ * sends the tab to the plain route. It keeps the lock until the document unloads, or for {@link
+ * HOLD_MAX_MS} when it does not, so the next tab does not present a cookie that this request was
+ * still deciding about.
  *
  * The fragment of the page's URL is carried to the destination, as a redirect would have done,
  * whenever the script runs; the deadline and `<noscript>` routes lose it.
