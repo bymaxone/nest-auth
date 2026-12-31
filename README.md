@@ -1012,6 +1012,8 @@ available the script still refreshes under the lock and only loses the skip.
 - A refresh that never answers keeps the holder on the blank page with no deadline: the script's
   request has no timeout of its own, so the browser's or the server's decides. The tabs queued
   behind it leave after the extra presentation succeeds, and otherwise stay until it is decided.
+  When the tab making the extra presentation is closed before its answer arrives, the holder stays
+  waiting for its own request.
   The same holds when the holder was refused and the extra presentation never answers: every tab
   waits for it.
 - A host rate limit on `silent-refresh` counts the page, the script and the plain request of one
