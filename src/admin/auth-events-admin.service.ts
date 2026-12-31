@@ -33,6 +33,7 @@ import type { EventScope } from './auth-events-admin-cursor'
 import { readEventQuery } from './auth-events-admin-input'
 import type { EventQuery } from './auth-events-admin-input'
 import { projectPage } from './auth-events-admin-rows'
+import type { ProjectedPage } from './auth-events-admin-rows'
 import type {
   AuthEventsConfig,
   AuthEventsPage,
@@ -132,11 +133,10 @@ export class AuthEventsAdminService {
       }
     })
     try {
-      const page = projectPage(
+      const page = this.project(
         await this.read(store, this.paramsOf(query, tenantId, resume)),
         query,
-        scope,
-        hmacKey
+        scope
       )
       if (page.dropped > 0)
         this.logger.warn(`AUTH_EVENTS_STORE_OUT_OF_SCOPE dropped=${page.dropped}`)
@@ -149,6 +149,16 @@ export class AuthEventsAdminService {
     } catch (error) {
       await record.close('failed')
       throw error
+    }
+  }
+
+  /** The page of the store's answer; a throw while reading it, such as a getter that throws, is `service_unavailable`. */
+  private project(answer: unknown, query: EventQuery, scope: EventScope): ProjectedPage {
+    try {
+      return projectPage(answer, query, scope, this.options.hmacKey)
+    } catch (cause) {
+      if (cause instanceof AuthException) throw cause
+      throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE, undefined, { cause })
     }
   }
 

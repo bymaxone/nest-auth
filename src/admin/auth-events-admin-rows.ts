@@ -9,6 +9,7 @@
 
 import {
   AUTH_EVENT_TYPES,
+  AUTH_EVENT_VOCABULARY,
   AUTH_EVENT_VIAS,
   AUTH_ERROR_CODES,
   AuthException,
@@ -53,6 +54,13 @@ function instant(value: unknown): number {
   return typeof value === 'string' ? Date.parse(value) : Number.NaN
 }
 
+/** Whether the reason is null or belongs to the closed vocabulary of the row's type. */
+function reasonInVocabulary(row: Row): boolean {
+  if (row.reason === null) return true
+  const allowed: readonly string[] | undefined = AUTH_EVENT_VOCABULARY[row.type as AuthEventType]
+  return typeof row.reason === 'string' && allowed?.includes(row.reason) === true
+}
+
 /** Whether a row holds every field with the type the port declares. */
 function wellFormed(row: Row): boolean {
   return (
@@ -62,7 +70,7 @@ function wellFormed(row: Row): boolean {
     (row.plane === 'dashboard' || row.plane === 'platform') &&
     textOrNull(row.userId) !== undefined &&
     textOrNull(row.email) !== undefined &&
-    textOrNull(row.reason) !== undefined &&
+    reasonInVocabulary(row) &&
     typeof row.ip === 'string' &&
     typeof row.userAgent === 'string' &&
     textOrNull(row.sessionFamily) !== undefined &&

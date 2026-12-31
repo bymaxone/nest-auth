@@ -180,6 +180,42 @@ describe('readEventQuery', () => {
   })
 })
 
+describe('the lists and keys of a read', () => {
+  it.each([
+    ['types', new Array(1)],
+    ['types', [undefined, 'login_failed']],
+    ['reasons', new Array(1)],
+    ['reasons', [undefined, 'invalid_credentials']]
+  ])('refuses a %s list with a hole or an undefined item', (key, list) => {
+    expect(refused({ ...BASE, [key]: list })).toBe(true)
+  })
+
+  it('refuses an own accessor key without calling its getter', () => {
+    let calls = 0
+    const raw = {
+      ...BASE,
+      get userId(): string {
+        calls += 1
+        return 'u1'
+      }
+    }
+    expect(refused(raw)).toBe(true)
+    expect(calls).toBe(0)
+  })
+
+  it('refuses a write-only own accessor, and ignores a key that is inherited', () => {
+    const raw = Object.defineProperty({ ...BASE }, 'email', {
+      set(): void {
+        // write-only
+      },
+      enumerable: true
+    })
+    expect(refused(raw)).toBe(true)
+    const inherited = Object.create({ userId: 'u9' }, Object.getOwnPropertyDescriptors(BASE))
+    expect(readEventQuery(inherited, BOUNDS).filter).toEqual({ from: BASE.from, to: BASE.to })
+  })
+})
+
 describe('readInstant', () => {
   it.each([
     ['2026-12-19T00:00:00Z', '2026-12-19T00:00:00.000Z'],

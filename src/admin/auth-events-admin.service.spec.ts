@@ -205,6 +205,35 @@ describe('AuthEventsAdminService.listEvents', () => {
     expect(r.seen.map((event) => event.outcome)).toEqual(['requested', 'failed'])
   })
 
+  it('answers 503 with the original as cause when a row throws as it is read, and audits failed', async () => {
+    const boom = new Error('getter exploded')
+    const row = Object.defineProperty({ ...record(1) }, 'id', {
+      get: () => {
+        throw boom
+      },
+      enumerable: true
+    })
+    const r = rig({ items: [row] })
+    const refused = await refusal(r.service.listEvents(QUERY, MEMBER))
+    expect(refused).toMatchObject({ status: 503, code: 'auth.service_unavailable' })
+    expect(refused.error.cause).toBe(boom)
+    expect(r.seen.map((event) => event.outcome)).toEqual(['requested', 'failed'])
+  })
+
+  it('answers 503 with the original as cause when the page getter throws', async () => {
+    const boom = new Error('page exploded')
+    const r = rig()
+    r.answer.value = async () =>
+      Object.defineProperty({}, 'items', {
+        get: () => {
+          throw boom
+        }
+      })
+    const refused = await refusal(r.service.listEvents(QUERY, MEMBER))
+    expect(refused).toMatchObject({ status: 503, code: 'auth.service_unavailable' })
+    expect(refused.error.cause).toBe(boom)
+  })
+
   it('answers 503 when the store does not answer within timeoutMs, and audits failed', async () => {
     jest.useFakeTimers()
     try {

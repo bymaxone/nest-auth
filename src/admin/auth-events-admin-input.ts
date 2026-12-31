@@ -64,6 +64,12 @@ function own(source: object, key: string): unknown {
   return Object.getOwnPropertyDescriptor(source, key)?.value
 }
 
+/** Whether an own key is an accessor: reading it would run host code, and a filter it hides would widen the read. */
+function isAccessor(source: object, key: string): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(source, key)
+  return descriptor?.get !== undefined || descriptor?.set !== undefined
+}
+
 /**
  * An ISO-8601 instant as milliseconds, or a refusal. A date or a time the calendar does not have, such as 30 February or
  * 24:00, is refused: the instant must read back as the fields it was written with.
@@ -100,7 +106,8 @@ export function normalizeEmailFilter(value: string): string {
 /** A list with no repeat, each item accepted by `accept`, of at most `max` items. */
 function distinct<T extends string>(value: unknown, max: number, accept: (item: string) => T): T[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > max) throw invalid()
-  const out = value.map((item: unknown) => {
+  // `Array.from` reads a hole as `undefined`, which the check below refuses; `map` would skip it.
+  const out = Array.from(value as unknown[], (item) => {
     if (typeof item !== 'string') throw invalid()
     return accept(item)
   })
@@ -189,12 +196,12 @@ function readSealedCursor(value: unknown): string | undefined {
  * @param raw - What the caller passed, including the tenant, which the service reads itself.
  * @param bounds - The read side of the `events` options.
  * @returns The query.
- * @throws {@link AuthException} `auth.validation` for a key that is not a parameter, a value that is malformed or over its
+ * @throws {@link AuthException} `auth.validation` for a key that is not a parameter or is an accessor, a value that is malformed or over its
  *   bound, a window that is empty or wider than `maxWindowMs`, or an `ip` of `unknown`.
  */
 export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuery {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw invalid()
-  if (Object.keys(raw).some((key) => !KEYS.has(key))) throw invalid()
+  if (Object.keys(raw).some((key) => !KEYS.has(key) || isAccessor(raw, key))) throw invalid()
   const { fromMs, toMs } = readWindow(raw, bounds)
   const types = own(raw, 'types')
   const parsedTypes = types === undefined ? undefined : readTypes(types)

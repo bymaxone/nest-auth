@@ -28,6 +28,8 @@ describe('the rows of a page', () => {
     ['a user that is not text or null', { userId: 7 }],
     ['an email that is not text or null', { email: 7 }],
     ['a reason that is not text or null', { reason: 7 }],
+    ['a reason outside the vocabulary of its type', { reason: 'nope' }],
+    ['a reason of another type', { type: 'login', reason: 'invalid_credentials' }],
     ['an address that is not text', { ip: null }],
     ['an agent that is not text', { userAgent: null }],
     ['a session family that is not text or null', { sessionFamily: 7 }],

@@ -77,7 +77,9 @@ export interface ListAuthEventsInput {
   /**
    * Only this address, compared with the stored form: an address under `storeIp: 'full'`, the network under `'masked'`
    * (an address is reduced to its network before the store is asked). After a switch from `'full'` to `'masked'` the masked
-   * filter does not match rows stored in full. `unknown` is refused.
+   * filter does not match rows stored in full. `unknown` is refused. A caller who may filter by `ip` can confirm a guessed
+   * address: under `storeIp: 'full'` the last octet behind `ipMasked` is found by trying 256 values, and `storeIp: 'masked'`
+   * prevents it.
    */
   ip?: string
   /** Only this session family. */
