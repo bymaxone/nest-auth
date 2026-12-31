@@ -1048,10 +1048,8 @@ describe('createAuthFetch — refresh failure paths', () => {
     warn.mockRestore()
   })
 
-  // 403 on this route is overloaded, so the CODE decides. `AuthService.refresh` revokes every
-  // session for the user before rethrowing a blocked-account status, so by the time one of these
-  // reaches the client there is nothing left to refresh — treating it as retryable would leave a
-  // signed-out user staring at failures with no redirect.
+  // 403 on this route is overloaded, so the CODE decides. A blocked account's sessions are revoked
+  // before the status reaches the client: retrying would leave a signed-out user with no redirect.
   it.each([
     ['suspended', 'auth.account_suspended'],
     ['pending deletion', 'auth.account_pending_deletion'],

@@ -7,6 +7,7 @@
  */
 
 import { createClientRefreshHandler } from '..'
+import { stubOf } from '../../server/__tests__/stub-of'
 import { makeMockRequest } from './_testHelpers'
 
 const handler = createClientRefreshHandler({ apiBase: 'https://api.example.com' })
@@ -69,12 +70,12 @@ describe('createClientRefreshHandler — an upstream that did not decide the ses
   it.each([600, 999])(
     'answers 502 for an upstream status of %i instead of throwing',
     async (status) => {
-      const stub = {
+      const stub = stubOf<Response>({
         ok: false,
         status,
         type: 'basic',
         headers: new Headers({ 'retry-after': '5' })
-      } as unknown as Response
+      })
 
       const response = await answerFor(stub)
 

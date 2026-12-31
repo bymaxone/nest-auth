@@ -10,6 +10,7 @@
 
 import { createClientRefreshHandler } from '../../nextjs'
 import { makeMockRequest } from '../../nextjs/__tests__/_testHelpers'
+import { stubOf } from '../../server/__tests__/stub-of'
 import { createAuthClient } from '../createAuthClient'
 
 const API = 'https://api.test'
@@ -55,7 +56,7 @@ describe('createAuthClient through the real client-refresh handler', () => {
     ['a failed request', new TypeError('fetch failed'), 502],
     [
       'a status above 599',
-      { ok: false, status: 999, type: 'basic', headers: new Headers() } as unknown as Response,
+      stubOf<Response>({ ok: false, status: 999, type: 'basic', headers: new Headers() }),
       502
     ]
   ] as const)('keeps the session when the API answers %s', async (_label, upstream, status) => {

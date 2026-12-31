@@ -13,9 +13,8 @@
  * Zero runtime dependencies: relies only on the global `fetch` and the
  * stable constants exported from `@bymax-one/nest-auth/shared`.
  *
- * The helpers this module exports besides {@link createAuthFetch} are shared with the bearer
- * wrapper (`createBearerAuthFetch`) and are not part of the public API: the subpath barrel does
- * not re-export them, and a bundler drops the ones a consumer's import does not reach.
+ * The other exports are shared with the bearer wrapper (`createBearerAuthFetch`) and are not public
+ * API: the barrel does not re-export them, and a bundler drops the ones an import does not reach.
  */
 
 import {
