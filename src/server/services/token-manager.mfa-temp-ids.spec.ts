@@ -14,6 +14,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { MAX_IDENTIFIER_LENGTH } from '../utils/identifier-text'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const mockJwtService = { sign: jest.fn(), decode: jest.fn(), verify: jest.fn() }
 const mockRedis = {
@@ -58,7 +59,7 @@ describe('the ids of an MFA temp token', () => {
         { provide: JwtService, useValue: mockJwtService },
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(TokenManagerService)

@@ -157,7 +157,7 @@ jobs:
     name: Declared peer floor (react)
     needs: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -208,10 +208,10 @@ jobs:
           fetch-depth: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && 1 || 0 }}
           persist-credentials: false
       - name: Scan for secrets
-        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
+        uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47 # v3.101.0
         with:
           # The action runs the scanner image tagged by this input, which defaults to `latest`.
-          version: 3.100.2
+          version: 3.101.0
 
   security:
     if: github.event_name == 'pull_request' && github.event.repository.visibility == 'public'

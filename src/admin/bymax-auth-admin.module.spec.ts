@@ -21,7 +21,9 @@ import {
   BYMAX_AUTH_WORKSPACE_REPOSITORY,
   BymaxAuthModule,
   MembershipService,
-  WorkspaceInvitationService
+  WorkspaceAccessService,
+  WorkspaceInvitationService,
+  WorkspaceService
 } from '@bymax-one/nest-auth'
 
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
@@ -51,6 +53,9 @@ import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 import { BYMAX_AUTH_ADMIN_WORKSPACES } from './workspace-admin-tokens'
+import { TenantAdminActions } from './tenant-admin.actions'
+import { TenantStatusActions } from './tenant-status.actions'
+import { TenantAdminService } from './tenant-admin.service'
 import { WorkspaceAdminService } from './workspace-admin.service'
 
 @Module({})
@@ -102,7 +107,10 @@ const WORKSPACE_PROVIDERS = [
       BYMAX_AUTH_OPTIONS,
       BYMAX_AUTH_ADMIN_WORKSPACES,
       BYMAX_AUTH_ADMIN_USERS,
+      AdminAuditRunner,
       { token: MembershipService, optional: true },
+      { token: WorkspaceService, optional: true },
+      { token: WorkspaceAccessService, optional: true },
       { token: WorkspaceInvitationService, optional: true }
     ]
   }
@@ -317,6 +325,9 @@ const EXPECTED_PROVIDERS = [
   PlatformAdminActions,
   PlatformAdminCredentials,
   PlatformAdminService,
+  TenantAdminActions,
+  TenantStatusActions,
+  TenantAdminService,
   ...WORKSPACE_PROVIDERS,
   {
     provide: AuthEventsAdminService,
@@ -373,6 +384,7 @@ describe('BymaxAuthAdminModule', () => {
         AuthAuditExportService,
         AuthEventsAdminService,
         PlatformAdminService,
+        TenantAdminService,
         WorkspaceAdminService
       ]
     })

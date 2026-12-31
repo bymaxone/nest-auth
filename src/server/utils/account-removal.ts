@@ -9,14 +9,13 @@
 import { Logger } from '@nestjs/common'
 import type { Provider } from '@nestjs/common'
 
-import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { InvitationService } from '../services/invitation.service'
+import { AuthHooksRef, type HooksSource } from './auth-hooks-ref'
 import { revokeEverySession } from './session-revocation'
-import { pinned } from './settle'
+import { checked, pinned } from './settle'
 
 /** The tenant and the account a removal step names. */
 export interface RemovedAccountRef {
@@ -26,8 +25,12 @@ export interface RemovedAccountRef {
 
 /** The steps of an administrative removal, bound to the library's own services. */
 export interface AccountRemoval {
-  /** Ends every dashboard session of the account, reporting `account_deleted` to `onSessionsRevoked`. */
-  revokeSessions(ref: RemovedAccountRef): Promise<void>
+  /**
+   * Ends every dashboard session of the account, reporting `account_deleted` to `onSessionsRevoked`.
+   * It answers the step that stores the `sessions_revoked` row, which the caller runs after its own
+   * later writes, so the row's refusal cannot stop them; a refused sweep throws and answers no step.
+   */
+  revokeSessions(ref: RemovedAccountRef): Promise<() => Promise<void>>
   /**
    * Logs `AUTH_ACCOUNT_DELETED` and records the `account_deleted` event for an account whose row is gone.
    * With `events.mode: 'required'` a refused append raises `auth.service_unavailable`.
@@ -58,26 +61,29 @@ export const ACCOUNT_REMOVAL: Provider = {
   inject: [
     AuthRedisService,
     AuthEventsRecorder,
-    { token: BYMAX_AUTH_HOOKS, optional: true },
+    { token: AuthHooksRef, optional: true },
     { token: InvitationService, optional: true }
   ],
   useFactory: (
     redis: AuthRedisService,
     events: AuthEventsRecorder,
-    hooks: IAuthHooks | null | undefined,
+    hooksRef: HooksSource | null | undefined,
     invitations: InvitationService | null | undefined
   ): AccountRemoval => {
     const logger = new Logger('AccountRemoval')
     return {
-      revokeSessions: ({ userId, tenantId }): Promise<void> =>
-        pinned(
-          revokeEverySession(redis, hooks ?? null, logger, {
-            userId,
-            tenantId,
-            plane: 'dashboard',
-            reason: 'account_deleted'
-          })
-        ),
+      revokeSessions: async ({ userId, tenantId }): Promise<() => Promise<void>> => {
+        const row = await pinned(
+          revokeEverySession(
+            redis,
+            hooksRef?.get() ?? null,
+            logger,
+            { userId, tenantId, plane: 'dashboard', reason: 'account_deleted' },
+            events
+          )
+        )
+        return checked(() => pinned(row()))
+      },
       withdrawInvitation: async ({ tenantId, email }): Promise<void> => {
         await pinned(invitations?.withdrawInvitationFor(tenantId, email))
       },

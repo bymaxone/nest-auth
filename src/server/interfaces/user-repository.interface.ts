@@ -40,6 +40,21 @@ export interface AuthUser {
   /** Account lifecycle status (e.g. 'active', 'suspended', 'pending'). Application-defined. */
   status: string
 
+  /**
+   * When the account's scheduled deletion falls due, or `null` when none is scheduled.
+   *
+   * Read by every gate that decides whether the account may act, so an adapter must return
+   * `null`, never leave it out: a row that omits it is read as not scheduled. Optional only so an
+   * existing adapter keeps compiling; it is required once `accountDeletion.graceDays` is above 0.
+   */
+  deletionScheduledAt?: Date | null
+
+  /**
+   * When the deferred deletion began its irreversible steps, or `null` before that. Once set, a
+   * cancel is refused. Same rule as `deletionScheduledAt`: return `null`, never leave it out.
+   */
+  deletionStartedAt?: Date | null
+
   /** Tenant identifier that scopes the user to a specific organization. */
   tenantId: string
 
@@ -91,6 +106,17 @@ export interface AuthUser {
  * serialized or forwarded to consumers who have no business accessing them.
  */
 export type SafeAuthUser = Omit<AuthUser, 'passwordHash' | 'mfaSecret' | 'mfaRecoveryCodes'>
+
+/**
+ * The account as the dashboard's own responses carry it: a {@link SafeAuthUser} plus whether the
+ * account stores a password.
+ *
+ * `hasPassword` is how a client decides between "create a password" and "change it" without ever
+ * seeing the hash. It is computed from the stored record and placed last, so a field of that name
+ * on a host's own record cannot override it. Hooks and the account provisioner still receive
+ * {@link SafeAuthUser}: only the bodies that leave the library to a signed-in user carry this one.
+ */
+export type AccountView = SafeAuthUser & { hasPassword: boolean }
 
 /**
  * Data required to create a new local (email + password) user.
@@ -290,6 +316,31 @@ export interface LinkOAuthParams extends TenantScopedUserRef {
   providerId: string
 }
 
+/** Input of {@link IUserRepository.scheduleDeletion}. */
+export interface ScheduleUserDeletionParams extends TenantScopedUserRef {
+  /** The instant the deletion falls due. */
+  deleteAfter: Date
+  /** The `status` the library read; the write is refused when the row no longer holds it. */
+  expectedStatus: string
+}
+
+/** What {@link IUserRepository.scheduleDeletion} answers. */
+export type ScheduleUserDeletionOutcome =
+  'scheduled' | 'already_scheduled' | 'status_changed' | 'not_found'
+
+/** What {@link IUserRepository.cancelScheduledDeletion} answers. */
+export type CancelScheduledDeletionOutcome =
+  'cancelled' | 'not_scheduled' | 'in_progress' | 'not_found'
+
+/** Input of {@link IUserRepository.beginDeletion}. */
+export interface BeginUserDeletionParams extends TenantScopedUserRef {
+  /** The date the library read from the row; the claim is refused when the row holds another. */
+  expectedDeletionScheduledAt: Date
+}
+
+/** What {@link IUserRepository.beginDeletion} answers. */
+export type BeginUserDeletionOutcome = 'begun' | 'already_begun' | 'not_scheduled' | 'not_found'
+
 /**
  * Repository contract for dashboard/tenant user persistence.
  *
@@ -373,6 +424,35 @@ export interface IUserRepository {
    * @param params - See {@link UpdatePasswordParams}.
    */
   updatePassword(params: UpdatePasswordParams): Promise<void>
+
+  /**
+   * Stores a FIRST password for an account that has none, and only then.
+   *
+   * A compare-and-set: the write happens only while no password is stored, "no password" meaning
+   * whatever the host uses for it (`NULL`, and an empty string where the host stores one). The check
+   * and the write are one atomic step in the store, so of two concurrent callers exactly one gets
+   * `true`. A read followed by {@link updatePassword} cannot give that, and is not an acceptable
+   * implementation. It is what keeps `POST password/set` from overwriting a password that another
+   * writer, the reset flow or the host's own code, stored between the read and the write.
+   *
+   * Scope the update by both the id and the tenant, as {@link updatePassword} does. A relational
+   * store adapts the statement to its own representation of "none":
+   *
+   * ```sql
+   * UPDATE users SET password_hash = $1
+   *  WHERE id = $2 AND tenant_id = $3 AND (password_hash IS NULL OR password_hash = '')
+   * ```
+   *
+   * and answers `true` when one row was affected.
+   *
+   * Optional: without it `POST password/set` answers `501 auth.feature_not_configured`, and nothing
+   * else in the library calls it.
+   *
+   * @param params - See {@link UpdatePasswordParams}.
+   * @returns `true` when this call stored the password; `false` when the account already had one
+   *   or another writer got there first. Never throws for "already set".
+   */
+  setPasswordIfAbsent?(params: UpdatePasswordParams): Promise<boolean>
 
   /**
    * Updates the user's TOTP MFA configuration.
@@ -520,6 +600,89 @@ export interface IUserRepository {
    * @param params - See {@link TenantScopedUserRef}.
    */
   delete?(params: TenantScopedUserRef): Promise<void>
+
+  /**
+   * Records that the account is scheduled for deletion on `deleteAfter`, in one conditional write:
+   * it takes effect only while the row is not scheduled and its `status` still equals
+   * `expectedStatus`, so a ban that lands between the library's read and this write is not
+   * overwritten. It must not change `status`. Optional: required at boot when
+   * `accountDeletion.graceDays` is above zero.
+   *
+   * Requirements, each one a rule an adapter can get wrong without any error:
+   * 1. **Tenant scope.** Only the row of `id` inside `tenantId` is read or written; the same `id` in
+   *    another tenant is `not_found` and stays untouched.
+   * 2. **Status compare.** A row whose `status` differs from `expectedStatus` is left untouched and
+   *    answers `status_changed`.
+   * 3. **First date wins.** A row that already carries a date answers `already_scheduled` and keeps
+   *    that date, whatever `deleteAfter` the repeat carries. When 2 and 3 both apply, the answer is
+   *    `already_scheduled`: a row that already carries a date is answered by rule 3 before its
+   *    `status` is compared.
+   * 4. **Status untouched.** A write that took effect changes the date and nothing else, `status`
+   *    included.
+   * 5. **One winner.** When several calls run at once on the same row, exactly one answers
+   *    `scheduled` and the others `already_scheduled`: the check and the write are one step.
+   *
+   * @param params - See {@link ScheduleUserDeletionParams}.
+   * @returns `scheduled` when the write took effect; `already_scheduled` when the row already
+   *   carries a date (it is left as it was); `status_changed` when `status` no longer equals
+   *   `expectedStatus`; `not_found` when no such account exists.
+   */
+  scheduleDeletion?(params: ScheduleUserDeletionParams): Promise<ScheduleUserDeletionOutcome>
+
+  /**
+   * Clears the scheduled deletion, in one conditional write that takes effect only while the row
+   * is scheduled and its deletion has not begun. Optional: required at boot when
+   * `accountDeletion.graceDays` is above zero.
+   *
+   * Requirements:
+   * 1. **Tenant scope.** The same `id` in another tenant is `not_found` and stays untouched.
+   * 2. **Clears the date, only the date.** `status` keeps its value, and the row reads back with
+   *    `deletionScheduledAt` equal to `null`, never left out.
+   * 3. **Repeat.** A second call on a row that carries no date answers `not_scheduled`.
+   * 4. **Begun is final.** Once `beginDeletion` took effect the answer is `in_progress` and the date
+   *    stays as it was.
+   * 5. **One winner against a claim.** A cancel and a `beginDeletion` that run at once on the same
+   *    row cannot both take effect.
+   *
+   * @param params - See {@link TenantScopedUserRef}.
+   * @returns `cancelled` when the date was cleared; `not_scheduled` when the row carried none;
+   *   `in_progress` when the deletion had already begun (the date is left as it was); `not_found`
+   *   when no such account exists.
+   */
+  cancelScheduledDeletion?(params: TenantScopedUserRef): Promise<CancelScheduledDeletionOutcome>
+
+  /**
+   * Claims the deletion of a scheduled account, in one conditional write that takes effect only
+   * while the row's date still equals `expectedDeletionScheduledAt` and no claim was made before,
+   * so a cancel and a finalize that race cannot both win. Optional: required at boot when
+   * `accountDeletion.graceDays` is above zero.
+   *
+   * Requirements:
+   * 1. **Tenant scope.** The same `id` in another tenant is `not_found` and stays untouched.
+   * 2. **Exact date.** The claim takes effect only when the stored date equals
+   *    `expectedDeletionScheduledAt` as an instant; any other date, or none, answers
+   *    `not_scheduled` and writes nothing. The date is compared before the claim mark is read, so a
+   *    row that was already claimed and is asked with a different date answers `not_scheduled`, and
+   *    `already_begun` is reserved for a repeat that carries the stored date.
+   * 3. **Date kept.** A claim does not clear or move the date.
+   * 4. **Repeat.** A second call on a claimed row answers `already_begun`.
+   * 5. **One winner.** Calls that run at once on the same row: exactly one answers `begun`, the
+   *    others `already_begun`.
+   * 6. **After a cancel.** A claim for a date that a cancel cleared answers `not_scheduled`.
+   *
+   * `already_begun` does not mean another call is still running: the call that made the claim may
+   * have died before it finished. The library therefore continues the deletion from `already_begun`
+   * and runs every remaining step, each of which is safe to run twice, including by two calls at
+   * once. `afterAccountDeletion` follows the delete, so two calls that continue at once may each
+   * run it, and a process that dies between the delete and the hook never runs it: a host treats
+   * it as at-least-once per account, never as exactly once.
+   *
+   * @param params - See {@link BeginUserDeletionParams}.
+   * @returns `begun` when this call holds the claim; `already_begun` when an earlier call does;
+   *   `not_scheduled` when the row carries no date or a different one; `not_found` when no such
+   *   account exists.
+   */
+  beginDeletion?(params: BeginUserDeletionParams): Promise<BeginUserDeletionOutcome>
 
   /**
    * Replaces the account's display name. Optional: implement it to enable `controllers.profile`,

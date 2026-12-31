@@ -17,6 +17,8 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { EmailChangeService } from './email-change.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'test-hmac-key'
 const FIRST = 'first@example.com'
@@ -35,8 +37,7 @@ const mockEmailProvider = {
 const mockPasswordService = { compare: jest.fn() }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  ...settleMocks()
 }
 
 /** The account as the host's repository holds it; a case changes `passwordHash` to change the password. */
@@ -86,6 +87,7 @@ describe('a pending address change', () => {
     mockUserRepo.updateEmail.mockResolvedValue(undefined)
     mockPasswordService.compare.mockResolvedValue(true)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
+    settleDefaults(mockBruteForce)
     mockEmailProvider.sendEmailChangeVerification.mockResolvedValue(undefined)
     mockEmailProvider.sendEmailChangedNotification.mockResolvedValue(undefined)
     store = {
@@ -114,7 +116,8 @@ describe('a pending address change', () => {
       mockPasswordService as never,
       store as AuthRedisService,
       mockBruteForce as never,
-      null
+      { assertReauthenticated: jest.fn() } as never,
+      hooksRefOf(null)
     )
   }
 
@@ -388,5 +391,39 @@ describe('a pending address change', () => {
 
     await expect(pending()).resolves.toBeNull()
     expect(await keys()).toEqual([])
+  })
+
+  // Scenario: the account stores an empty string for "no password". Expected: the request, the read
+  // and the confirmation agree it has none, so the token confirms. Why: the request writes the
+  // empty fingerprint for such an account, and the later readers must compare it as the same absence.
+  describe('an account that stores an empty string for no password', () => {
+    beforeEach(() => {
+      account = { ...account, passwordHash: '' }
+    })
+
+    it('confirms the token it minted', async () => {
+      await request(FIRST)
+
+      await confirm(FIRST)
+
+      expect(mockUserRepo.updateEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ email: FIRST })
+      )
+    })
+
+    it('reads the pending change and keeps the pair', async () => {
+      await request(FIRST)
+
+      await expect(pending()).resolves.toMatchObject({ newEmail: FIRST })
+
+      expect(await keys()).not.toEqual([])
+    })
+
+    it('refuses the token once a password is set in between', async () => {
+      await request(FIRST)
+      account = { ...account, passwordHash: 'scrypt:salt:hash' }
+
+      await expectInvalid(confirm(FIRST))
+    })
   })
 })

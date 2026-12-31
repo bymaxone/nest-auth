@@ -120,3 +120,24 @@ export function readWorkspaceRef(ref: unknown): { tenantId: string; workspaceId:
     workspaceId: text(Object.hasOwn(source, 'workspaceId') ? source['workspaceId'] : undefined)
   }
 }
+
+/** The longest suspension reason, in characters. */
+export const MAX_REASON_LENGTH = 500
+
+const REASON = new RegExp(`^[^\\p{Cc}\\p{Cs}]{1,${MAX_REASON_LENGTH}}$`, 'u')
+
+/**
+ * Reads the optional reason of a suspension: absent, or one to {@link MAX_REASON_LENGTH} characters with no
+ * control character and no unpaired surrogate.
+ *
+ * @param input - What the caller passed, or nothing.
+ * @returns The reason, or `undefined` when none was given.
+ * @throws {@link AuthException} `auth.validation` for a reason that is not a string, is empty or too long.
+ */
+export function readReason(input: unknown): string | undefined {
+  const source = Object(input) as Record<string, unknown>
+  const reason = Object.hasOwn(source, 'reason') ? source['reason'] : undefined
+  if (reason === undefined) return undefined
+  if (typeof reason !== 'string' || !REASON.test(reason)) throw invalid()
+  return reason
+}

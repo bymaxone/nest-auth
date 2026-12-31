@@ -318,7 +318,8 @@ describe('the option names the pinned dependencies read', () => {
             'logger',
             'mergeJwtOptions',
             'getSecretKey',
-            'overrideSecretFromOptions'
+            'overrideSecretFromOptions',
+            'getObjectPayloadSignOptKeys'
           ].includes(name)
       ),
       express: [...namesRead(cookieMethods, /\bthis\.([A-Za-z]+)/gu)].filter(

@@ -13,6 +13,7 @@
 import { AcceptInvitationDto } from '../dto/accept-invitation.dto'
 import { AcceptWorkspaceInvitationSignupDto } from '../dto/accept-workspace-invitation-signup.dto'
 import { AcceptWorkspaceInvitationDto } from '../dto/accept-workspace-invitation.dto'
+import { CancelAccountDeletionDto } from '../dto/cancel-account-deletion.dto'
 import { ChangeEmailDto } from '../dto/change-email.dto'
 import { ChangeMemberRoleDto } from '../dto/change-member-role.dto'
 import { ChangePasswordDto } from '../dto/change-password.dto'
@@ -31,6 +32,7 @@ import { MfaSetupDto } from '../dto/mfa-setup.dto'
 import { MfaVerifyDto } from '../dto/mfa-verify.dto'
 import { MyWorkspacesQueryDto } from '../dto/my-workspaces-query.dto'
 import { OAuthCallbackQueryDto } from '../dto/oauth-callback-query.dto'
+import { OAuthHandoffQueryDto } from '../dto/oauth-handoff-query.dto'
 import { OAuthIdTokenNonceDto } from '../dto/oauth-id-token-nonce.dto'
 import { OAuthIdTokenDto } from '../dto/oauth-id-token.dto'
 import { OAuthInitiateQueryDto } from '../dto/oauth-initiate-query.dto'
@@ -44,6 +46,7 @@ import { ResendVerificationDto } from '../dto/resend-verification.dto'
 import { ResetPasswordDto } from '../dto/reset-password.dto'
 import { RevokeInvitationDto } from '../dto/revoke-invitation.dto'
 import { ScheduleWorkspaceDeletionDto } from '../dto/schedule-workspace-deletion.dto'
+import { SetPasswordDto } from '../dto/set-password.dto'
 import { TransferOwnershipDto } from '../dto/transfer-ownership.dto'
 import { UpdateProfileDto } from '../dto/update-profile.dto'
 import { VerifyEmailDto } from '../dto/verify-email.dto'
@@ -58,6 +61,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   AcceptInvitationDto,
   AcceptWorkspaceInvitationDto,
   AcceptWorkspaceInvitationSignupDto,
+  CancelAccountDeletionDto,
   ChangeEmailDto,
   ChangeMemberRoleDto,
   ChangePasswordDto,
@@ -77,6 +81,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   OAuthCallbackQueryDto,
   OAuthIdTokenDto,
   OAuthIdTokenNonceDto,
+  OAuthHandoffQueryDto,
   OAuthInitiateQueryDto,
   PlatformLoginDto,
   PreviewWorkspaceInvitationDto,
@@ -88,6 +93,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   ResetPasswordDto,
   RevokeInvitationDto,
   ScheduleWorkspaceDeletionDto,
+  SetPasswordDto,
   TransferOwnershipDto,
   UpdateProfileDto,
   VerifyEmailDto,

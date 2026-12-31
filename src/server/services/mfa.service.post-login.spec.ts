@@ -26,6 +26,8 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -105,7 +107,7 @@ const mockTokenManager = {
 
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn()
 }
 
@@ -165,7 +167,7 @@ describe('MfaService — challenge completion side effects', () => {
     })
     mockTokenManager.issueTokens.mockResolvedValue(MOCK_AUTH_RESULT)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockBruteForce.resetFailures.mockResolvedValue(undefined)
 
     const module = await Test.createTestingModule({
@@ -181,7 +183,7 @@ describe('MfaService — challenge completion side effects', () => {
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: SessionService, useValue: mockSessionService },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+        hooksRefProvider(mockHooks)
       ]
     }).compile()
 
@@ -308,6 +310,31 @@ describe('MfaService — challenge completion side effects', () => {
     expectEvent(error, 'AUTH_HOOK_FAILED', { hook: 'updateLastLogin', how: 'rejected' }, [
       'db down'
     ])
+  })
+
+  // The host's hook receives the safe projection of the account, as it does on every other login
+  // path; `hasPassword` belongs to the signed-in user's own responses, not to the hook contract.
+  it('should hand afterLogin the account without the view-only hasPassword field', async () => {
+    const { encrypt } = await import('../crypto/aes-gcm')
+    const { generateTotpSecret, generateHotp } = await import('../crypto/totp')
+    const { base32 } = generateTotpSecret()
+    const validCode = generateHotp(base32, Math.floor(Date.now() / 1000 / 30))
+    mockRedis.setnx.mockResolvedValue(true)
+    mockUserRepo.updateLastLogin.mockResolvedValue(undefined)
+    mockUserRepo.findById.mockResolvedValue({
+      ...AUTH_USER_MFA_ENABLED,
+      passwordHash: 'hash',
+      mfaEnabled: true,
+      mfaSecret: encrypt(base32, VALID_ENCRYPTION_KEY),
+      mfaRecoveryCodes: []
+    })
+
+    await service.challenge('mfa.temp', validCode, '1.2.3.4', 'Browser')
+
+    expect(mockTokenManager.issueTokens.mock.calls[0]?.[0]).toHaveProperty('hasPassword', true)
+    expect(mockHooks.afterLogin).toHaveBeenCalledTimes(1)
+    expect(mockHooks.afterLogin.mock.calls[0]?.[0]).not.toHaveProperty('hasPassword')
+    expect(mockHooks.afterLogin.mock.calls[0]?.[0]).toHaveProperty('id', AUTH_USER_MFA_ENABLED.id)
   })
 
   // A hook that throws SYNCHRONOUSLY must not undo a challenge that has already passed and

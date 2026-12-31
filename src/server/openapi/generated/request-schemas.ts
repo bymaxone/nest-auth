@@ -76,6 +76,36 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       "token"
     ]
   },
+  "CancelAccountDeletionDto": {
+    "type": "object",
+    "properties": {
+      "email": {
+        "type": "string",
+        "maxLength": 255,
+        "format": "email"
+      },
+      "password": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "mfaCode": {
+        "type": "string",
+        "pattern": "^(\\d{6}|[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4})$",
+        "maxLength": 29
+      }
+    },
+    "required": [
+      "email",
+      "password"
+    ]
+  },
   "ChangeEmailDto": {
     "type": "object",
     "properties": {
@@ -92,7 +122,6 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       }
     },
     "required": [
-      "currentPassword",
       "newEmail"
     ]
   },
@@ -476,6 +505,18 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       }
     }
   },
+  "OAuthHandoffQueryDto": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "required": [
+      "code"
+    ]
+  },
   "OAuthInitiateQueryDto": {
     "type": "object",
     "properties": {
@@ -682,6 +723,24 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
         "minLength": 1
       }
     }
+  },
+  "SetPasswordDto": {
+    "type": "object",
+    "properties": {
+      "newPassword": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 8
+      },
+      "refreshToken": {
+        "type": "string",
+        "maxLength": 2048,
+        "minLength": 1
+      }
+    },
+    "required": [
+      "newPassword"
+    ]
   },
   "TransferOwnershipDto": {
     "type": "object",

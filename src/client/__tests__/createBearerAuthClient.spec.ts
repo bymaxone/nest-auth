@@ -475,6 +475,23 @@ describe('createBearerAuthClient — getMe after a failed rotation', () => {
     await expect(refreshed).rejects.toMatchObject({ status: 0 })
   })
 
+  it('clears the store and reports the expiry when an explicit refresh() meets an unverified email', async () => {
+    /* The refresh token is spent and the server refused it, even though the access token is valid. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR)
+    const onSessionExpired = jest.fn()
+    const auth = createBearerAuthClient({ baseUrl: BASE, tokenStore: store, onSessionExpired })
+    fetchSpy.mockResolvedValueOnce(json(403, { error: { code: 'auth.email_not_verified' } }))
+
+    // Act
+    const refreshed = auth.refresh()
+
+    // Assert
+    await expect(refreshed).rejects.toMatchObject({ status: 403 })
+    expect(store.get()).toBeNull()
+    expect(onSessionExpired).toHaveBeenCalledTimes(1)
+  })
+
   it("keeps the 401 of a read whose session was refused while another call's rotation failed", async () => {
     /* The read never awaited a rotation, so no failure is its own. */
     // Arrange

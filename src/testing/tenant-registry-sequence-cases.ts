@@ -57,6 +57,10 @@ function differs(found: Answer, wanted: Answer): string | null {
 
 const instant = (month: number, day: number): Date => new Date(Date.UTC(2031, month, day))
 
+/** An instant with milliseconds, so a store that keeps whole seconds changes it. */
+const exact = (month: number, day: number): Date =>
+  new Date(Date.UTC(2031, month, day, 7, 8, 9, 123))
+
 /** The tenants the script holds, one per status and one more suspended, and the values it moves between them. */
 interface Cast {
   A: NewAuthTenant
@@ -220,10 +224,10 @@ const ALONE: Record<
   },
   metadata: { of: (cast) => cast.A, patch: () => ({ metadata: mapOf('k2', 'x') }) },
   status: { of: (cast) => cast.B, patch: () => ({ status: 'active' }) },
-  suspendedAt: { of: (cast) => cast.D, patch: () => ({ suspendedAt: instant(5, 6) }) },
+  suspendedAt: { of: (cast) => cast.D, patch: () => ({ suspendedAt: exact(5, 6) }) },
   deletionScheduledFor: {
     of: (cast) => cast.C,
-    patch: () => ({ deletionScheduledFor: instant(6, 7) })
+    patch: () => ({ deletionScheduledFor: exact(6, 7) })
   }
 }
 

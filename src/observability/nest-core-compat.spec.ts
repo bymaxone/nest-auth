@@ -58,7 +58,8 @@ describe('observability against @bymax-one/nest-core', () => {
       'bymax_auth_logins_total',
       'bymax_auth_refresh_total',
       'bymax_auth_mfa_verifications_total',
-      'bymax_auth_bruteforce_lockouts_total'
+      'bymax_auth_bruteforce_lockouts_total',
+      'bymax_auth_tenant_refusals_total'
     ]) {
       expect(text).toContain(`# HELP ${name} `)
       expect(text).toContain(`# TYPE ${name} counter`)
@@ -69,6 +70,10 @@ describe('observability against @bymax-one/nest-core', () => {
       'bymax_auth_mfa_verifications_total{plane="dashboard",outcome="locked"} 0'
     )
     expect(text).toContain('bymax_auth_bruteforce_lockouts_total 0')
+    expect(text).toContain('bymax_auth_tenant_refusals_total{reason="unregistered_observed"} 0')
+    expect(text).toContain('bymax_auth_tenant_refusals_total{reason="suspended_observed"} 0')
+    expect(text).toContain('bymax_auth_tenant_refusals_total{reason="pending_deletion_observed"} 0')
+    expect(text).toContain('bymax_auth_tenant_refusals_total{reason="registry_unavailable"} 0')
   })
 
   // Scenario: events happen between scrapes. Expected: the scrape shows them, and a second scrape with no
@@ -82,6 +87,8 @@ describe('observability against @bymax-one/nest-core', () => {
     tally.refresh('platform', 'reuse_detected')
     tally.mfa('dashboard', 'invalid')
     tally.lockout()
+    tally.tenantRefusal('suspended_observed')
+    tally.tenantRefusal('suspended_observed')
 
     const first = await registry.metrics()
     const second = await registry.metrics()
@@ -95,6 +102,7 @@ describe('observability against @bymax-one/nest-core', () => {
         'bymax_auth_mfa_verifications_total{plane="dashboard",outcome="invalid"} 1'
       )
       expect(text).toContain('bymax_auth_bruteforce_lockouts_total 1')
+      expect(text).toContain('bymax_auth_tenant_refusals_total{reason="suspended_observed"} 2')
     }
   })
 
@@ -114,7 +122,8 @@ describe('observability against @bymax-one/nest-core', () => {
       samples.map((line) => /outcome="([^"]*)"/.exec(line)?.[1]).filter(Boolean)
     )
 
-    expect(samples).toHaveLength(2 * (5 + 4 + 3) + 1)
+    // One lockout sample and seven tenant-refusal reasons.
+    expect(samples).toHaveLength(2 * (5 + 4 + 3) + 1 + 7)
     expect([...planes].sort()).toEqual(['dashboard', 'platform'])
     expect([...outcomes].sort()).toEqual(
       [

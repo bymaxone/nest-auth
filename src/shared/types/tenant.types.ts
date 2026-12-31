@@ -21,7 +21,7 @@ export interface AuthTenantClient {
   status: TenantStatus
   /** ISO-8601 instant. */
   createdAt: string
-  /** ISO-8601 instant of the last suspension, `null` when the tenant was never suspended. */
+  /** ISO-8601 instant of the suspension, `null` unless the tenant is suspended, or pending deletion after being suspended. */
   suspendedAt: string | null
   /** ISO-8601 instant at which a scheduled deletion becomes due, `null` unless `status` is `pending_deletion`. */
   deletionScheduledFor: string | null

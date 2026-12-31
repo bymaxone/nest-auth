@@ -17,6 +17,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -43,6 +44,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -57,6 +59,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -73,6 +76,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval"
@@ -87,6 +91,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval"
@@ -97,7 +102,7 @@
       "401": ["auth.token_invalid"]
     },
     "GET /oauth/:provider": {
-      "400": ["auth.invalid_invitation_token", "auth.validation"],
+      "400": ["auth.invalid_invitation_token", "auth.oauth_origin_not_allowed", "auth.validation"],
       "401": ["auth.oauth_failed"],
       "429": ["auth.too_many_requests"]
     },
@@ -107,6 +112,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.forbidden",
@@ -116,6 +122,11 @@
         "auth.workspace_limit_reached"
       ],
       "409": ["auth.oauth_email_mismatch"],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /oauth/handoff": {
+      "400": ["auth.validation"],
+      "401": ["auth.oauth_failed"],
       "429": ["auth.too_many_requests"]
     },
     "GET /platform/me": {
@@ -134,11 +145,16 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval"
       ],
       "429": ["auth.too_many_requests"]
+    },
+    "GET /tenants/probe": {
+      "429": ["auth.too_many_requests"],
+      "503": ["auth.tenant_registry_unavailable"]
     },
     "GET /workspaces": {
       "400": ["auth.validation"],
@@ -146,6 +162,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval"
@@ -158,6 +175,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -174,6 +192,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -190,6 +209,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -206,6 +226,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -222,6 +243,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -236,6 +258,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -254,6 +277,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -272,14 +296,38 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.forbidden",
+        "auth.insufficient_workspace_role",
         "auth.pending_approval",
         "auth.reauthentication_required",
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": [
+        "auth.account_state_conflict",
+        "auth.last_owner",
+        "auth.workspace_pending_deletion",
+        "auth.workspace_status_conflict"
+      ],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /account/delete/cancel": {
+      "400": ["auth.mfa_not_enabled", "auth.validation"],
+      "401": ["auth.invalid_credentials", "auth.mfa_invalid_code", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.mfa_required",
+        "auth.pending_approval",
         "auth.untrusted_origin"
       ],
-      "409": ["auth.last_owner"],
+      "409": ["auth.account_state_conflict", "auth.mfa_state_conflict"],
       "415": ["auth.validation"],
       "429": ["auth.account_locked", "auth.too_many_requests"]
     },
@@ -289,9 +337,11 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
+        "auth.reauthentication_required",
         "auth.untrusted_origin"
       ],
       "409": ["auth.email_already_exists"],
@@ -303,6 +353,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.pending_approval",
         "auth.untrusted_origin"
@@ -316,6 +367,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -332,6 +384,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_role",
@@ -354,6 +407,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_role",
@@ -369,6 +423,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -388,6 +443,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.pending_approval",
         "auth.untrusted_origin"
@@ -402,6 +458,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -417,6 +474,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -432,6 +490,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -448,6 +507,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -470,6 +530,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -486,6 +547,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -513,6 +575,25 @@
       "403": ["auth.untrusted_origin"],
       "415": ["auth.validation"],
       "429": ["auth.too_many_requests"]
+    },
+    "POST /password/set": {
+      "400": ["auth.password_compromised", "auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_pending_deletion",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.reauthentication_required",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.session_not_found"],
+      "409": ["auth.password_already_set"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"],
+      "501": ["auth.feature_not_configured"]
     },
     "POST /password/verify-otp": {
       "400": ["auth.password_reset_token_invalid", "auth.validation"],
@@ -653,6 +734,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -679,6 +761,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.pending_approval",
@@ -700,6 +783,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.forbidden",
@@ -716,6 +800,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -734,6 +819,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -752,6 +838,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -770,6 +857,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -788,6 +876,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -796,7 +885,7 @@
         "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
-      "409": ["auth.workspace_pending_deletion"],
+      "409": ["auth.workspace_pending_deletion", "auth.workspace_status_conflict"],
       "415": ["auth.validation"],
       "429": ["auth.too_many_requests"]
     },
@@ -806,6 +895,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -815,7 +905,7 @@
         "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
-      "409": ["auth.workspace_pending_deletion"],
+      "409": ["auth.workspace_pending_deletion", "auth.workspace_status_conflict"],
       "415": ["auth.validation"],
       "429": ["auth.account_locked", "auth.too_many_requests"]
     },
@@ -825,6 +915,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -843,6 +934,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
@@ -862,6 +954,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.forbidden",
@@ -891,6 +984,7 @@
       "403": [
         "auth.account_banned",
         "auth.account_inactive",
+        "auth.account_pending_deletion",
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.mfa_required",

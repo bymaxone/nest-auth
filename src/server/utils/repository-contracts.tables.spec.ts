@@ -60,7 +60,9 @@ const USER = {
     oauthProvider: '~string',
     oauthProviderId: '~string',
     lastLoginAt: '~date',
-    createdAt: '~date'
+    createdAt: '~date',
+    deletionScheduledAt: 'date|null?',
+    deletionStartedAt: 'date|null?'
   },
   nested: {}
 }
@@ -122,6 +124,8 @@ const AUDIT_EVENT = {
     type: 'string',
     at: 'string',
     actorUserId: '~id',
+    actorPlane: 'string?',
+    actorId: 'string?',
     email: 'string?',
     role: 'string?',
     userId: '~id',

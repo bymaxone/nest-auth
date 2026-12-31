@@ -5,7 +5,6 @@ import type { RegisterResult } from '../../shared/types/auth-result.types'
 import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -15,11 +14,7 @@ import { dashboardLockoutSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type {
-  HookContext,
-  IAuthHooks,
-  SessionRevocationReason
-} from '../interfaces/auth-hooks.interface'
+import type { HookContext, SessionRevocationReason } from '../interfaces/auth-hooks.interface'
 import type {
   AuthResult,
   DashboardRefreshResult,
@@ -27,34 +22,35 @@ import type {
 } from '../interfaces/auth-result.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type {
+  AccountView,
   AuthUser,
-  IUserRepository,
-  SafeAuthUser
+  IUserRepository
 } from '../interfaces/user-repository.interface'
 import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { announceLogin, recordLogin } from '../utils/announce-login'
-import { logoutNotice } from '../utils/announce-logout'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { closeLogout, logoutNotice } from '../utils/announce-logout'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
 import { assertMayLogin } from '../utils/login-gate'
 import { readLogoutOwner } from '../utils/logout-owner'
-import { toSafeUser } from '../utils/mfa-safe-user'
+import { toAccountView, toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout } from '../utils/pending-logout'
 import { readEpochThenLoad } from '../utils/read-epoch-then-load'
+import type { AccountEventClient } from '../utils/record-account-event'
 import { removeStoredSession } from '../utils/remove-session'
 import { claimFirstCodeCooldown, resendCooldownKey } from '../utils/resend-cooldown'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
-import { createEmptyHookContext, sanitizeHeaders } from '../utils/sanitize-headers'
+import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
-import { revokeEverySession } from '../utils/session-revocation'
+import { assertRevocableTenant, revokeEverySession } from '../utils/session-revocation'
 import { detached, checked, pinned, PinnedAll } from '../utils/settle'
-import { raiseFirst } from '../utils/settle-writes'
 import { readStampedEpoch } from '../utils/stamped-epoch'
 import { tenantScoped } from '../utils/tenant-scoped'
 import {
@@ -63,33 +59,22 @@ import {
   type VerificationSenderDeps,
   verificationIdentifier
 } from '../utils/verification-code-sender'
+import { finishEmailVerified, recordUnlock } from '../utils/verification-events'
 import { answerVerificationResend } from '../utils/verification-resend'
 import { AccountStatusService } from './account-status.service'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
+import type { RevokeAllSessionsParams } from './revoke-all-sessions-params'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
+
+export type { RevokeAllSessionsParams } from './revoke-all-sessions-params'
 
 /** Minimum response time in ms for anti-enumeration endpoints. */
 const ANTI_ENUM_MIN_MS = 300
-
-/**
- * Names the account whose sessions {@link AuthService.revokeAllSessions} ends.
- *
- * An object for the same reason the five `SessionService` entry points take one: two
- * unconstrained `string`s side by side can be swapped without the compiler noticing, and
- * `revokeAllSessions(user.tenantId, user.id)` compiled, derived an unrelated subject, and
- * returned normally — a "sign out everywhere" reported as done that revoked nothing, or that
- * revoked a colliding account instead.
- */
-export interface RevokeAllSessionsParams {
-  /** Internal user ID whose sessions and access tokens are ending. */
-  userId: string
-  /** Tenant that user belongs to; scopes both the session index and the token epoch. */
-  tenantId: string
-}
 
 /**
  * Core authentication service for dashboard (tenant) users.
@@ -153,7 +138,7 @@ export class AuthService {
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER)
     @Optional()
     private readonly emailProvider: IEmailProvider | null,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(TokenManagerService) private readonly tokenManager: TokenManagerService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
@@ -163,14 +148,21 @@ export class AuthService {
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {
-    this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
+    this.failures = new LoginFailureReporter(bruteForce, hooksRef, options, this.logger, events)
     this.accounts = new AccountCreator(
-      { options, userRepo, hooks, passwordService, logger: this.logger, events },
+      { options, userRepo, hooks: hooksRef, passwordService, logger: this.logger, events },
       (tenantId, email, userId) => this.sendFirstCode(tenantId, email, userId)
     )
     bindAccountCreator(this, this.accounts)
+  }
+
+  private get hooks(): ReturnType<AuthHooksRef['get']> {
+    return this.hooksRef.get()
   }
 
   /**
@@ -278,7 +270,7 @@ export class AuthService {
     )
 
     const safeUser = toSafeUser(newUser)
-    const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
+    const result = await pinned(this.openNewAccount(toAccountView(newUser), ip, userAgent))
 
     await pinned(this.accounts.announceRegistration(safeUser, tenantId, context))
 
@@ -337,18 +329,10 @@ export class AuthService {
 
     const context = this.buildHookContext({ tenantId, email: dto.email, ip, userAgent, req })
 
-    const locked = await pinned(this.bruteForce.isLockedOut(bfIdentifier))
-    if (locked) {
-      logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'dashboard' })
-      const remainingSeconds = await pinned(
-        this.bruteForce.getRemainingLockoutSeconds(bfIdentifier)
-      )
+    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
       await pinned(
-        this.failures.emit({ email: dto.email, tenantId, reason: 'locked_out' }, context)
+        this.failures.refuseLocked(bfIdentifier, { email: dto.email, tenantId }, context)
       )
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, {
-        retryAfterSeconds: remainingSeconds
-      })
     }
 
     if (this.hooks?.beforeLogin) {
@@ -372,17 +356,15 @@ export class AuthService {
     const passwordMatch = await pinned(
       this.passwordService.compare(dto.password, found.passwordHash)
     )
+    const who = { email: dto.email, tenantId, userId: found.id }
     if (!passwordMatch) {
-      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'dashboard' })
-      await pinned(
-        this.failures.record(
-          bfIdentifier,
-          { email: dto.email, tenantId, userId: found.id },
-          context
-        )
-      )
+      // Counted first: an attempt over the limit is answered as locked and logs no refusal. The
+      // reporter writes the refusal line itself, before the appends a refused store can fail.
+      await pinned(this.failures.record(bfIdentifier, who, context, { logRefusal: true }))
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
+    // A correct password found at the limit is refused as a wrong one over the limit is.
+    await pinned(this.failures.admit(bfIdentifier, who, context))
 
     // Read the epoch, then the record, and judge the record: a reset that finished while the
     // password was being compared is in it, and one that finishes later is seen by the session write.
@@ -423,7 +405,7 @@ export class AuthService {
     const safeUser = toSafeUser(user)
     await pinned(recordLogin(this.events, safeUser.id, tenantId, dto.email, ip, userAgent))
     const result = await pinned(
-      this.openSession(safeUser, ip, userAgent, expectedEpoch, {
+      this.openSession(toAccountView(user), ip, userAgent, expectedEpoch, {
         ...CREDENTIAL_PROVED,
         refusedWith: AUTH_ERROR_CODES.INVALID_CREDENTIALS
       })
@@ -492,20 +474,20 @@ export class AuthService {
 
   /** Opens the first session of a new account, reading its epoch at issue; a refusal answers `auth.forbidden`, which `POST /register` declares. */
   private async openNewAccount(
-    safeUser: SafeAuthUser,
+    account: AccountView,
     ip: string,
     userAgent: string
   ): Promise<AuthResult> {
     const epoch = await pinned(
-      this.tokenManager.readEpoch(safeUser.id, safeUser.tenantId, 'dashboard')
+      this.tokenManager.readEpoch(account.id, account.tenantId, 'dashboard')
     )
     const options = { ...CREDENTIAL_PROVED, refusedWith: AUTH_ERROR_CODES.FORBIDDEN }
-    return checked(await this.openSession(safeUser, ip, userAgent, epoch, options))
+    return checked(await this.openSession(account, ip, userAgent, epoch, options))
   }
 
   /** Issues the tokens of a signed-in user and, when sessions are enabled, records the session that holds them. */
   private async openSession(
-    safeUser: SafeAuthUser,
+    account: AccountView,
     ip: string,
     userAgent: string,
     expectedEpoch: number,
@@ -513,14 +495,14 @@ export class AuthService {
   ): Promise<AuthResult> {
     const issuing =
       proof === undefined
-        ? this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch)
-        : this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch, proof)
+        ? this.tokenManager.issueTokens(account, ip, userAgent, expectedEpoch)
+        : this.tokenManager.issueTokens(account, ip, userAgent, expectedEpoch, proof)
     const result = await pinned(issuing)
     if (this.options.sessions.enabled) {
       await pinned(
         this.sessionService.createSession({
-          userId: safeUser.id,
-          tenantId: safeUser.tenantId,
+          userId: account.id,
+          tenantId: account.tenantId,
           rawRefreshToken: result.rawRefreshToken,
           ip,
           userAgent
@@ -586,17 +568,14 @@ export class AuthService {
     }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst([...failures, ...unread])
 
     // The hooks name who was signed out, so they fire only when the session or the marker said who.
-    if (
-      userId !== '' &&
-      (await pinned(
+    const announced = await pinned(
+      closeLogout(notice, [...failures, ...unread], userId !== '', () =>
         settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
-      ))
-    ) {
-      await pinned(notice.completed())
-    }
+      )
+    )
+    await pinned(announced ? notice.completed() : notice.settled())
 
     return userId
   }
@@ -704,7 +683,7 @@ export class AuthService {
     if (!user) {
       // The account is gone. The session record outlived it, so end it rather than hand back
       // a token for a user nobody can look up.
-      await pinned(this.endSessions({ userId, tenantId }, 'account_unavailable'))
+      await pinned(this.endSessions({ userId, tenantId }, 'account_unavailable', { ip, userAgent }))
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
     try {
@@ -714,7 +693,7 @@ export class AuthService {
       // `assertUserNotBlocked` rather than testing `blockedStatuses` inline so there is one
       // definition of "blocked" — the inline version would have to re-implement the
       // case-insensitive comparison, and a second implementation is a second thing to drift.
-      await pinned(this.endSessions({ userId, tenantId }, 'account_unavailable'))
+      await pinned(this.endSessions({ userId, tenantId }, 'account_unavailable', { ip, userAgent }))
       throw err
     }
 
@@ -803,7 +782,7 @@ export class AuthService {
       )
     }
 
-    return checked({ ...result, accessToken: authoritative, user: toSafeUser(user) })
+    return checked({ ...result, accessToken: authoritative, user: toAccountView(user) })
   }
 
   // ---------------------------------------------------------------------------
@@ -838,25 +817,14 @@ export class AuthService {
   /** {@link revokeAllSessions}, with the reason the host is told. */
   private async endSessions(
     { userId, tenantId }: RevokeAllSessionsParams,
-    reason: SessionRevocationReason
+    reason: SessionRevocationReason,
+    client?: AccountEventClient
   ): Promise<void> {
-    // A blank tenant derives `dashboard:0::{userId}` — an index and an epoch nobody writes. Both
-    // operations below would succeed against them and this method would return normally: a
-    // "sign out everywhere" reported as done while every session and access token stayed valid.
-    // Refused at the boundary, because that is where a caller can be wrong.
-    if (tenantId === '') {
-      throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
-        { field: 'tenantId', message: "tenantId is required to revoke a user's sessions" }
-      ])
-    }
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        tenantId,
-        plane: 'dashboard',
-        reason
-      })
-    )
+    assertRevocableTenant(tenantId)
+    const revocation = { userId, tenantId, plane: 'dashboard', reason } as const
+    const { redis, hooks, logger, events } = this
+    const row = await pinned(revokeEverySession(redis, hooks, logger, revocation, events, client))
+    await pinned(row())
   }
 
   // ---------------------------------------------------------------------------
@@ -869,15 +837,15 @@ export class AuthService {
    * @param userId - Subject claim from the verified JWT.
    * @param tenantId - Tenant claim from the same token; scopes the lookup, because a repository
    *   id is unique only within a tenant.
-   * @returns Safe user object (credential fields excluded).
+   * @returns The account without credential fields, plus `hasPassword`.
    * @throws {@link AuthException} with `TOKEN_INVALID` if the user no longer exists.
    */
-  async getMe(userId: string, tenantId: string): Promise<SafeAuthUser> {
+  async getMe(userId: string, tenantId: string): Promise<AccountView> {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
     if (!user) {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
-    return checked(toSafeUser(user))
+    return checked(toAccountView(user))
   }
 
   // ---------------------------------------------------------------------------
@@ -955,7 +923,7 @@ export class AuthService {
     }
 
     const safeUser = toSafeUser(user)
-    const result = await pinned(this.openSession(safeUser, ip, userAgent, expectedEpoch))
+    const result = await pinned(this.openSession(toAccountView(user), ip, userAgent, expectedEpoch))
 
     logEvent(this.logger, 'AUTH_TOKENS_ISSUED', { userId: user.id, tenantId: user.tenantId })
 
@@ -1036,15 +1004,8 @@ export class AuthService {
 
     logEvent(this.logger, 'AUTH_EMAIL_VERIFIED', { userId: user.id, tenantId })
 
-    if (this.hooks?.afterEmailVerified) {
-      const notify = this.hooks.afterEmailVerified.bind(this.hooks)
-      const verified = toSafeUser({ ...user, emailVerified: true }) // as written above
-      runDetached(
-        this.logger,
-        () => notify(verified, { ...createEmptyHookContext(), plane: 'dashboard' }),
-        'afterEmailVerified'
-      )
-    }
+    const { events, hooks, logger } = this
+    await pinned(finishEmailVerified({ events, hooks, logger }, user, tenantId, req))
   }
 
   /**
@@ -1107,6 +1068,7 @@ export class AuthService {
     const identifier = this.lockoutIdentifier(tenantId, normalizeEmail(email))
     await pinned(this.bruteForce.resetFailures(identifier))
     logEvent(this.logger, 'AUTH_ACCOUNT_UNLOCKED', { tenantId })
+    await pinned(recordUnlock(this.events, tenantId, email))
   }
 
   /**
@@ -1221,7 +1183,9 @@ export class AuthService {
   }
 
   private async resolveTenantId(dtoTenantId: string | undefined, req: Request): Promise<string> {
-    return await pinned(resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver))
+    return await pinned(
+      resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
   }
 
   private buildHookContext(opts: {
@@ -1278,7 +1242,7 @@ export class AuthService {
   }
 
   private assertUserNotBlocked(user: AuthUser): void {
-    assertNotBlocked(user.status, this.options.blockedStatuses)
+    assertAccountUsable(user, this.options.blockedStatuses)
   }
 
   private async sendVerificationOtp(

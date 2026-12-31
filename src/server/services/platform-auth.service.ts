@@ -1,10 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
-import {
-  BYMAX_AUTH_HOOKS,
-  BYMAX_AUTH_OPTIONS,
-  GUARDED_PLATFORM_USER_REPOSITORY
-} from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS, GUARDED_PLATFORM_USER_REPOSITORY } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { logoutPendingKey, logoutPendingTtlSeconds } from '../constants/logout-pending'
 import { sessionId } from '../constants/session-id'
@@ -16,7 +12,8 @@ import { AuthException } from '../errors/auth-exception'
 import type {
   HookContext,
   IAuthHooks,
-  SessionRevocationReason
+  SessionRevocationReason,
+  SessionsRevokedEvent
 } from '../interfaces/auth-hooks.interface'
 import type {
   MfaChallengeResult,
@@ -31,23 +28,27 @@ import type {
 } from '../interfaces/platform-user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { logoutNotice, type LogoutNotice } from '../utils/announce-logout'
+import { closeLogout, logoutNotice, type LogoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { readLogoutOwner } from '../utils/logout-owner'
 import { platformUserAsSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout, type LogoutWrites } from '../utils/pending-logout'
 import { isMfaEnrollmentRequired } from '../utils/platform-mfa-policy'
+import type { AccountEventClient } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
 import {
   announceSessionsRevoked,
+  raiseRefusal,
+  recordSessionsRevoked,
   revokeEverySession,
   revokeSparingOne
 } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
-import { raiseFirst, settleAfter, settleTogether, settleWrites } from '../utils/settle-writes'
+import { settleAfter, settleTogether, settleWrites } from '../utils/settle-writes'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
@@ -90,16 +91,17 @@ export class PlatformAuthService {
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
-    // Defaulted, not merely `@Optional()`. This service is exported from the package entry for
-    // consumers driving their own platform routes, so the emitted constructor signature is public
-    // API: a parameter without a default is REQUIRED in the generated `.d.ts`, and every existing
-    // six-argument construction would stop compiling. The default keeps those callers source-
-    // compatible while Nest still injects the provider when one is registered.
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null = null,
+    // Required: the reference answers `null` when the host binds no hooks.
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   // ---------------------------------------------------------------------------
   // Login
@@ -134,12 +136,8 @@ export class PlatformAuthService {
 
     const bfId = this.lockoutIdentifier(dto.email)
 
-    const locked = await pinned(this.bruteForce.isLockedOut(bfId))
-    if (locked) {
-      logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'platform' })
-      const retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfId))
-      await pinned(this.recordFailed(dto.email, 'locked_out', ip, userAgent))
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
+    if (await pinned(this.bruteForce.isLockedOut(bfId))) {
+      await pinned(this.refuseLocked(bfId, dto.email, ip, userAgent))
     }
 
     let admin = await pinned(this.platformUserRepo.findByEmail(dto.email))
@@ -166,6 +164,9 @@ export class PlatformAuthService {
       await pinned(this.refuseCredentials(bfId, dto.email, ip, userAgent, admin.id))
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
+    // A correct password found at the limit is refused as a wrong one over the limit is.
+    const { locked } = await pinned(this.bruteForce.settleSuccess(bfId, { reset: false }))
+    if (locked) await pinned(this.refuseLocked(bfId, dto.email, ip, userAgent))
 
     // The epoch, then the record: a removal that finished while the password was compared is in
     // the record the checks below run on, and one that finishes later is seen by the session write.
@@ -203,7 +204,9 @@ export class PlatformAuthService {
     userAgent: string,
     userId?: string
   ): Promise<void> {
-    const crossed = await pinned(this.bruteForce.recordFailure(bfId))
+    const { crossed, locked } = await pinned(this.bruteForce.settleFailure(bfId))
+    // An attempt over the limit is answered as locked and logs no refusal.
+    if (locked) await pinned(this.refuseLocked(bfId, email, ip, userAgent))
     logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
     // The failure record and the lockout event are both attempted whatever the store answers, and
     // the first refusal is raised after both; started together, two hung appends cost one deadline.
@@ -213,6 +216,23 @@ export class PlatformAuthService {
         this.recordLockout(crossed, email, ip, userAgent, userId)
       ])
     )
+  }
+
+  /**
+   * Answers an attempt on a locked account with `ACCOUNT_LOCKED` and the seconds left. The
+   * pre-check, an attempt over the limit and a correct password found at the limit all end here.
+   */
+  private async refuseLocked(
+    bfId: string,
+    email: string,
+    ip: string,
+    userAgent: string
+  ): Promise<never> {
+    logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'platform' })
+    const retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfId))
+    // `locked_out` names no account, as on the dashboard and for the pre-check.
+    await pinned(this.recordFailed(email, 'locked_out', ip, userAgent))
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
   }
 
   /** Records the lockout once, for the failure that reached the threshold. */
@@ -407,17 +427,18 @@ export class PlatformAuthService {
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst([...failures, ...unread])
 
-    if (
-      userId !== '' &&
-      (await pinned(
+    const announced = await pinned(
+      closeLogout(notice, [...failures, ...unread], userId !== '', () =>
         settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
-      ))
-    ) {
+      )
+    )
+    if (announced) {
       const noted = notice.completed()
       this.emitPlatformLogout(userId)
       await pinned(noted)
+    } else {
+      await pinned(notice.settled())
     }
 
     return userId
@@ -534,7 +555,7 @@ export class PlatformAuthService {
     if (!admin) {
       // The account was deleted while the session outlived it. Clear what is left rather than
       // leaving the freshly rotated records to be rotated again.
-      await pinned(this.endSessions(result.session.userId, 'account_unavailable'))
+      await pinned(this.endUnavailable(result.session.userId, { ip, userAgent }))
       throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
     }
 
@@ -543,7 +564,7 @@ export class PlatformAuthService {
     } catch (err: unknown) {
       // Compensated, not merely refused: the rotation above already minted a live pair, and
       // leaving it would hand back exactly the access this gate exists to end.
-      await pinned(this.endSessions(admin.id, 'account_unavailable'))
+      await pinned(this.endUnavailable(admin.id, { ip, userAgent }))
       throw err
     }
 
@@ -702,12 +723,14 @@ export class PlatformAuthService {
       if (kept === undefined) continue
       const done = await pinned(revokeSparingOne(this.redis, userId, undefined, kept, 'platform'))
       if (done !== null) {
-        announceSessionsRevoked(this.hooks, this.logger, {
+        const event: SessionsRevokedEvent = {
           userId,
           plane: 'platform',
           reason,
           sessionIds: done.revoked
-        })
+        }
+        announceSessionsRevoked(this.hooks, this.logger, event)
+        raiseRefusal(await pinned(recordSessionsRevoked(this.events, event)))
         return
       }
     }
@@ -738,16 +761,32 @@ export class PlatformAuthService {
     }
   }
 
-  /** {@link revokeAllPlatformSessions}, with the reason the host is told. */
-  private async endSessions(userId: string, reason: SessionRevocationReason): Promise<void> {
+  /** Ends the sessions of an account a refresh found unusable, raising the store's refusal of the row. */
+  private async endUnavailable(userId: string, client: AccountEventClient): Promise<void> {
+    await pinned(this.endSessions(userId, 'account_unavailable', client))
+  }
+
+  /**
+   * {@link revokeAllPlatformSessions}, with the reason the host is told. The row is stored once the
+   * sessions are gone, and the event store's refusal of it is raised.
+   */
+  private async endSessions(
+    userId: string,
+    reason: SessionRevocationReason,
+    client?: AccountEventClient
+  ): Promise<void> {
     // The platform plane carries no tenant: its admins are cross-tenant by definition, which
     // is the same asymmetry `userSubject` encodes for every other user-derived key.
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        plane: 'platform',
-        reason
-      })
+    const row = await pinned(
+      revokeEverySession(
+        this.redis,
+        this.hooks,
+        this.logger,
+        { userId, plane: 'platform', reason },
+        this.events,
+        client
+      )
     )
+    await pinned(row())
   }
 }

@@ -55,6 +55,7 @@ export function makeRow(overrides: Partial<AuthApiKey> = {}): AuthApiKey {
 /** Resolved options carrying only what the service-key code reads. */
 export function makeOptions(overrides: Partial<ResolvedOptions['apiKeys']> = {}): ResolvedOptions {
   return {
+    tenants: { mode: 'off' },
     apiKeys: {
       enabled: true,
       pepper: PEPPER,

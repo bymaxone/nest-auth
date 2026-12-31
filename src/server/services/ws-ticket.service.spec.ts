@@ -82,7 +82,11 @@ describe('WsTicketService', () => {
         { provide: AuthRedisService, useValue: mockRedis },
         {
           provide: BYMAX_AUTH_OPTIONS,
-          useValue: { blockedStatuses: ['BANNED', 'SUSPENDED'], platform: mockPlatformOptions }
+          useValue: {
+            blockedStatuses: ['BANNED', 'SUSPENDED'],
+            platform: mockPlatformOptions,
+            tenants: { mode: 'off' }
+          }
         },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: AuthRevocationService, useValue: mockRevocation },
@@ -323,6 +327,22 @@ describe('WsTicketService', () => {
       })
 
       await expect(service.issue(payload())).rejects.toThrow(AuthException)
+      expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
+    })
+
+    it('refuses to mint for an account pending deletion', async () => {
+      mockUserRepo.findById.mockResolvedValue({
+        id: 'user-1',
+        email: 'u@example.com',
+        tenantId: 'tenant-1',
+        role: 'MEMBER',
+        status: 'ACTIVE',
+        deletionScheduledAt: new Date()
+      })
+
+      await expect(service.issue(payload())).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION } }
+      })
       expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
     })
 

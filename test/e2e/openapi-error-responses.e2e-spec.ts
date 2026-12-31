@@ -51,6 +51,7 @@ const DECLARED = (
 
 /** The options every optional controller needs before the module will mount it. */
 const EVERY_FEATURE = {
+  tokenDelivery: 'both' as const,
   platform: { enabled: true },
   workspaces: { enabled: true, roles: { hierarchy: { owner: [] }, ownerRole: 'owner' } },
   invitations: { enabled: true, tokenTtlSeconds: 3_600 },
@@ -59,7 +60,8 @@ const EVERY_FEATURE = {
       clientId: 'test-client-id',
       clientSecret: 'test-client-secret',
       callbackUrl: 'https://app.example.com/auth/oauth/google/callback'
-    }
+    },
+    centralCallback: { enabled: true, allowedHosts: ['app.example.com'] }
   }
 }
 
@@ -262,6 +264,8 @@ describe('OpenAPI error responses (E2E)', () => {
   const CREDENTIAL_IN_PAYLOAD = new Set([
     'GET /oauth/:provider',
     'GET /oauth/:provider/callback',
+    'GET /oauth/handoff',
+    'POST /account/delete/cancel',
     'POST /login',
     'POST /mfa/challenge',
     'POST /oauth/:provider/nonce',

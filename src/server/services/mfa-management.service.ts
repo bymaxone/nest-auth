@@ -9,12 +9,12 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { verifyTotp } from '../crypto/totp'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
@@ -26,19 +26,26 @@ import type {
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { notifyMfaChange } from '../utils/mfa-notify'
 import { assertPlaneTenant } from '../utils/mfa-plane-tenant'
 import { DEFAULT_RECOVERY_CODE_COUNT, generateRecoveryCodes } from '../utils/mfa-recovery-codes'
 import { committedSafeUser, platformUserAsSafeUser, toSafeUser } from '../utils/mfa-safe-user'
 import { decryptMfaSecret } from '../utils/mfa-secret-cipher'
-import { recordAccountEvent } from '../utils/record-account-event'
+import {
+  NO_REQUEST,
+  attemptInOrder,
+  recordAccountEvent,
+  recordAfter,
+  type AccountEventClient
+} from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
-import { revokeEverySession } from '../utils/session-revocation'
+import { revokeEverySession, type RevocationRow } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import type { MfaConfig } from './mfa-challenge.service'
-import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
+import { MfaFlowLockoutService, type MfaFlowPlane } from './mfa-flow-lockout.service'
 import { MfaRecordService } from './mfa-record.service'
 
 /** The plane, account and tenant an MFA change applies to. */
@@ -63,12 +70,17 @@ export class MfaManagementService {
     @Inject(MfaFlowLockoutService) private readonly flowLockout: MfaFlowLockoutService,
     @Inject(MfaRecordService) private readonly records: MfaRecordService,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly emailProvider: IEmailProvider,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks {
+    return this.hooksRef.require()
+  }
 
   /**
    * Disables MFA on a user's account after verifying a current TOTP code.
@@ -125,7 +137,8 @@ export class MfaManagementService {
           this.notifyDisabled('mfa_disabled_notice', user)
           this.fireDisabledHook(scope, user, ip, userAgent)
         },
-        () => this.recordRemoval('mfa_disabled', scope, user, ip, userAgent)
+        () => this.recordRemoval('mfa_disabled', scope, user, ip, userAgent),
+        { ip, userAgent }
       )
     )
   }
@@ -184,7 +197,8 @@ export class MfaManagementService {
 
     if (!user.mfaEnabled) {
       logEvent(this.logger, 'AUTH_MFA_NOTHING_TO_RESET', { plane: context, userId })
-      await pinned(this.endEverySession(scope))
+      const row = await pinned(this.endEverySession(scope, NO_REQUEST))
+      await pinned(row())
       return
     }
 
@@ -198,7 +212,8 @@ export class MfaManagementService {
           // consumer logging the hook cannot mistake a placeholder for a real address.
           this.fireDisabledHook(scope, user, '', '')
         },
-        () => this.recordRemoval('mfa_reset', scope, user, '', '')
+        () => this.recordRemoval('mfa_reset', scope, user, '', ''),
+        NO_REQUEST
       )
     )
   }
@@ -321,29 +336,32 @@ export class MfaManagementService {
     const { userId, context, tenantId } = scope
     const flow = origin === 'regenerateRecoveryCodes' ? 'recovery_codes' : 'disable'
     if (await pinned(this.flowLockout.isLockedOut('disable', context, userId, tenantId))) {
-      logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow })
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
+      this.refuseLocked(context, flow)
     }
     if (!user.mfaSecret) {
       // mfaEnabled is true but mfaSecret is absent — database inconsistency.
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
-    const valid = await pinned(
-      this.records.verifyTotpWithAntiReplay(
-        context,
-        userId,
-        decryptMfaSecret(user.mfaSecret, mfa),
-        code,
-        mfa.totpWindow,
-        tenantId
-      )
+    const secret = decryptMfaSecret(user.mfaSecret, mfa)
+    // A wrong code, a replayed one and a right one tried after the limit are settled against the
+    // counter in the order the verdict needs; the locked answer is the one the early read gives.
+    const verdict = await pinned(
+      this.flowLockout.settleCode('disable', context, userId, tenantId, {
+        valid: verifyTotp(secret, code, mfa.totpWindow),
+        claim: () => this.records.claimTotp(context, userId, code, mfa.totpWindow, tenantId)
+      })
     )
-    if (!valid) {
-      await pinned(this.flowLockout.recordFailure('disable', context, userId, tenantId))
+    if (verdict === 'locked') this.refuseLocked(context, flow)
+    if (verdict === 'wrong') {
       logEvent(this.logger, 'AUTH_MFA_CODE_INVALID', { plane: context, flow })
       throw new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)
     }
-    await pinned(this.flowLockout.reset('disable', context, userId, tenantId))
+  }
+
+  /** Answers a change the counter has locked, whether the read or the settled attempt found it. */
+  private refuseLocked(context: MfaFlowPlane, flow: string): never {
+    logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow })
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
   }
 
   /**
@@ -368,32 +386,35 @@ export class MfaManagementService {
    * @param record - Stores the removal event; runs only for the call that cleared the factor, after
    *   the closing sweep, which a refused or slow append never holds back. A refused sweep still
    *   stores the event, and its refusal is the error the caller gets when both are refused.
+   * @param client - The request's address and agent, stored with each `sessions_revoked` row; empty
+   *   when no request made the call.
    */
   private async removeFactor(
     scope: AccountScope,
     announce: () => void,
-    record: () => Promise<void>
+    record: () => Promise<void>,
+    client: AccountEventClient
   ): Promise<void> {
     const { userId, context, tenantId } = scope
-    await pinned(this.endEverySession(scope))
-    const cleared = await pinned(
-      this.records.transition(context, userId, tenantId, (current) =>
-        current.mfaEnabled ? { mfaEnabled: false, mfaSecret: null, mfaRecoveryCodes: null } : null
+    const rows: RevocationRow[] = [await pinned(this.endEverySession(scope, client))]
+    let cleared = false
+    await pinned(
+      recordAfter(
+        async () => {
+          cleared = await pinned(
+            this.records.transition(context, userId, tenantId, (current) =>
+              current.mfaEnabled
+                ? { mfaEnabled: false, mfaSecret: null, mfaRecoveryCodes: null }
+                : null
+            )
+          )
+          if (!cleared) return
+          announce()
+          rows.push(await pinned(this.endEverySession(scope, client)))
+        },
+        () => attemptInOrder([...(cleared ? [record] : []), ...rows])
       )
     )
-    if (!cleared) return
-    announce()
-    try {
-      await pinned(this.endEverySession(scope))
-    } catch (error: unknown) {
-      try {
-        await pinned(record())
-      } catch {
-        // The sweep's refusal outranks the append's.
-      }
-      throw error
-    }
-    await pinned(record())
   }
 
   /** Records the removal of the factor after the closing session sweep, so a refusal in required mode leaves it removed. */
@@ -416,14 +437,26 @@ export class MfaManagementService {
   }
 
   /** Ends every session of the account and its access tokens, under the reason `mfa_disabled`. */
-  private async endEverySession({ userId, context, tenantId }: AccountScope): Promise<void> {
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        ...(tenantId === undefined ? {} : { tenantId }),
-        plane: context,
-        reason: 'mfa_disabled'
-      })
+  private async endEverySession(
+    { userId, context, tenantId }: AccountScope,
+    client: AccountEventClient
+  ): Promise<RevocationRow> {
+    return checked(
+      await pinned(
+        revokeEverySession(
+          this.redis,
+          this.hooks,
+          this.logger,
+          {
+            userId,
+            ...(tenantId === undefined ? {} : { tenantId }),
+            plane: context,
+            reason: 'mfa_disabled'
+          },
+          this.events,
+          client
+        )
+      )
     )
   }
 

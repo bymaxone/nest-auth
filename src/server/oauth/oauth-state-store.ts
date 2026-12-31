@@ -7,7 +7,7 @@
  * @layer OAuth
  */
 
-import type { Logger } from '@nestjs/common'
+import type { LoggerService } from '@nestjs/common'
 
 import { sha256, timingSafeCompare } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -21,10 +21,13 @@ import { isStoredOAuthState, type StoredOAuthState } from './oauth-state'
 /** What the state steps read and log through. */
 export interface OAuthStateDeps {
   /** The store the state record lives in. */
-  readonly redis: AuthRedisService
+  readonly redis: Pick<AuthRedisService, 'getdel' | 'setIfAbsent'>
   /** The service's logger, so a line keeps the service's name. */
-  readonly logger: Logger
+  readonly logger: Pick<LoggerService, 'log' | 'warn' | 'error'>
 }
+
+/** A state record that names the origin its flow started on, as the central callback requires. */
+export type CentralOAuthState = StoredOAuthState & { readonly originHost: string }
 
 /**
  * Validates and spends the `state` of a callback.
@@ -36,9 +39,9 @@ export interface OAuthStateDeps {
  * @param provider - The provider named by the callback path.
  * @param state - The `state` query value.
  * @param stateCookie - The `oauth_state` cookie value, or `undefined` when none was sent.
- * @returns The stored record of the flow.
+ * @returns The stored record of the flow, which must not name an origin.
  * @throws `AuthException(OAUTH_FAILED)` for a state that is unbound, missing, unparseable,
- *   malformed or minted for another provider.
+ *   malformed, minted for another provider or written for the central callback.
  */
 export async function consumeState(
   deps: OAuthStateDeps,
@@ -60,6 +63,36 @@ export async function consumeState(
     throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   }
 
+  return checked(await pinned(readBoundState(deps, provider, state, false)))
+}
+
+/**
+ * Consumes the state of a flow whose callback arrives on the central host. That host never held the
+ * `oauth_state` cookie, so none is read here: the handoff proves the browser later. The record must
+ * name the origin the flow started on.
+ *
+ * @param deps - What the step reads and logs through.
+ * @param provider - The provider named in the callback's URL path.
+ * @param state - The `state` query value.
+ * @returns The stored record of the flow, with its origin.
+ * @throws `AuthException(OAUTH_FAILED)` for a state that is missing, unparseable, malformed, minted
+ *   for another provider or written without an origin.
+ */
+export async function consumeCentralState(
+  deps: OAuthStateDeps,
+  provider: string,
+  state: string
+): Promise<CentralOAuthState> {
+  return (await pinned(readBoundState(deps, provider, state, true))) as CentralOAuthState
+}
+
+/** Reads the record and checks that it belongs to this provider and to this half of the flow. */
+async function readBoundState(
+  deps: OAuthStateDeps,
+  provider: string,
+  state: string,
+  central: boolean
+): Promise<StoredOAuthState> {
   const stored = await pinned(readState(deps, state))
 
   // Mix-up defence (RFC 9700 §2.1/§4.4). `provider` here comes from the callback's own URL
@@ -74,6 +107,16 @@ export async function consumeState(
   // a timing side channel to reveal, and a constant-time compare would only imply otherwise.
   if (stored.provider !== provider) {
     logEvent(deps.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'provider_mismatch' })
+    throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+  }
+
+  // The record decides which half of the flow it belongs to; the two never mix.
+  if (central && stored.originHost === undefined) {
+    logEvent(deps.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'origin_missing' })
+    throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+  }
+  if (!central && stored.originHost !== undefined) {
+    logEvent(deps.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'origin_unexpected' })
     throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   }
 

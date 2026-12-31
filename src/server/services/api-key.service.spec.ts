@@ -17,6 +17,7 @@ import {
 } from './__tests__/api-key-fixtures'
 import { apiKeyDigest } from '../crypto/api-key'
 import type { AuthApiKey } from '../interfaces/api-key-repository.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 function build(rows = [makeRow()]): {
   service: ApiKeyService
@@ -25,7 +26,7 @@ function build(rows = [makeRow()]): {
 } {
   const repo = new MemoryApiKeyRepository(rows)
   const clock = new FakeClock()
-  return { service: new ApiKeyService(repo, clock, makeOptions()), repo, clock }
+  return { service: new ApiKeyService(repo, clock, makeOptions(), hooksRefOf(null)), repo, clock }
 }
 
 /**
@@ -116,7 +117,12 @@ describe('ApiKeyService', () => {
     // A configured prefix is used in the key.
     it('uses the configured prefix', async () => {
       const repo = new MemoryApiKeyRepository()
-      const service = new ApiKeyService(repo, new FakeClock(), makeOptions({ prefix: 'svc' }))
+      const service = new ApiKeyService(
+        repo,
+        new FakeClock(),
+        makeOptions({ prefix: 'svc' }),
+        hooksRefOf(null)
+      )
       const { key } = await service.issue({ label: 'a', scopes: ['read'] })
       expect(key.startsWith('svc_')).toBe(true)
     })
@@ -396,7 +402,7 @@ describe('ApiKeyService', () => {
     // A delayed rotation with a longer overlap must not push back the deadline a shorter one set.
     it('keeps the shortest overlap when the repository can limit the expiry atomically', async () => {
       const repo = new LimitingApiKeyRepository([makeRow()])
-      const service = new ApiKeyService(repo, new FakeClock(), makeOptions())
+      const service = new ApiKeyService(repo, new FakeClock(), makeOptions(), hooksRefOf(null))
 
       const expiresAt = await rotateLongThenShort(repo, service)
 
@@ -409,7 +415,7 @@ describe('ApiKeyService', () => {
     // rotation, and the interleaving above is the documented gap.
     it('falls back to setExpiry when the repository has no limitExpiry', async () => {
       const repo = new MemoryApiKeyRepository([makeRow()])
-      const service = new ApiKeyService(repo, new FakeClock(), makeOptions())
+      const service = new ApiKeyService(repo, new FakeClock(), makeOptions(), hooksRefOf(null))
 
       await service.rotate(KEY_ID, { overlapSeconds: 3600 })
 
@@ -421,7 +427,7 @@ describe('ApiKeyService', () => {
     it('never extends an old key that expires sooner than the overlap, with limitExpiry', async () => {
       const sooner = new Date(NOW.getTime() + 60_000)
       const repo = new LimitingApiKeyRepository([makeRow({ expiresAt: sooner })])
-      const service = new ApiKeyService(repo, new FakeClock(), makeOptions())
+      const service = new ApiKeyService(repo, new FakeClock(), makeOptions(), hooksRefOf(null))
 
       await service.rotate(KEY_ID, { overlapSeconds: 3600 })
 

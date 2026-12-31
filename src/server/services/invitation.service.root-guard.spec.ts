@@ -19,6 +19,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 // The test's own copies: the window below replaces a built-in, so nothing inside it may call a live one.
 const define = Object.defineProperty
@@ -70,7 +71,7 @@ async function serviceWith(
         }
       },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-      { provide: BYMAX_AUTH_HOOKS, useValue: null },
+      hooksRefProvider(null),
       { provide: PasswordService, useValue: {} },
       { provide: SessionService, useValue: {} },
       { provide: TokenManagerService, useValue: {} },

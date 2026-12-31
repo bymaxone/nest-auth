@@ -10,7 +10,6 @@
 
 import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-
 import {
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
@@ -24,6 +23,7 @@ import type { LiveSessionParams } from '../index'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { describeChannelStatus } from '../utils/describe-error'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const expectErrorEvent = (...args: DropFirst<Parameters<typeof expectEvent>>) =>
   expectEvent(Logger.prototype.error as jest.Mock, ...args)
@@ -122,7 +122,7 @@ async function buildModule(hooksValue: unknown = mockHooks): Promise<SessionServ
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-      { provide: BYMAX_AUTH_HOOKS, useValue: hooksValue }
+      hooksRefProvider(hooksValue as never)
     ]
   }).compile()
 

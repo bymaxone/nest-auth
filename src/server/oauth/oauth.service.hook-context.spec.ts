@@ -20,6 +20,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const AUTH_USER = {
   id: 'user-1',
@@ -114,7 +115,7 @@ describe('OAuthService — the context the redirect flow gives onOAuthLogin', ()
         OAuthService,
         { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+        hooksRefProvider(mockHooks),
         { provide: AuthRedisService, useValue: mockRedis },
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: SessionService, useValue: mockSessionService },

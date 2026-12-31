@@ -1048,15 +1048,15 @@ describe('createAuthFetch — refresh failure paths', () => {
     warn.mockRestore()
   })
 
-  // 403 on this route is overloaded, so the CODE decides. `AuthService.refresh` revokes every
-  // session for the user before rethrowing a blocked-account status, so by the time one of these
-  // reaches the client there is nothing left to refresh — treating it as retryable would leave a
-  // signed-out user staring at failures with no redirect.
+  // 403 on this route is overloaded, so the CODE decides. A blocked account's sessions are revoked
+  // before the status reaches the client: retrying would leave a signed-out user with no redirect.
   it.each([
     ['suspended', 'auth.account_suspended'],
+    ['pending deletion', 'auth.account_pending_deletion'],
     ['banned', 'auth.account_banned'],
     ['inactive', 'auth.account_inactive'],
-    ['awaiting approval', 'auth.pending_approval']
+    ['awaiting approval', 'auth.pending_approval'],
+    ['unverified', 'auth.email_not_verified']
   ])('ends the session on a 403 for an account that is %s', async (_why, code) => {
     const spy = installFetchSpy()
     spy.mockResolvedValueOnce(makeResponse(401))
@@ -1187,7 +1187,7 @@ describe('createAuthFetch — timeout and abort', () => {
     })
 
     const controller = new AbortController()
-    const authFetch = createAuthFetch({ timeout: 5000 })
+    const authFetch = createAuthFetch({ timeout: 30_000 })
     const promise = authFetch('/api/slow', { signal: controller.signal })
 
     controller.abort()
@@ -1233,7 +1233,7 @@ describe('createAuthFetch — timeout and abort', () => {
     const controller = new AbortController()
     controller.abort() // pre-abort BEFORE the call
 
-    const authFetch = createAuthFetch({ timeout: 5000 })
+    const authFetch = createAuthFetch({ timeout: 30_000 })
     await expect(authFetch('/api/slow', { signal: controller.signal })).rejects.toThrow('Aborted')
   })
 

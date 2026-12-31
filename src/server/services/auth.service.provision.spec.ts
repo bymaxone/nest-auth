@@ -9,6 +9,7 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { provisionerOf } from '../utils/account-creator'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const INPUT = { email: ' New@Example.com ', name: 'New User', tenantId: 't1' }
 
@@ -51,7 +52,7 @@ function build(
     resolved,
     userRepo as never,
     null,
-    hooks as never,
+    hooksRefOf(hooks),
     passwords as never,
     tokens as never,
     {} as never,
@@ -212,7 +213,7 @@ describe('provisionerOf(AuthService).provisionAccount', () => {
         create: jest.fn((d) => Promise.resolve(stored(d)))
       } as never,
       null,
-      null,
+      hooksRefOf(null),
       {} as never,
       {} as never,
       {} as never,

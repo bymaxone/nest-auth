@@ -17,6 +17,7 @@ import { AuthService } from './auth.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const OLD = 'scrypt:salt:old'
 const NEW = 'scrypt:salt:new'
@@ -52,7 +53,8 @@ function passwordStub(compare: (hash: string) => Promise<boolean>) {
 function bruteForceStub() {
   return {
     isLockedOut: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(undefined),
+    settleFailure: jest.fn().mockResolvedValue({ crossed: false, locked: false }),
+    settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
     resetFailures: jest.fn().mockResolvedValue(undefined),
     getRemainingLockoutSeconds: jest.fn().mockResolvedValue(0)
   }
@@ -111,7 +113,7 @@ function build(
     options,
     userRepo as never,
     null,
-    null as never,
+    hooksRefOf(null),
     passwords as never,
     tokens as never,
     bruteForce as never,
@@ -184,7 +186,7 @@ describe('AuthService.login against a reset in flight', () => {
     )
 
     expect(tokens.issueTokens).not.toHaveBeenCalled()
-    expect(bruteForce.recordFailure).not.toHaveBeenCalled()
+    expect(bruteForce.settleFailure).not.toHaveBeenCalled()
   })
 
   /**
@@ -221,7 +223,7 @@ describe('AuthService.login against a reset in flight', () => {
     )
 
     expect(tokens.issueTokens).not.toHaveBeenCalled()
-    expect(bruteForce.recordFailure).not.toHaveBeenCalled()
+    expect(bruteForce.settleFailure).not.toHaveBeenCalled()
   })
 
   /**

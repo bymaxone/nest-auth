@@ -12,6 +12,7 @@ import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const FAMILY = '4d6e1c2a-8b3f-4a5e-9c7d-0e1f2a3b4c5d'
 const redis = {
@@ -44,6 +45,7 @@ const USER = {
   tenantId: 'tenant-1',
   emailVerified: true,
   mfaEnabled: false,
+  hasPassword: true,
   lastLoginAt: null,
   createdAt: new Date('2026-01-01')
 }
@@ -87,7 +89,7 @@ describe('TokenManagerService epoch read and refused write', () => {
         { provide: JwtService, useValue: { sign: jest.fn().mockReturnValue('jwt') } },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: AuthRedisService, useValue: redis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(TokenManagerService)

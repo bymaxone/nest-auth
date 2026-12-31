@@ -31,6 +31,8 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -75,10 +77,11 @@ const mockTokenManager = {
   issueTokens: jest.fn(),
   issuePlatformTokens: jest.fn()
 }
+const mockSessions = { createSession: jest.fn(), revokeSession: jest.fn() }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  resetFailures: jest.fn(),
+  ...settleMocks()
 }
 const mockOptions = {
   jwt: { secret: JWT_SECRET },
@@ -121,7 +124,7 @@ describe('MfaService.challenge — the login and failure records', () => {
     mockRedis.setIfAbsent.mockResolvedValue(true)
     mockRedis.setnx.mockResolvedValue(true)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockTokenManager.consumeMfaTempToken.mockResolvedValue(true)
     settleEvent.mockResolvedValue(undefined)
     mockTokenManager.issueTokens.mockResolvedValue({ rawRefreshToken: 'r', accessToken: 'a' })
@@ -146,12 +149,9 @@ describe('MfaService.challenge — the login and failure records', () => {
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: BruteForceService, useValue: mockBruteForce },
         { provide: PasswordService, useValue: { hash: jest.fn(), compare: jest.fn() } },
-        {
-          provide: SessionService,
-          useValue: { createSession: jest.fn(), revokeSession: jest.fn() }
-        },
+        { provide: SessionService, useValue: mockSessions },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+        hooksRefProvider({}),
         { provide: AuthEventsRecorder, useValue: recorder }
       ]
     }).compile()
@@ -252,7 +252,7 @@ describe('MfaService.challenge — the login and failure records', () => {
     const error = await refusalOf(service.challenge('temp.jwt', '000000', 'ip', 'ua'))
 
     expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
-    expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+    expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
     expect(logged).toHaveBeenCalledWith(expect.objectContaining({ event: 'AUTH_MFA_CODE_INVALID' }))
     expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
   })
@@ -307,5 +307,20 @@ describe('MfaService.challenge — the login and failure records', () => {
 
     expect(settleEvent).not.toHaveBeenCalled()
     expect(mockTokenManager.issueTokens).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the session store answers 503 for a valid code, because the row of an eviction was refused.
+  // Expected: the challenge raises that 503 and the caller gets no tokens.
+  it('raises the 503 of a refused session instead of returning tokens', async () => {
+    const { base32 } = generateTotpSecret()
+    arrange('dashboard', base32)
+    const refusal = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+    mockSessions.createSession.mockRejectedValue(refusal)
+
+    await expect(service.challenge('temp.jwt', validCode(base32), '1.2.3.4', 'ua')).rejects.toBe(
+      refusal
+    )
+
+    expect(mockSessions.createSession).toHaveBeenCalledTimes(1)
   })
 })

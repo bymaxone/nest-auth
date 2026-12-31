@@ -164,6 +164,31 @@ export const SUCCESS_RESPONSES: ReadonlyMap<string, Readonly<Record<string, obje
       '304': { description: 'The caller already holds the current value (`If-None-Match`).' }
     }
   ],
+  [
+    'TenantProbeController.probe',
+    json('200', 'Whether a tenant owns the host, whatever its status.', {
+      type: 'object',
+      required: ['exists'],
+      properties: { exists: { type: 'boolean' } }
+    })
+  ],
+  [
+    'AccountDeletionController.deleteAccount',
+    {
+      '204': { description: 'The account was deleted at once (`accountDeletion.graceDays` is 0).' },
+      ...json('202', 'The deletion is scheduled; every session has ended.', {
+        type: 'object',
+        required: ['deleteAfter'],
+        properties: {
+          deleteAfter: {
+            type: 'string',
+            format: 'date-time',
+            description: 'When the deletion becomes final unless it is cancelled before.'
+          }
+        }
+      })
+    }
+  ],
   ['PasswordResetController.forgotPassword', delivery],
   ['PasswordResetController.resendOtp', delivery],
   [

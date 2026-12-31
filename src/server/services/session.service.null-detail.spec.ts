@@ -17,6 +17,7 @@ import { sha256 } from '../crypto/secure-token'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { parseStoredDetail } from '../utils/session-detail'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const OLD = sha256('null-detail-old')
 const NEW = sha256('null-detail-new')
@@ -45,7 +46,7 @@ async function build(): Promise<SessionService> {
       { provide: AuthRedisService, useValue: redis },
       { provide: BYMAX_AUTH_OPTIONS, useValue: options },
       { provide: GUARDED_USER_REPOSITORY, useValue: { findById: jest.fn() } },
-      { provide: BYMAX_AUTH_HOOKS, useValue: { onSessionEvicted: jest.fn() } }
+      hooksRefProvider({ onSessionEvicted: jest.fn() })
     ]
   }).compile()
   return module.get(SessionService)

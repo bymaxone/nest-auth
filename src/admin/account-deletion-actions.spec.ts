@@ -14,115 +14,28 @@ import { otpRecordSubject } from '../server/constants/tenant-email-subjects'
 import { createInMemoryUserDirectoryStore } from '../testing/in-memory-user-directory-store'
 import { AccountDeletionActions } from './account-deletion-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
+import {
+  DASH,
+  HIERARCHY,
+  HMAC_KEY,
+  OTHER_HOLDER,
+  OWNER,
+  PLATFORM,
+  REF,
+  SYSTEM,
+  wire,
+  type Setup,
+  code,
+  codeOf,
+  row
+} from './__tests__/account-deletion.fixtures'
 
-const HIERARCHY = { OWNER: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] }
-const DASH = { plane: 'dashboard', userId: 'a1', role: 'ADMIN', tenantId: 't1' } as const
-const OWNER = { plane: 'dashboard', userId: 'o1', role: 'OWNER', tenantId: 't1' } as const
-const PLATFORM = { plane: 'platform', userId: 'p1', role: 'SUPER' } as const
-const SYSTEM = { system: true, name: 'cleanup-job' } as const
-const REF = { tenantId: 't1', userId: 'u1' }
-const HMAC_KEY = 'k'.repeat(32)
-
-function row(over: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    id: 'u1',
-    tenantId: 't1',
-    email: 'Ann@Example.com',
-    name: 'Ann',
-    role: 'MEMBER',
-    status: 'active',
-    emailVerified: true,
-    mfaEnabled: false,
-    oauthProvider: null,
-    lastLoginAt: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    passwordHash: 'hash',
-    mfaSecret: 'secret',
-    mfaRecoveryCodes: ['code'],
-    ...over
-  }
-}
-
-/** The directory's answer to the holders of the protected role: one other active holder. */
-const OTHER_HOLDER = { items: [row({ id: 'o2', role: 'OWNER' })], nextCursor: null }
-
-/** What a step that has nothing to answer resolves to. */
-const DONE = Promise.resolve()
-
-interface Setup {
-  found?: Record<string, unknown> | null
-  /** A method set to `undefined` is one the host's directory does not implement. */
-  directory?:
-    { [K in keyof IUserDirectoryRepository]?: IUserDirectoryRepository[K] | undefined } | null
-  hooks?: Record<string, unknown> | null
-  workspaces?: boolean
-  mfa?: boolean
-}
-
-/** Every effect pushes its name, so a test reads the order the removal ran in. */
-function build(setup: Setup = {}) {
-  const events: AdminAuditEvent[] = []
-  const calls: string[] = []
-  const note =
-    <T>(name: string, value: T) =>
-    (): T => {
-      calls.push(name)
-      return value
-    }
-  const runner = new AdminAuditRunner({
-    onAdminAction: (e: AdminAuditEvent): void => void events.push(e)
-  })
-  const directory =
-    setup.directory === null
-      ? undefined
-      : ({
-          list: jest.fn().mockResolvedValue(OTHER_HOLDER),
-          deleteGuarded: jest.fn().mockImplementation(note('delete', 'ok')),
-          ...setup.directory
-        } as Partial<IUserDirectoryRepository> as IUserDirectoryRepository)
-  const step = (name: string, value: unknown = Promise.resolve()): jest.Mock =>
-    jest.fn().mockImplementation(note(name, value))
-  const removal = {
-    revokeSessions: step('revoke'),
-    logDeleted: step('log', undefined),
-    withdrawInvitation: step('invitation', Promise.resolve(false))
-  }
-  const accountStatus = { invalidate: step('status', DONE) }
-  const otp = { invalidate: step('otp') }
-  const memberships = { removeAllForUser: step('memberships', Promise.resolve([])) }
-  const mfa = { discardSetup: step('mfa') }
-  const users = {
-    findById: jest.fn().mockResolvedValue(setup.found === undefined ? row() : setup.found)
-  }
-  const actions = new AccountDeletionActions(
-    runner,
-    removal as never,
-    accountStatus as never,
-    otp.invalidate as never,
-    { roles: { hierarchy: HIERARCHY }, blockedStatuses: ['BANNED'], hmacKey: HMAC_KEY } as never,
-    users as never,
-    'OWNER',
-    { active: 'active', suspended: 'suspended' },
-    (setup.hooks ?? {}) as never,
-    setup.workspaces === false ? undefined : (memberships as never),
-    setup.mfa === false ? undefined : (mfa as never),
-    directory
+const build = (setup: Setup = {}) =>
+  wire(
+    (onAdminAction, rest) =>
+      new AccountDeletionActions(new AdminAuditRunner({ onAdminAction }), ...rest),
+    setup
   )
-  return { actions, events, calls, removal, accountStatus, otp, memberships, mfa, users, directory }
-}
-
-async function code(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise
-  } catch (error) {
-    return error instanceof AuthException ? codeOf(error.getResponse()) : error
-  }
-  return undefined
-}
-
-function codeOf(response: unknown): unknown {
-  return (response as { error?: { code?: string } } | undefined)?.error?.code
-}
 
 describe('deleteUser order', () => {
   // Scenario: an administrator removes a member of its tenant. Expected: memberships, sessions, library records, the row, then the status cache again.
@@ -140,7 +53,9 @@ describe('deleteUser order', () => {
       'delete',
       'revoke',
       'status',
-      'log'
+      'log',
+      'row',
+      'row'
     ])
     expect(s.directory?.deleteGuarded).toHaveBeenCalledWith({
       tenantId: 't1',
@@ -205,7 +120,9 @@ describe('deleteUser order', () => {
       'delete',
       'revoke',
       'status',
-      'log'
+      'log',
+      'row',
+      'row'
     ])
   })
 
@@ -428,7 +345,7 @@ describe('deleteUser last holder of the protected role', () => {
     const deleteGuarded = jest.fn().mockResolvedValue(answer)
     const s = build({ directory: { deleteGuarded }, hooks: { afterAccountDeletion: after } })
     expect(await code(s.actions.deleteUser(REF, DASH))).toBe(expected)
-    expect(s.calls.at(-1)).toBe('status')
+    expect(s.calls.slice(-2)).toEqual(['status', 'row'])
     expect(s.calls.filter((c) => c === 'status')).toHaveLength(1)
     await Promise.resolve()
     expect(after).not.toHaveBeenCalled()
@@ -450,22 +367,22 @@ describe('deleteUser after a failure', () => {
     [
       'the MFA record',
       (s) => s.mfa.discardSetup.mockRejectedValueOnce(new Error('x')),
-      ['memberships', 'revoke']
+      ['memberships', 'revoke', 'row']
     ],
     [
       'the one-time codes',
       (s) => s.otp.invalidate.mockRejectedValueOnce(new Error('x')),
-      ['memberships', 'revoke', 'mfa']
+      ['memberships', 'revoke', 'mfa', 'row']
     ],
     [
       'the invitation',
       (s) => s.removal.withdrawInvitation.mockRejectedValueOnce(new Error('x')),
-      ['memberships', 'revoke', 'mfa', 'otp', 'otp']
+      ['memberships', 'revoke', 'mfa', 'otp', 'otp', 'row']
     ],
     [
       'the row',
       (s) => (s.directory?.deleteGuarded as jest.Mock).mockRejectedValueOnce(new Error('x')),
-      ['memberships', 'revoke', 'mfa', 'otp', 'otp', 'invitation', 'status']
+      ['memberships', 'revoke', 'mfa', 'otp', 'otp', 'invitation', 'status', 'row']
     ]
   ]
 
@@ -530,7 +447,7 @@ describe('deleteUser warnings', () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     const s = build()
     s.removal.revokeSessions
-      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(() => Promise.resolve())
       .mockRejectedValueOnce(new Error('secret detail'))
     await s.actions.deleteUser(REF, DASH)
     expect(warn.mock.calls).toEqual([['AUTH_STORE_FAILED session_revocation']])
@@ -668,6 +585,7 @@ describe('concurrent removals', () => {
       arrived += 1
       if (arrived === 2) release()
       await gate
+      return () => Promise.resolve()
     })
     const done = await Promise.allSettled([
       s.actions.deleteUser({ tenantId: 't1', userId: first.id }, PLATFORM),
@@ -690,7 +608,7 @@ describe('deleteUser event of the removal', () => {
     await s.actions.deleteUser(REF, DASH)
     expect(s.removal.logDeleted).toHaveBeenCalledTimes(1)
     expect(s.removal.logDeleted).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
-    expect(s.calls.slice(-2)).toEqual(['status', 'log'])
+    expect(s.calls.slice(-4)).toEqual(['status', 'log', 'row', 'row'])
   })
 
   // Scenario: the event store refuses after the row is gone, as it does in required mode. Expected: the host's hook was told, the audit closes succeeded because the row is gone, and the refusal reaches the caller.
@@ -745,7 +663,7 @@ describe('deleteUser when the directory throws', () => {
       const { s, after } = lost(() => Promise.resolve(gone))
       await expect(s.actions.deleteUser(REF, DASH)).resolves.toBeUndefined()
       expect(s.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
-      expect(s.calls.slice(-2)).toEqual(['status', 'log'])
+      expect(s.calls.slice(-4)).toEqual(['status', 'log', 'row', 'row'])
       await Promise.resolve()
       expect(after).toHaveBeenCalledTimes(1)
     }

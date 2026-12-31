@@ -29,6 +29,8 @@ import {
 import type { SecretField } from './user-directory-mutations'
 import {
   cursorWithoutTenant,
+  idBeforeInstant,
+  tenantAscendingBeyondThreeIds,
   tenantAscending,
   tenantBeforeId,
   tiesInStoredOrder
@@ -223,6 +225,12 @@ const across: Row[] = [
     mutate: afterAcross((page, p) =>
       p.tenantIds === undefined ? { ...page, items: [...page.items].reverse() } : page
     )
+  },
+  {
+    name: 'read.across-tenants-list',
+    why: 'the rows are listed by id before the instant, though the older rows hold the larger ids',
+    message: 'listAcrossTenants must list newest first across the tenants and across the pages',
+    mutate: idBeforeInstant
   }
 ]
 
@@ -256,6 +264,13 @@ const acrossTie: Row[] = [
     message:
       'listAcrossTenants must list accounts that share an instant by id, then by tenant id, each the larger first',
     mutate: tenantBeforeId
+  },
+  {
+    name: 'read.across-tenants-tie',
+    why: 'the tenant tie is broken the other way for every id after the third',
+    message:
+      'listAcrossTenants must list accounts that share an instant by id, then by tenant id, each the larger first',
+    mutate: tenantAscendingBeyondThreeIds
   },
   {
     name: 'read.across-tenants-tie',

@@ -50,7 +50,8 @@ const NOTHING: RegisteredControllers = {
   workspaceAudit: false,
   accountDeletion: false,
   profile: false,
-  capabilities: false
+  capabilities: false,
+  tenantProbe: false
 }
 
 const EVERYTHING: RegisteredControllers = {
@@ -68,7 +69,8 @@ const EVERYTHING: RegisteredControllers = {
   workspaceAudit: true,
   accountDeletion: true,
   profile: true,
-  capabilities: true
+  capabilities: true,
+  tenantProbe: true
 }
 
 /** The public names, written out so a rule that turns public or hidden fails here. */
@@ -152,7 +154,10 @@ describe('AuthCapabilityContributor', () => {
   // public flag present on exactly the public names and absent on the others.
   it('reports every name enabled and marks exactly the public names', () => {
     const options = optionsOf({
-      oauth: { google: GOOGLE },
+      oauth: {
+        google: GOOGLE,
+        centralCallback: { enabled: true, allowedHosts: ['a.example.com'] }
+      },
       workspaces: WORKSPACES,
       apiKeys: API_KEYS
     })
@@ -179,6 +184,7 @@ describe('AuthCapabilityContributor', () => {
       'auth.registration': true,
       'auth.passwordReset': false,
       'auth.oauth': false,
+      'auth.oauth.centralCallback': false,
       'auth.invitations': false,
       'auth.emailChange': false,
       'auth.accountDeletion': false,
@@ -276,6 +282,21 @@ describe('AuthCapabilityContributor', () => {
     expect(withoutInvitations['auth.workspaces']).toBe(true)
     expect(withoutInvitations['auth.workspaces.invitations']).toBe(false)
     expect(both['auth.workspaces.invitations']).toBe(true)
+  })
+
+  // Scenario: the central callback switched on with and without the oauth controller, and off.
+  // Expected: the name is on only when the mode is on and the controller that serves it is mounted.
+  it('turns the central callback on only with the mode on and the oauth controller mounted', () => {
+    const on = optionsOf({
+      oauth: { google: GOOGLE, centralCallback: { enabled: true, allowedHosts: ['a.example.com'] } }
+    })
+    const off = optionsOf({ oauth: { google: GOOGLE, centralCallback: { enabled: false } } })
+    const mounted = { ...NOTHING, oauth: true }
+
+    expect(reportOf(on, mounted)['auth.oauth.centralCallback']).toBe(true)
+    expect(reportOf(on, NOTHING)['auth.oauth.centralCallback']).toBe(false)
+    expect(reportOf(off, mounted)['auth.oauth.centralCallback']).toBe(false)
+    expect(reportOf(optionsOf(), mounted)['auth.oauth.centralCallback']).toBe(false)
   })
 
   // Scenario: the oauth controller with no provider able to finish a flow, then with Google. Expected:

@@ -9,6 +9,7 @@ import type { Request } from 'express'
 
 import { AuthService } from './auth.service'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const REQUEST = { ip: '1.2.3.4', headers: { 'user-agent': 'jest' } } as Partial<Request> as Request
 
@@ -24,7 +25,7 @@ function build(): {
     { hmacKey: 'a'.repeat(64) } as Partial<ResolvedOptions> as ResolvedOptions,
     {} as never,
     null,
-    null,
+    hooksRefOf(null),
     {} as never,
     {} as never,
     { resetFailures } as never,

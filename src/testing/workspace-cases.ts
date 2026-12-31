@@ -273,6 +273,57 @@ async function statusLostCasRace(k: CaseKit): Promise<void> {
   expectEqual((await k.ws.findById(ref))?.status, winner, "the stored status is the winner's")
 }
 
+/**
+ * An operator suspends and reactivates a workspace: no member actor, the audit event carries the
+ * operator, and reactivating stores no schedule. A repeat finds the status already moved. The audit
+ * row is not read back, because the port has no read for it: the kit does not verify that a store
+ * keeps the event's type, `actorPlane`, `actorId` or `reason`.
+ */
+async function statusOperatorRoundTrip(k: CaseKit): Promise<void> {
+  const { ref } = await k.workspace()
+  const operator = { actorPlane: 'platform', actorId: 'operator-1' } as const
+  const suspended = {
+    ...audit.workspace(ref, null),
+    ...operator,
+    type: 'workspace.suspended',
+    reason: 'a reason'
+  } as const
+  const reactivated = {
+    ...audit.workspace(ref, null),
+    ...operator,
+    type: 'workspace.reactivated'
+  } as const
+  const move = (
+    status: 'suspended' | 'active',
+    expectedStatus: 'active' | 'suspended',
+    event: typeof suspended | typeof reactivated
+  ): Promise<string> =>
+    k.ws.updateStatus({ ...ref, status, expectedStatus, deletionScheduledAt: null, audit: event })
+  expectEqual(
+    await move('suspended', 'active', suspended),
+    'ok',
+    'an operator suspends an active workspace'
+  )
+  expectEqual((await k.ws.findById(ref))?.status, 'suspended', 'the workspace is suspended')
+  expectEqual(
+    await move('suspended', 'active', suspended),
+    'status_conflict',
+    'a repeat finds it moved'
+  )
+  expectEqual(await move('active', 'suspended', reactivated), 'ok', 'an operator reactivates it')
+  const found = await k.ws.findById(ref)
+  expectEqual(
+    [found?.status, found?.deletionScheduledAt],
+    ['active', null],
+    'it is active with no schedule'
+  )
+  expectEqual(
+    await move('active', 'suspended', reactivated),
+    'status_conflict',
+    'a second repeat conflicts'
+  )
+}
+
 /** The workspace port's cases. */
 export const workspaceCases: KitCase[] = [
   { name: 'ws.create.active-with-owner', run: createActiveWithOwner },
@@ -290,5 +341,6 @@ export const workspaceCases: KitCase[] = [
   { name: 'ws.status.demoted-actor-actor_changed', run: statusDemotedActor },
   { name: 'ws.status.no-actor-skips-check', run: statusNoActor },
   { name: 'ws.status.missing-not-found', run: statusMissing },
-  { name: 'ws.status.lost-cas-race', run: statusLostCasRace }
+  { name: 'ws.status.lost-cas-race', run: statusLostCasRace },
+  { name: 'ws.status.operator-round-trip', run: statusOperatorRoundTrip }
 ]

@@ -20,6 +20,7 @@ import {
   makeOptions,
   makeRow
 } from './__tests__/api-key-fixtures'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const OTHER_ID = '7d1f0a52-93b4-4c18-8e6a-2b5c9e4f1a03'
 
@@ -39,7 +40,7 @@ function build(options: { hooks?: IAuthHooks | null; repo?: MemoryApiKeyReposito
         }
       : options.hooks
   return {
-    service: new ApiKeyService(repo, new FakeClock(), makeOptions(), hooks),
+    service: new ApiKeyService(repo, new FakeClock(), makeOptions(), hooksRefOf(hooks)),
     repo,
     events
   }

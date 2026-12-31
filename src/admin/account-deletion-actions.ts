@@ -48,6 +48,7 @@ import {
   BYMAX_AUTH_ADMIN_USERS
 } from './admin-options'
 import type { AdminStatuses } from './admin-options'
+import { attemptInOrder, type DeferredStep } from './attempt-in-order'
 import { BYMAX_AUTH_PENDING_CODE_DROP, type PendingCodeDrop } from './pending-code-drop'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 
@@ -121,8 +122,13 @@ export class AccountDeletionActions {
    * only by `deleteGuarded`. The row is not reserved: rolling a reservation back could reactivate an
    * account another administrator suspended.
    * The sessions end again once the row is gone, so `onSessionsRevoked` runs twice and must accept a
-   * repeat. A sign-in that read the row earlier and issues its session after that pass is refused at its
-   * refresh and at the first status check that reads the account (`userStatusCacheTtlSeconds` at most).
+   * repeat. With `events.mode: 'required'` the `sessions_revoked` row of each sweep is stored after the
+   * removal, once `account_deleted` is: a refused row of the first sweep does not stop the removal, and
+   * when the account is gone the first refused row is raised as `auth.service_unavailable` after the
+   * audit closed `succeeded`; a failure of a later step is the error raised, the first sweep's row is
+   * still attempted and no `account_deleted` row is stored. A sign-in that read the row earlier and
+   * issues its session after that pass is refused at its refresh and at the first status check that
+   * reads the account (`userStatusCacheTtlSeconds` at most).
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who may not name itself nor an account whose role includes its own and
@@ -152,13 +158,20 @@ export class AccountDeletionActions {
         await this.assertAllowed(account as NonNullable<Account>, context)
         const row = await this.reauthorize(actor, tenantId, userId)
         await this.assertNotOnlyHolder(directory, row)
-        await this.memberships?.removeAllForUser(tenantId, userId, caller.id, context)
-        await this.removal.revokeSessions({ userId, tenantId })
-        await this.dropLibraryRecords(row)
-        await this.removeRow(actor, directory, row)
-        await this.revokeAfterRemoval(tenantId, userId)
-        await this.dropCachedStatus(tenantId, userId)
-        return this.announce(row, context)
+        const rows: DeferredStep[] = []
+        try {
+          await this.memberships?.removeAllForUser(tenantId, userId, caller.id, context)
+          rows.push(await this.removal.revokeSessions({ userId, tenantId }))
+          await this.dropLibraryRecords(row)
+          await this.removeRow(actor, directory, row)
+          const again = await this.revokeAfterRemoval(tenantId, userId)
+          if (again !== undefined) rows.push(again)
+          await this.dropCachedStatus(tenantId, userId)
+        } catch (error: unknown) {
+          await this.storeRowsAfterFailure(rows)
+          throw error
+        }
+        return this.announce(row, context, rows)
       }
     )
     if (refused !== undefined) throw refused.error
@@ -309,15 +322,32 @@ export class AccountDeletionActions {
   }
 
   /**
+   * Stores the rows of the sweeps that ran before a step failed. The failure being raised is the
+   * caller's error, so a refused row is dropped rather than replacing it.
+   */
+  private async storeRowsAfterFailure(rows: ReadonlyArray<DeferredStep>): Promise<void> {
+    try {
+      await attemptInOrder(rows)
+    } catch {
+      this.logger.warn('AUTH_STORE_FAILED sessions_revoked_row')
+    }
+  }
+
+  /**
    * Ends the sessions once more now that the row is gone: a sign-in that finished between the first
    * revocation and the removal holds a live access token and refresh session of an account that no
-   * longer exists. The account is deleted, so a failure only logs.
+   * longer exists. The account is deleted, so a failed sweep only logs; the step it answers stores the
+   * sweep's row, and its refusal is raised with the others by {@link announce}.
    */
-  private async revokeAfterRemoval(tenantId: string, userId: string): Promise<void> {
+  private async revokeAfterRemoval(
+    tenantId: string,
+    userId: string
+  ): Promise<DeferredStep | undefined> {
     try {
-      await this.removal.revokeSessions({ userId, tenantId })
+      return await this.removal.revokeSessions({ userId, tenantId })
     } catch {
       this.logger.warn('AUTH_STORE_FAILED session_revocation')
+      return undefined
     }
   }
 
@@ -331,13 +361,15 @@ export class AccountDeletionActions {
   }
 
   /**
-   * Tells `afterAccountDeletion` without awaiting it, then logs and records the removal last. A refused
-   * append in `required` mode comes back instead of being raised, so the audit still closes `succeeded`
+   * Tells `afterAccountDeletion` without awaiting it, then stores the `account_deleted` row and after
+   * it the row of each session sweep, attempting all of them. A refused append in `required` mode comes
+   * back instead of being raised, the first refusal of the three, so the audit still closes `succeeded`
    * for a row that is gone, and `deleteUser` raises it once the audit has closed.
    */
   private async announce(
     row: UnlockedRow,
-    context: HookContext
+    context: HookContext,
+    sweeps: ReadonlyArray<DeferredStep>
   ): Promise<{ error: unknown } | undefined> {
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
     if (after !== undefined) {
@@ -351,7 +383,10 @@ export class AccountDeletionActions {
       })()
     }
     try {
-      await this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
+      await attemptInOrder([
+        (): Promise<void> => this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId }),
+        ...sweeps
+      ])
       return undefined
     } catch (error: unknown) {
       return { error }

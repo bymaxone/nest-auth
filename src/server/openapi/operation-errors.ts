@@ -15,178 +15,23 @@
  *
  * @layer OpenAPI
  */
-import { STATUS_CODES } from 'node:http'
-
-import type { ResolvedOptions } from '../config/resolved-options'
-import { AUTH_ERROR_STATUS } from '../errors/auth-error-codes'
 import type { AuthErrorCode } from '../errors/auth-error-codes'
 import type { RegisteredControllers } from './auth-openapi-fragment'
+import type { ErrorSource } from './operation-error-responses'
 
-/** The OpenAPI extension holding the `error.code` values a response can carry. */
-export const ERROR_CODES_EXTENSION = 'x-bymax-error-codes'
-
-/** The response header a refusal that names a wait carries. */
-const RETRY_AFTER_HEADER = 'Retry-After'
-
-/**
- * `Retry-After` as the document declares it: optional, because only a refusal that names a wait
- * sets it (the throttle guard always does; `resend` does for its interval and its ceiling), and a
- * status can also carry codes that name none.
- */
-const RETRY_AFTER_DECLARATION: Readonly<Record<string, unknown>> = {
-  [RETRY_AFTER_HEADER]: {
-    description:
-      'Whole seconds to wait before retrying. Sent when the refusal names a wait; a refusal at ' +
-      'this status that names none omits it.',
-    schema: { type: 'integer', minimum: 1 }
-  }
-}
-
-/** The status the encoding guard answers, which is not the status of the code it carries. */
-const UNSUPPORTED_MEDIA_TYPE = 415
-
-/**
- * A source of error codes that a guard or pipe shares across operations, named once here rather
- * than repeated on every row. Each name stands for route metadata the conformance spec reads back:
- * a row that names one the route does not carry, or omits one it does, fails that spec.
- */
-export type ErrorLayer =
-  /** `TrustedOriginGuard`, on a method that is not safe: `auth.untrusted_origin`. */
-  | 'origin'
-  /** `RequestEncodingGuard`, on a method with a body whose route checks it: `415 auth.validation`. */
-  | 'encoding'
-  /** The validation pipe, on a handler that takes a DTO: `400 auth.validation`. */
-  | 'dto'
-  /** `AuthRateLimitGuard`, on a throttled handler, when `rateLimit.enabled`. */
-  | 'throttle'
-  /** `JwtAuthGuard`. */
-  | 'jwt'
-  /** `JwtPlatformGuard`. */
-  | 'platformJwt'
-  /** `UserStatusGuard`. */
-  | 'accountStatus'
-  /** `WorkspaceGuard`. */
-  | 'workspace'
-
-/** One row of {@link OPERATION_ERRORS}: the shared layers first, then the handler's own codes. */
-export type ErrorSource = ErrorLayer | AuthErrorCode
-
-/**
- * The codes each layer contributes at their catalogue status. `encoding` lists none here because
- * its code is answered at `415`, not at the catalogue status; {@link errorResponses} adds it.
- */
-const LAYER_CODES: Readonly<Record<ErrorLayer, readonly AuthErrorCode[]>> = {
-  origin: ['auth.untrusted_origin'],
-  encoding: [],
-  dto: ['auth.validation'],
-  throttle: ['auth.too_many_requests'],
-  jwt: ['auth.token_invalid'],
-  // The guard reads the administrator's stored status on every request (`platform.checkStatus`) and
-  // refuses an enrolled session that has not cleared its challenge. The enrolment-only refusal is
-  // listed on the routes that do not carry `@AllowMfaEnrollment()`, not here.
-  platformJwt: [
-    'auth.token_invalid',
-    'auth.platform_auth_required',
-    'auth.mfa_required',
-    'auth.account_banned',
-    'auth.account_suspended',
-    'auth.pending_approval',
-    'auth.account_inactive'
-  ],
-  accountStatus: [
-    'auth.token_invalid',
-    'auth.email_not_verified',
-    'auth.account_banned',
-    'auth.account_suspended',
-    'auth.pending_approval',
-    'auth.account_inactive'
-  ],
-  workspace: [
-    'auth.validation',
-    'auth.workspace_not_found',
-    'auth.workspace_pending_deletion',
-    'auth.workspace_suspended',
-    'auth.insufficient_workspace_role'
-  ]
-}
-
-/** Whether a row entry names a layer rather than a code. */
-export function isLayer(source: ErrorSource): source is ErrorLayer {
-  return Object.hasOwn(LAYER_CODES, source)
-}
-
-/** The body the error responses declare: see `BymaxAuthModuleOptions.openapi.errorBodies`. */
-export type ErrorBodies = ResolvedOptions['openapi']['errorBodies']
-
-/** The response objects of one operation, keyed by status. */
-export type ErrorResponses = Readonly<Record<string, Readonly<Record<string, unknown>>>>
-
-/**
- * Builds the error responses of one operation.
- *
- * @param sources - The operation's row of {@link OPERATION_ERRORS}.
- * @param rateLimited - Whether the deployment enabled `rateLimit`; `throttle` adds nothing without it.
- * @param bodies - `'nested'` declares the envelope's schema as each response's `content`; `'none'`
- *   declares no `content`.
- * @returns One response per status, each listing its codes sorted.
- */
-export function errorResponses(
-  sources: readonly ErrorSource[],
-  rateLimited: boolean,
-  bodies: ErrorBodies
-): ErrorResponses {
-  const byStatus = new Map<number, Set<AuthErrorCode>>()
-  const add = (status: number, code: AuthErrorCode): void => {
-    const codes = byStatus.get(status) ?? new Set<AuthErrorCode>()
-    byStatus.set(status, codes.add(code))
-  }
-  for (const source of sources) {
-    if (source === 'encoding') add(UNSUPPORTED_MEDIA_TYPE, 'auth.validation')
-    else if (source === 'throttle' && !rateLimited) continue
-    else
-      for (const code of isLayer(source) ? LAYER_CODES[source] : [source])
-        add(AUTH_ERROR_STATUS[code], code)
-  }
-  const responses: Record<string, Readonly<Record<string, unknown>>> = {}
-  for (const [status, set] of byStatus) {
-    const codes = [...set].sort()
-    responses[String(status)] = {
-      // Every status in the catalogue has a reason phrase; `operation-errors.spec.ts` asserts it.
-      description: `${String(STATUS_CODES[status])}: ${codes.join(', ')}`,
-      [ERROR_CODES_EXTENSION]: codes,
-      ...(set.has('auth.too_many_requests') && { headers: RETRY_AFTER_DECLARATION }),
-      ...(bodies === 'nested' && {
-        content: { 'application/json': { schema: envelopeSchema(codes) } }
-      })
-    }
-  }
-  return responses
-}
-
-/**
- * The schema of the body an error answers with, its `code` restricted to `codes`.
- *
- * @param codes - The codes one status of one operation can carry.
- * @returns An inline schema of the `{ error: { code, message, details } }` envelope.
- */
-export function envelopeSchema(codes: readonly AuthErrorCode[]): Readonly<Record<string, unknown>> {
-  return {
-    type: 'object',
-    required: ['error'],
-    properties: {
-      error: {
-        type: 'object',
-        required: ['code', 'message', 'details'],
-        properties: {
-          code: { type: 'string', enum: codes },
-          message: { type: 'string' },
-          // `null` for most codes; the validation pipe puts the failing fields here.
-          details: { nullable: true }
-        }
-      }
-    }
-  }
-}
+export {
+  ERROR_CODES_EXTENSION,
+  envelopeSchema,
+  errorResponses,
+  isLayer
+} from './operation-error-responses'
+/** The shapes of the error bodies a route declares. */
+export type {
+  ErrorBodies,
+  ErrorLayer,
+  ErrorResponses,
+  ErrorSource
+} from './operation-error-responses'
 
 /**
  * The codes a blocked account answers with, wherever the library checks the account's status. Which
@@ -199,6 +44,13 @@ const BLOCKED: readonly AuthErrorCode[] = [
   'auth.account_inactive'
 ]
 
+/**
+ * The codes a blocked user account answers with: {@link BLOCKED} plus the refusal of an account
+ * whose deletion is scheduled. Platform admins have no scheduled deletion, so the platform routes
+ * keep {@link BLOCKED}.
+ */
+const USER_BLOCKED: readonly AuthErrorCode[] = [...BLOCKED, 'auth.account_pending_deletion']
+
 /** The codes of a step-up re-authentication (`ReauthenticationService`). */
 const REAUTH: readonly AuthErrorCode[] = [
   'auth.reauthentication_required',
@@ -206,24 +58,31 @@ const REAUTH: readonly AuthErrorCode[] = [
   'auth.invalid_credentials'
 ]
 
-/** The codes the MFA record and secret checks share across every MFA operation. */
+/** The codes the MFA record and secret checks answer on the platform plane. */
 const MFA_RECORD: readonly AuthErrorCode[] = [
   'auth.token_invalid',
   ...BLOCKED,
   'auth.mfa_state_conflict'
 ]
 
-/** The codes of disabling MFA or regenerating recovery codes, on either plane. */
-const MFA_MANAGEMENT: readonly AuthErrorCode[] = [
-  ...MFA_RECORD,
+/** The same checks on the user plane, where an account pending deletion is refused as well. */
+const USER_MFA_RECORD: readonly AuthErrorCode[] = [
+  'auth.token_invalid',
+  ...USER_BLOCKED,
+  'auth.mfa_state_conflict'
+]
+
+/** The codes of disabling MFA or regenerating recovery codes, given the plane's record codes. */
+const mfaManagement = (record: readonly AuthErrorCode[]): readonly AuthErrorCode[] => [
+  ...record,
   'auth.mfa_not_enabled',
   'auth.account_locked',
   'auth.mfa_invalid_code'
 ]
 
-/** The codes of an MFA challenge, on either plane. */
-const MFA_CHALLENGE: readonly AuthErrorCode[] = [
-  ...MFA_RECORD,
+/** The codes of an MFA challenge, given the plane's record codes. */
+const mfaChallenge = (record: readonly AuthErrorCode[]): readonly AuthErrorCode[] => [
+  ...record,
   'auth.mfa_temp_token_invalid',
   'auth.account_locked',
   'auth.mfa_not_enabled',
@@ -273,7 +132,7 @@ export const OPERATION_ERRORS: Readonly<
       'throttle',
       'auth.account_locked',
       'auth.invalid_credentials',
-      ...BLOCKED,
+      ...USER_BLOCKED,
       'auth.email_not_verified'
     ],
     'AuthController.logout': ['origin', 'throttle', 'auth.validation'],
@@ -283,7 +142,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.validation',
       'auth.refresh_token_invalid',
       'auth.token_invalid',
-      ...BLOCKED,
+      ...USER_BLOCKED,
       'auth.email_not_verified'
     ],
     'AuthController.me': ['jwt'],
@@ -314,6 +173,19 @@ export const OPERATION_ERRORS: Readonly<
       'auth.session_not_found',
       'auth.password_compromised'
     ],
+    'PasswordResetController.setPassword': [
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      'jwt',
+      'accountStatus',
+      'auth.feature_not_configured',
+      'auth.password_already_set',
+      'auth.reauthentication_required',
+      'auth.session_not_found',
+      'auth.password_compromised'
+    ],
     'PasswordResetController.verifyOtp': [
       'origin',
       'encoding',
@@ -333,7 +205,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'auth.validation',
-      ...MFA_RECORD,
+      ...USER_MFA_RECORD,
       'auth.mfa_already_enabled',
       ...REAUTH,
       'auth.mfa_setup_required'
@@ -346,12 +218,18 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'auth.validation',
-      ...MFA_RECORD,
+      ...USER_MFA_RECORD,
       'auth.mfa_already_enabled',
       'auth.mfa_setup_required',
       'auth.mfa_invalid_code'
     ],
-    'MfaController.challenge': ['origin', 'encoding', 'dto', 'throttle', ...MFA_CHALLENGE],
+    'MfaController.challenge': [
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      ...mfaChallenge(USER_MFA_RECORD)
+    ],
     'MfaController.disable': [
       'origin',
       'encoding',
@@ -360,7 +238,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'auth.validation',
-      ...MFA_MANAGEMENT
+      ...mfaManagement(USER_MFA_RECORD)
     ],
     'MfaController.regenerateRecoveryCodes': [
       'origin',
@@ -370,7 +248,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'auth.validation',
-      ...MFA_MANAGEMENT
+      ...mfaManagement(USER_MFA_RECORD)
     ]
   },
   sessions: {
@@ -407,7 +285,7 @@ export const OPERATION_ERRORS: Readonly<
       'encoding',
       'dto',
       'throttle',
-      ...MFA_CHALLENGE,
+      ...mfaChallenge(MFA_RECORD),
       'auth.platform_auth_required'
     ],
     'PlatformAuthController.me': ['platformJwt'],
@@ -465,7 +343,7 @@ export const OPERATION_ERRORS: Readonly<
       'platformJwt',
       'auth.mfa_enrollment_required',
       'auth.forbidden',
-      ...MFA_MANAGEMENT
+      ...mfaManagement(MFA_RECORD)
     ],
     'PlatformMfaController.regenerateRecoveryCodes': [
       'origin',
@@ -474,7 +352,7 @@ export const OPERATION_ERRORS: Readonly<
       'throttle',
       'platformJwt',
       'auth.mfa_enrollment_required',
-      ...MFA_MANAGEMENT
+      ...mfaManagement(MFA_RECORD)
     ]
   },
   invitations: {
@@ -519,15 +397,40 @@ export const OPERATION_ERRORS: Readonly<
       'auth.account_locked',
       'auth.reauthentication_required',
       'auth.forbidden',
-      'auth.last_owner'
+      'auth.last_owner',
+      'auth.account_state_conflict',
+      'auth.token_invalid',
+      'auth.workspace_suspended',
+      'auth.workspace_not_found',
+      'auth.workspace_pending_deletion',
+      'auth.workspace_status_conflict',
+      'auth.insufficient_workspace_role'
     ],
-    'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus']
+    'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus'],
+    'AccountDeletionController.cancelDeletion': [
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      'auth.invalid_credentials',
+      'auth.account_locked',
+      'auth.mfa_required',
+      'auth.mfa_invalid_code',
+      'auth.mfa_not_enabled',
+      'auth.token_invalid',
+      'auth.account_state_conflict',
+      'auth.mfa_state_conflict',
+      ...BLOCKED
+    ]
   },
   profile: {
     'ProfileController.update': ['origin', 'encoding', 'dto', 'throttle', 'jwt', 'accountStatus']
   },
   capabilities: {
     'CapabilitiesController.describe': ['throttle']
+  },
+  tenantProbe: {
+    'TenantProbeController.probe': ['throttle', 'auth.tenant_registry_unavailable']
   },
   emailChange: {
     'EmailChangeController.requestChange': [
@@ -539,6 +442,7 @@ export const OPERATION_ERRORS: Readonly<
       'accountStatus',
       'auth.invalid_credentials',
       'auth.account_locked',
+      'auth.reauthentication_required',
       'auth.email_already_exists'
     ],
     'EmailChangeController.confirmChange': [
@@ -547,7 +451,7 @@ export const OPERATION_ERRORS: Readonly<
       'dto',
       'throttle',
       'auth.email_change_token_invalid',
-      ...BLOCKED,
+      ...USER_BLOCKED,
       'auth.email_already_exists'
     ],
     'EmailChangeController.cancelChange': ['origin', 'throttle', 'jwt', 'accountStatus'],
@@ -567,6 +471,7 @@ export const OPERATION_ERRORS: Readonly<
       'dto',
       'throttle',
       'auth.oauth_failed',
+      'auth.oauth_origin_not_allowed',
       'auth.invalid_invitation_token'
     ],
     'OAuthController.callback': [
@@ -575,9 +480,10 @@ export const OPERATION_ERRORS: Readonly<
       'auth.oauth_failed',
       'auth.registration_closed',
       'auth.oauth_email_mismatch',
-      ...BLOCKED,
+      ...USER_BLOCKED,
       ...WORKSPACE_ACCEPT
     ],
+    'OAuthController.handoff': ['dto', 'throttle', 'auth.oauth_failed'],
     'OAuthController.nonce': ['origin', 'encoding', 'dto', 'throttle', 'auth.oauth_failed'],
     'OAuthController.token': [
       'origin',
@@ -588,7 +494,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.registration_closed',
       'auth.oauth_email_mismatch',
       'auth.email_not_verified',
-      ...BLOCKED
+      ...USER_BLOCKED
     ]
   },
   workspaces: {
@@ -630,6 +536,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'workspace',
+      'auth.workspace_status_conflict',
       ...REAUTH
     ],
     'WorkspaceController.restore': [
@@ -638,7 +545,8 @@ export const OPERATION_ERRORS: Readonly<
       'throttle',
       'jwt',
       'accountStatus',
-      'workspace'
+      'workspace',
+      'auth.workspace_status_conflict'
     ],
     'WorkspaceController.changeRole': [
       'origin',

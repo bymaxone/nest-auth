@@ -9,6 +9,7 @@
 import {
   AUTH_ACCOUNT_ROUTES,
   AUTH_EMAIL_CHANGE_ROUTES,
+  AUTH_PASSWORD_ROUTES,
   type AccountDeletionStatus,
   type PendingEmailChange,
   type WorkspaceResolution
@@ -25,8 +26,24 @@ import {
 export interface RequestEmailChangeInput {
   /** The address to move to; the server mails the confirmation token there. */
   newEmail: string
-  /** The caller's current password, re-proven. */
-  currentPassword: string
+  /**
+   * The caller's current password, re-proven. Leave it out for an account that has none (it signed
+   * up through a provider): that account proves itself by a recent real sign-in instead.
+   */
+  currentPassword?: string
+}
+
+/** What {@link AccountClient.setPassword} sends. */
+export interface SetPasswordInput {
+  /** The password the account should have, 8 to 128 characters. */
+  newPassword: string
+  /**
+   * The refresh token of the current session, under bearer delivery.
+   *
+   * Sent only when given. Omitted under bearer delivery, the server cannot tell which session to
+   * keep, so it ends every one of them, this one included. Cookie delivery needs none.
+   */
+  refreshToken?: string
 }
 
 /** The account calls of the typed client. */
@@ -37,6 +54,18 @@ export interface AccountClient {
    * Nothing changes until `confirmEmailChange` receives the token mailed to `newEmail`.
    */
   requestEmailChange(input: RequestEmailChangeInput): Promise<void>
+  /**
+   * Gives an account that has no password one, so it can sign in with its address as well as
+   * through its provider. Resolves with nothing (204); every other session of the account ends.
+   *
+   * The caller must have signed in recently: a stale session is refused with 403
+   * `auth.reauthentication_required`, and an account that already has a password with 409
+   * `auth.password_already_set` (change it with `changePassword` instead). A deployment whose user
+   * store cannot set a password conditionally answers 501 `auth.feature_not_configured`.
+   *
+   * @param input - The new password and, under bearer delivery, the current refresh token.
+   */
+  setPassword(input: SetPasswordInput): Promise<void>
   /**
    * Confirms an address change with the 64-character token mailed to the new address. Resolves with
    * nothing (204).
@@ -75,16 +104,35 @@ export interface AccountClient {
    */
   getAccountDeletion(init?: { signal?: AbortSignal }): Promise<AccountDeletionStatus>
   /**
-   * Deletes the signed-in account. Resolves with nothing (204).
+   * Deletes the signed-in account. With `accountDeletion.graceDays` at 0 it is deleted at once and
+   * the call resolves with nothing (204); above 0 it is scheduled (202) and the call resolves with
+   * the date the deletion becomes final unless it is cancelled before.
    *
    * @param input - `password`, for an account that has one; an OAuth-only account sends none.
    *   `workspaces` settles each workspace the caller solely owns: `transfer` hands it to `toUserId`,
    *   `delete` schedules its deletion. Every sole-owned workspace must be named, or the server
    *   answers 409 `auth.last_owner` and changes nothing.
+   * @returns `{ deleteAfter }` (ISO 8601) when the deletion is scheduled; `undefined` when done.
    */
   deleteAccount(input?: {
     password?: string
     workspaces?: readonly WorkspaceResolution[]
+  }): Promise<{ deleteAfter: string } | undefined>
+  /**
+   * Withdraws a scheduled deletion. The account holds no session, so it proves itself: address,
+   * password and, for an account with a second factor, its code. Resolves with nothing (204),
+   * also when nothing was scheduled.
+   *
+   * An account with no password cannot cancel here: it sets one through the password reset, which
+   * works while the deletion is scheduled and opens no session, then calls this.
+   *
+   * @param input - The proof; `tenantId` only where the server's resolver asks for it.
+   */
+  cancelAccountDeletion(input: {
+    email: string
+    password: string
+    mfaCode?: string
+    tenantId?: string
   }): Promise<void>
 }
 
@@ -105,6 +153,7 @@ export function createAccountClient(config: AuthClientConfig): AccountClient {
     expectNoContent(await authFetch(url(path), { method: 'DELETE' }))
   return {
     requestEmailChange: (input) => send(AUTH_EMAIL_CHANGE_ROUTES.request, input),
+    setPassword: (input) => send(AUTH_PASSWORD_ROUTES.setPassword, input),
     confirmEmailChange: (input) => send(AUTH_EMAIL_CHANGE_ROUTES.confirm, input),
     cancelEmailChange: () => cancel(AUTH_EMAIL_CHANGE_ROUTES.cancel),
     resendEmailChange: async () =>
@@ -127,10 +176,18 @@ export function createAccountClient(config: AuthClientConfig): AccountClient {
           signal: init?.signal ?? null
         })
       ),
-    deleteAccount: (input) =>
-      send(AUTH_ACCOUNT_ROUTES.delete, {
-        password: input?.password,
-        workspaces: input?.workspaces
+    deleteAccount: async (input): Promise<{ deleteAfter: string } | undefined> => {
+      const response = await authFetch(url(AUTH_ACCOUNT_ROUTES.delete), {
+        method: 'POST',
+        body: JSON.stringify({ password: input?.password, workspaces: input?.workspaces })
       })
+      // 202 carries the due date of a deletion that waits; 204 is one that happened at once.
+      if (response.status !== 202) {
+        await expectNoContent(response)
+        return undefined
+      }
+      return parseJsonOrThrow<{ deleteAfter: string }>(response)
+    },
+    cancelAccountDeletion: (input) => send(AUTH_ACCOUNT_ROUTES.cancelDeletion, input)
   }
 }

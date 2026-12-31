@@ -17,6 +17,7 @@ import { Logger } from '@nestjs/common'
 import { SessionService } from './session.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const USER = {
   id: 'user-1',
@@ -57,7 +58,7 @@ function build(hooks: Record<string, jest.Mock>, members: string[]): SessionServ
     readSessionOwner: jest.fn().mockResolvedValue({})
   }
   const userRepo = { findById: jest.fn().mockResolvedValue(USER) }
-  return new SessionService(options, userRepo as never, hooks as never, redis as never)
+  return new SessionService(options, userRepo as never, hooksRefOf(hooks), redis as never)
 }
 
 /** Lets the detached tasks run. */

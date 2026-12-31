@@ -19,6 +19,7 @@ export const AUTH_ERROR_CODES = {
   ACCOUNT_INACTIVE: 'auth.account_inactive',
   ACCOUNT_SUSPENDED: 'auth.account_suspended',
   ACCOUNT_BANNED: 'auth.account_banned',
+  ACCOUNT_PENDING_DELETION: 'auth.account_pending_deletion',
   PENDING_APPROVAL: 'auth.pending_approval',
 
   // Tokens and sessions
@@ -100,12 +101,18 @@ export const AUTH_ERROR_CODES = {
    * The client should send the user back through sign-in and retry.
    */
   REAUTHENTICATION_REQUIRED: 'auth.reauthentication_required',
+  /**
+   * The account already has a password, so a first one cannot be set; change it instead. Also
+   * the answer to the loser of two concurrent first-password writes.
+   */
+  PASSWORD_ALREADY_SET: 'auth.password_already_set',
 
   // Invitations
   INVALID_INVITATION_TOKEN: 'auth.invalid_invitation_token',
 
   // OAuth
   OAUTH_FAILED: 'auth.oauth_failed',
+  OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',
   OAUTH_EMAIL_MISMATCH: 'auth.oauth_email_mismatch',
 
   // Platform admin
@@ -130,6 +137,7 @@ export const AUTH_ERROR_CODES = {
   WORKSPACE_LIMIT_REACHED: 'auth.workspace_limit_reached',
   WORKSPACE_PENDING_DELETION: 'auth.workspace_pending_deletion',
   WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
+  WORKSPACE_STATUS_CONFLICT: 'auth.workspace_status_conflict',
 
   /**
    * An unexpected internal failure. Raised only by the server's optional `AuthExceptionFilter`,
@@ -206,6 +214,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.account_inactive': 403,
   'auth.account_suspended': 403,
   'auth.account_banned': 403,
+  'auth.account_pending_deletion': 403,
   'auth.pending_approval': 403,
   'auth.token_expired': 401,
   'auth.token_revoked': 401,
@@ -236,8 +245,10 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.too_many_requests': 429,
   'auth.untrusted_origin': 403,
   'auth.reauthentication_required': 403,
+  'auth.password_already_set': 409,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
+  'auth.oauth_origin_not_allowed': 400,
   'auth.oauth_email_mismatch': 409,
   'auth.platform_auth_required': 401,
   'auth.api_key_invalid': 401,
@@ -256,6 +267,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.workspace_limit_reached': 403,
   'auth.workspace_pending_deletion': 409,
   'auth.workspace_suspended': 403,
+  'auth.workspace_status_conflict': 409,
   'auth.internal': 500,
   'auth.service_unavailable': 503,
   'auth.feature_not_configured': 501,

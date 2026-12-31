@@ -30,6 +30,8 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -97,7 +99,7 @@ const mockTokenManager = {
 }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn()
 }
 const mockPasswordService = { hash: jest.fn(), compare: jest.fn() }
@@ -172,7 +174,7 @@ describe('MfaService — the account handed to the MFA hooks', () => {
     mockUserRepo.updateMfa.mockResolvedValue(undefined)
     mockPlatformUserRepo.updateMfa.mockResolvedValue(undefined)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockBruteForce.resetFailures.mockResolvedValue(undefined)
     mockPasswordService.compare.mockResolvedValue(true)
     mockEmailProvider.sendMfaEnabledNotification.mockResolvedValue(undefined)
@@ -191,7 +193,7 @@ describe('MfaService — the account handed to the MFA hooks', () => {
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: SessionService, useValue: mockSessionService },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+        hooksRefProvider(mockHooks)
       ]
     }).compile()
 

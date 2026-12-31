@@ -16,6 +16,15 @@ export type { CreateUserInput } from './auth-admin.service'
 export { AuthAccountAdminService } from './account-admin.service'
 export type { ListUsersInput } from './account-admin.service'
 export { PlatformAdminService } from './platform-admin.service'
+export { TenantAdminService } from './tenant-admin.service'
+export type { TenantAdminConfig } from './tenant-admin.service'
+export type { TenantListInput } from './tenant-admin-input'
+export type { CreateTenantInput, UpdateTenantInput } from './tenant-admin.actions'
+export type {
+  ScheduleTenantDeletionInput,
+  SuspendTenantInput,
+  TenantIdInput
+} from './tenant-status.actions'
 export type {
   ChangeOwnPasswordInput,
   CreatePlatformAdministratorInput,
@@ -46,7 +55,8 @@ export type {
   AdminUserPage,
   AdminUserSummary,
   RequireReverificationOptions,
-  ReverificationResult
+  ReverificationResult,
+  SessionRevocationInput
 } from './account-admin.types'
 export { AuthEventsAdminService } from './auth-events-admin.service'
 export type {
@@ -59,6 +69,7 @@ export { WorkspaceAdminService } from './workspace-admin.service'
 export type { ListWorkspacesInput, WorkspaceReference } from './workspace-admin.service'
 export type { RawWorkspaceListParams } from './workspace-admin-input'
 export type {
+  AdminWorkspaceChange,
   AdminWorkspaceConfig,
   AdminWorkspaceCounts,
   AdminWorkspaceCountsAcrossTenants,

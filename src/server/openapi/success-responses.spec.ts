@@ -36,6 +36,8 @@ describe('SUCCESS_RESPONSES', () => {
       ['AuthController.register', ['201']],
       ['AuthController.resendVerification', ['200']],
       ['CapabilitiesController.describe', ['200', '304']],
+      ['TenantProbeController.probe', ['200']],
+      ['AccountDeletionController.deleteAccount', ['202', '204']],
       ['PasswordResetController.forgotPassword', ['200']],
       ['PasswordResetController.resendOtp', ['200']],
       ['PasswordResetController.verifyOtp', ['200']]

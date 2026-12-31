@@ -2,7 +2,6 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
@@ -24,16 +23,18 @@ import type {
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
+import { passwordHashOrNull } from '../utils/has-password'
 import { notifyMfaChange } from '../utils/mfa-notify'
 import { assertPlaneTenant } from '../utils/mfa-plane-tenant'
 import { DEFAULT_RECOVERY_CODE_COUNT, generateRecoveryCodes } from '../utils/mfa-recovery-codes'
 import { committedSafeUser } from '../utils/mfa-safe-user'
 import { decryptMfaSecret, encryptMfaSecret } from '../utils/mfa-secret-cipher'
 import { parsePlainRecoveryCodes, parseSetupData, type MfaSetupData } from '../utils/mfa-setup-data'
-import { recordAccountEvent } from '../utils/record-account-event'
+import { attemptInOrder, recordAccountEvent, recordAfter } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
-import { revokeEverySession } from '../utils/session-revocation'
+import { revokeEverySession, type RevocationRow } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { MfaChallengeService } from './mfa-challenge.service'
@@ -124,11 +125,16 @@ export class MfaService {
     @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
     @Inject(SessionService) private readonly sessionService: SessionService,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly emailProvider: IEmailProvider,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks {
+    return this.hooksRef.require()
+  }
 
   // ---------------------------------------------------------------------------
   // Private accessor — options.mfa is guaranteed non-null when service is active
@@ -197,6 +203,8 @@ export class MfaService {
    * @param userId - Internal ID of the user enabling MFA.
    * @param context - Which repository to use: `'dashboard'` (default) or `'platform'`.
    * @param sid - The caller's session (its token's `sid`), for an account with no local password.
+   *   Only the dashboard plane has such an account: a platform administrator must hold a hash, so
+   *   an empty one there is not turned into the recent-sign-in proof.
    * @returns Setup result containing the secret, QR URI, and plain recovery codes.
    * @throws `MFA_ALREADY_ENABLED` if MFA is already active on the account.
    * @throws `MFA_NOT_ENABLED` if `context === 'platform'` and the platform user
@@ -232,13 +240,13 @@ export class MfaService {
     // `verify-enable` means the attacker cannot even obtain a secret they control, at the cost of
     // one prompt for the user.
     //
-    // An account with no local password (provisioned through OAuth) has nothing to re-authenticate
-    // against here, and refusing it would make MFA unreachable for those users. Their credential
-    // is the provider's, which this library cannot re-verify inline.
+    // An account with no local password (provisioned through OAuth) has no password to prove, and
+    // refusing it would make MFA unreachable for those users. Its proof is the session's recent
+    // real sign-in mark, which `sid` names; the provider's credential cannot be re-verified inline.
     const proof = this.reauthentication.assertReauthenticated(
       context,
       userId,
-      user.passwordHash,
+      context === 'dashboard' ? passwordHashOrNull(user) : user.passwordHash,
       password,
       tenantId,
       sid
@@ -379,16 +387,16 @@ export class MfaService {
     // bump a stolen access token keeps clearing every MFA-gated route for its remaining lifetime.
     // Scoped to the caller's plane: the id spaces of the two repositories may collide, and an
     // unscoped revoke would log out the unrelated account sharing the id.
-    await pinned(this.endSessionsOrRecord(user, userId, context, tenantId, ip, userAgent))
-
-    await pinned(this.announceEnabled(user, userId, context, tenantId, ip, userAgent))
+    await pinned(this.endSessionsAndAnnounce(user, userId, context, tenantId, ip, userAgent))
   }
 
   /**
-   * Tells the owner, the host and the event store that the factor is on. The record comes last, so
-   * a refused append in required mode leaves the notice sent and the hook fired.
+   * Ends the account's sessions, then announces the enable. The rows follow the notice and the hook:
+   * the `mfa_enabled` row first, then the `sessions_revoked` row of the sweep, so the event store
+   * never delays them and its first refusal is the one raised. A sweep that fails stores the
+   * `mfa_enabled` row, since a repeat could not, and its own error is the one raised.
    */
-  private async announceEnabled(
+  private async endSessionsAndAnnounce(
     user: AuthUser | AuthPlatformUser,
     userId: string,
     context: 'dashboard' | 'platform',
@@ -396,6 +404,33 @@ export class MfaService {
     ip: string,
     userAgent: string
   ): Promise<void> {
+    const rows: RevocationRow[] = []
+    await pinned(
+      recordAfter(
+        async () => {
+          rows.push(
+            await pinned(this.endSessionsForNewFactor(userId, tenantId, context, ip, userAgent))
+          )
+          this.announceEnabled(user, userId, context, tenantId, ip, userAgent)
+        },
+        () =>
+          attemptInOrder([
+            (): Promise<void> => this.recordEnabled(user, userId, context, tenantId, ip, userAgent),
+            ...rows
+          ])
+      )
+    )
+  }
+
+  /** Tells the owner and the host that the factor is on. */
+  private announceEnabled(
+    user: AuthUser | AuthPlatformUser,
+    userId: string,
+    context: 'dashboard' | 'platform',
+    tenantId: string | undefined,
+    ip: string,
+    userAgent: string
+  ): void {
     logEvent(this.logger, 'AUTH_MFA_ENABLED', { plane: context, userId })
     notifyMfaChange(
       this.logger,
@@ -425,8 +460,6 @@ export class MfaService {
         'afterMfaEnabled'
       )
     }
-
-    await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
   }
 
   private async recordEnabled(
@@ -447,40 +480,30 @@ export class MfaService {
     )
   }
 
-  /** Ends the sessions the new factor outdates; a refused sweep still stores the event, since a repeat could not. */
-  private async endSessionsOrRecord(
-    user: AuthUser | AuthPlatformUser,
-    userId: string,
-    context: 'dashboard' | 'platform',
-    tenantId: string | undefined,
-    ip: string,
-    userAgent: string
-  ): Promise<void> {
-    try {
-      await pinned(this.endSessionsForNewFactor(userId, tenantId, context))
-    } catch (error: unknown) {
-      try {
-        await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
-      } catch {
-        // The sweep's refusal outranks the append's.
-      }
-      throw error
-    }
-  }
-
   /** Ends every session of the account whose second factor was just turned on. */
   private async endSessionsForNewFactor(
     userId: string,
     tenantId: string | undefined,
-    plane: 'dashboard' | 'platform'
-  ): Promise<void> {
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        ...(tenantId === undefined ? {} : { tenantId }),
-        plane,
-        reason: 'mfa_enabled'
-      })
+    plane: 'dashboard' | 'platform',
+    ip: string,
+    userAgent: string
+  ): Promise<RevocationRow> {
+    return checked(
+      await pinned(
+        revokeEverySession(
+          this.redis,
+          this.hooks,
+          this.logger,
+          {
+            userId,
+            ...(tenantId === undefined ? {} : { tenantId }),
+            plane,
+            reason: 'mfa_enabled'
+          },
+          this.events,
+          { ip, userAgent }
+        )
+      )
     )
   }
 
@@ -608,6 +631,25 @@ export class MfaService {
   // ---------------------------------------------------------------------------
 
   /**
+   * Proves a dashboard account holds its second factor, for a flow that opens no session. It
+   * spends the sign-in challenge's attempt counter; the flow lives in
+   * {@link MfaChallengeService.proveDashboardCode}.
+   *
+   * @param userId - The account.
+   * @param tenantId - The tenant the account belongs to.
+   * @param code - A six-digit TOTP code or a recovery code (which is spent).
+   * It opens no session and does not refuse an account whose deletion is scheduled, whatever its
+   * status; a recovery code is also refused for a blocked account with nothing scheduled, and once
+   * the final deletion began.
+   * @throws `ACCOUNT_LOCKED`, `MFA_NOT_ENABLED` or `MFA_INVALID_CODE`; for a recovery code also
+   *   `MFA_STATE_CONFLICT`, `ACCOUNT_STATE_CONFLICT` or the status error of a blocked account with
+   *   nothing scheduled.
+   */
+  async proveCode(userId: string, tenantId: string, code: string): Promise<void> {
+    await pinned(this.challengeFlow.proveDashboardCode(userId, tenantId, code, this.mfaOptions))
+  }
+
+  /**
    * Disables MFA on a user's account after verifying a current TOTP code.
    *
    * Only TOTP codes are accepted — recovery codes cannot disable MFA by design. The flow lives in
@@ -632,8 +674,10 @@ export class MfaService {
     context: 'dashboard' | 'platform' = 'dashboard',
     tenantId?: string
   ): Promise<void> {
-    return await pinned(
-      this.management.disable(userId, code, ip, userAgent, context, tenantId, this.mfaOptions)
+    return checked(
+      await pinned(
+        this.management.disable(userId, code, ip, userAgent, context, tenantId, this.mfaOptions)
+      )
     )
   }
 
@@ -655,7 +699,7 @@ export class MfaService {
     context: 'dashboard' | 'platform' = 'dashboard',
     tenantId?: string
   ): Promise<void> {
-    return await pinned(this.management.resetMfa(userId, context, tenantId))
+    return checked(await pinned(this.management.resetMfa(userId, context, tenantId)))
   }
 
   /**

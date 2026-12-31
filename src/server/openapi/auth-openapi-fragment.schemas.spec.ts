@@ -24,6 +24,7 @@ describe('buildAuthOpenApiFragment request schemas', () => {
         'ResendOtpDto',
         'ResendVerificationDto',
         'ResetPasswordDto',
+        'SetPasswordDto',
         'VerifyEmailDto',
         'VerifyOtpDto'
       ].sort()
@@ -84,7 +85,8 @@ describe('buildAuthOpenApiFragment request schemas', () => {
       workspaceAudit: false,
       accountDeletion: false,
       profile: false,
-      capabilities: false
+      capabilities: false,
+      tenantProbe: false
     }
 
     expect(buildAuthOpenApiFragment(optionsFor('cookie'), none).components.schemas).toEqual({})
@@ -116,6 +118,6 @@ describe('buildAuthOpenApiFragment request schemas', () => {
     expect(schemas).not.toHaveProperty('OAuthInitiateQueryDto')
     expect(schemas).not.toHaveProperty('OAuthCallbackQueryDto')
     expect(schemas).toHaveProperty('OAuthIdTokenDto')
-    expect(Object.keys(schemas)).toHaveLength(34)
+    expect(Object.keys(schemas)).toHaveLength(36)
   })
 })

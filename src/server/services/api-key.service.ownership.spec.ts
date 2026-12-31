@@ -19,6 +19,7 @@ import {
   makeOptions,
   makeRow
 } from './__tests__/api-key-fixtures'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const DAY = 86_400_000
@@ -51,7 +52,10 @@ function build(repo = new ListingApiKeyRepository(ALL.map((row) => ({ ...row }))
   service: ApiKeyService
   repo: ListingApiKeyRepository
 } {
-  return { service: new ApiKeyService(repo, new FakeClock(), makeOptions()), repo }
+  return {
+    service: new ApiKeyService(repo, new FakeClock(), makeOptions(), hooksRefOf(null)),
+    repo
+  }
 }
 
 async function refusal(promise: Promise<unknown>): Promise<AuthException> {
@@ -237,7 +241,8 @@ describe('ApiKeyService.forTenant', () => {
     const service = new ApiKeyService(
       new MemoryApiKeyRepository(ALL.map((row) => ({ ...row }))),
       new FakeClock(),
-      makeOptions()
+      makeOptions(),
+      hooksRefOf(null)
     )
     const error = await refusal(service.forTenant('a').list())
     expect(error.getStatus()).toBe(501)

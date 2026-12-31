@@ -36,7 +36,8 @@ const NOTHING: RegisteredControllers = {
   workspaceAudit: false,
   accountDeletion: false,
   profile: false,
-  capabilities: false
+  capabilities: false,
+  tenantProbe: false
 }
 
 const EVERYTHING: RegisteredControllers = {
@@ -408,6 +409,15 @@ describe('AuthCapabilitiesService', () => {
       }
     )
 
+    it('lists Google for ID tokens only when it has audiences and no redirect credentials', () => {
+      const options = withOAuth({ google: { idTokenAudiences: ['aud'] } })
+
+      expect(describeOf(options, { oauth: true }).oauth).toEqual({
+        redirectProviders: [],
+        idTokenProviders: ['google']
+      })
+    })
+
     it('does not list Google without its block', () => {
       expect(describeOf(withOAuth({ apple: { audiences: ['a'] } }), { oauth: true }).oauth).toEqual(
         { redirectProviders: [], idTokenProviders: ['apple'] }
@@ -511,6 +521,8 @@ const DECISION: Readonly<Record<keyof ResolvedOptions, 'exposed' | 'withheld'>> 
   invitations: 'withheld',
   apiKeys: 'withheld',
   events: 'withheld',
+  tenants: 'withheld',
+  accountDeletion: 'withheld',
   workspaces: 'exposed',
   registration: 'exposed',
   emailChange: 'withheld',

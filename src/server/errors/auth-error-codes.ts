@@ -46,6 +46,9 @@ export const AUTH_ERROR_CODES = {
   /** User account status is BANNED. */
   ACCOUNT_BANNED: 'auth.account_banned',
 
+  /** The account has a scheduled deletion and may not act until it is cancelled or carried out. */
+  ACCOUNT_PENDING_DELETION: 'auth.account_pending_deletion',
+
   /** User account is pending manual approval. */
   PENDING_APPROVAL: 'auth.pending_approval',
 
@@ -236,6 +239,13 @@ export const AUTH_ERROR_CODES = {
    */
   REAUTHENTICATION_REQUIRED: 'auth.reauthentication_required',
 
+  /**
+   * `POST password/set` was called for an account that already stores a password. The route only
+   * creates a first password; the caller changes an existing one through `password/change`. It is
+   * also the answer to the loser of two concurrent first-password writes, and nothing was written.
+   */
+  PASSWORD_ALREADY_SET: 'auth.password_already_set',
+
   // ---------------------------------------------------------------------------
   // Invitations
   // ---------------------------------------------------------------------------
@@ -249,6 +259,9 @@ export const AUTH_ERROR_CODES = {
 
   /** Generic OAuth failure — provider rejected the request or returned an error. */
   OAUTH_FAILED: 'auth.oauth_failed',
+
+  /** An OAuth sign-in was started from a host the central callback does not allow. */
+  OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',
 
   /** OAuth provider returned an email that does not match the expected address. */
   OAUTH_EMAIL_MISMATCH: 'auth.oauth_email_mismatch',
@@ -347,6 +360,15 @@ export const AUTH_ERROR_CODES = {
   WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
 
   /**
+   * A workspace is not in the status an action starts from: an operator suspending or
+   * reactivating one that is pending deletion or deleted, or a change that lost a race with
+   * another (an owner scheduling or restoring while an operator suspends the workspace). An owner
+   * who reads the workspace as suspended before the write gets `403 auth.workspace_suspended` from
+   * the guard instead; the 409 is the lost race. Nothing was written.
+   */
+  WORKSPACE_STATUS_CONFLICT: 'auth.workspace_status_conflict',
+
+  /**
    * An unexpected internal failure. The cause is logged and never serialized.
    *
    * Raised only by {@link AuthExceptionFilter}, which a host registers to give unhandled
@@ -438,6 +460,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.account_inactive': 403,
   'auth.account_suspended': 403,
   'auth.account_banned': 403,
+  'auth.account_pending_deletion': 403,
   'auth.pending_approval': 403,
   'auth.token_expired': 401,
   'auth.token_revoked': 401,
@@ -468,8 +491,10 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.too_many_requests': 429,
   'auth.untrusted_origin': 403,
   'auth.reauthentication_required': 403,
+  'auth.password_already_set': 409,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
+  'auth.oauth_origin_not_allowed': 400,
   'auth.oauth_email_mismatch': 409,
   'auth.platform_auth_required': 401,
   'auth.api_key_invalid': 401,
@@ -488,6 +513,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.workspace_limit_reached': 403,
   'auth.workspace_pending_deletion': 409,
   'auth.workspace_suspended': 403,
+  'auth.workspace_status_conflict': 409,
   'auth.internal': 500,
   'auth.service_unavailable': 503,
   'auth.feature_not_configured': 501,
@@ -507,8 +533,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
  * in error responses. Messages are in English; they are end-user facing defaults.
  *
  * This object is `Readonly` — do NOT mutate it directly to support other
- * locales. Instead, pass a `messages` override map to `BymaxAuthModule.forRoot()`
- * (planned for a future version) or handle i18n at the NestJS filter layer.
+ * locales. Instead, translate on the `code` in a NestJS exception filter.
  */
 export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.invalid_credentials': 'Invalid email or password',
@@ -516,6 +541,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.account_inactive': 'Account inactive',
   'auth.account_suspended': 'Account suspended',
   'auth.account_banned': 'Account banned',
+  'auth.account_pending_deletion': 'Account scheduled for deletion',
   'auth.pending_approval': 'Account pending approval',
   'auth.token_expired': 'Token expired',
   'auth.token_revoked': 'Token revoked',
@@ -546,8 +572,10 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.too_many_requests': 'Too many requests. Please try again shortly.',
   'auth.untrusted_origin': 'Request origin not allowed',
   'auth.reauthentication_required': 'Please sign in again to change your security settings.',
+  'auth.password_already_set': 'This account already has a password. Change it instead.',
   'auth.invalid_invitation_token': 'Invalid or expired invitation token',
   'auth.oauth_failed': 'OAuth authentication failed',
+  'auth.oauth_origin_not_allowed': 'The origin host is not allowed to start an OAuth sign-in',
   'auth.oauth_email_mismatch': 'OAuth email does not match',
   'auth.token_missing': 'Token missing',
   'auth.platform_auth_required': 'Platform authentication required',
@@ -569,6 +597,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
     'Workspace limit reached. Workspaces pending deletion count toward the limit.',
   'auth.workspace_pending_deletion': 'Workspace is scheduled for deletion',
   'auth.workspace_suspended': 'Workspace is suspended',
+  'auth.workspace_status_conflict': 'The workspace is not in the status this action starts from',
   'auth.internal': 'Internal server error',
   'auth.service_unavailable': 'Service temporarily unavailable',
   'auth.feature_not_configured': 'This feature is not configured on this server',

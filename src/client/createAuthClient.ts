@@ -25,9 +25,15 @@ import {
 } from '@bymax-one/nest-auth/shared'
 
 import { parseErrorBody } from '../shared/utils/error-body'
+import { isTimerDelay } from '../shared/utils/timer-delay'
 import { capabilitiesCall, type CapabilitiesCall } from './capabilitiesCall'
 import { type AuthFetch, type AuthFetchConfig, createAuthFetch } from './createAuthFetch'
 import { dashboardCalls, type DashboardCalls } from './dashboardCalls'
+import { underRefreshLock } from './refreshLock'
+import { throwIfTransient } from './transientRefresh'
+
+/** The request timeout when the configuration gives none, and the wait for the refresh lock. */
+const DEFAULT_TIMEOUT_MS = 30_000
 
 /**
  * Configuration accepted by {@link createAuthClient}.
@@ -505,7 +511,25 @@ function sessionOf(result: AuthResult | MfaChallengeResult): AuthResult {
  * ```
  */
 export function createAuthClient(config: AuthClientConfig): AuthClient {
-  return clientOver(resolveTransport(config))
+  const transport = resolveTransport(config)
+  const client = clientOver(transport)
+  const timeout = config.timeout ?? DEFAULT_TIMEOUT_MS
+  // An explicit refresh presents the same cookie as the automatic one, so it takes the same lock
+  // of its own URL: the pages of an origin refresh one at a time. The wait is bounded like a
+  // request, `0` waits without a bound, and a wait that runs out is a refresh that could not be
+  // reached, with the status of every failure that decided nothing about the session.
+  return {
+    ...client,
+    refresh: () =>
+      underRefreshLock(
+        transport.url(AUTH_DASHBOARD_ROUTES.refresh),
+        isTimerDelay(timeout) ? timeout : DEFAULT_TIMEOUT_MS,
+        client.refresh,
+        () => {
+          throw new AuthClientError('Refresh failed: unreachable', 0)
+        }
+      )
+  }
 }
 
 /**
@@ -517,10 +541,13 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
 function meCalls({ authFetch, url }: AuthTransport): Pick<AuthClient, 'getMe' | 'updateProfile'> {
   const me = (): string => url(AUTH_DASHBOARD_ROUTES.me)
   return {
-    getMe: async (init) =>
-      parseJsonOrThrow<AuthUserClient>(
-        await authFetch(me(), { method: 'GET', signal: init?.signal ?? null })
-      ),
+    // A 401 the wrapper left because the refresh could not answer is not the server's word on the
+    // session, so it surfaces as the refresh's failure and not as an expired session.
+    getMe: async (init): Promise<AuthUserClient> => {
+      const response = await authFetch(me(), { method: 'GET', signal: init?.signal ?? null })
+      throwIfTransient(response)
+      return parseJsonOrThrow<AuthUserClient>(response)
+    },
     updateProfile: async (name) =>
       parseJsonOrThrow<AuthUserClient>(
         await authFetch(me(), { method: 'PATCH', body: jsonBody({ name }) })

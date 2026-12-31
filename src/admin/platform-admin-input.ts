@@ -58,7 +58,7 @@ function statusList(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_FILTER_VALUES) {
     throw invalid()
   }
-  return value.map((item: unknown) => text(item))
+  return Array.from(value as unknown[], (item) => text(item))
 }
 
 function pageSize(limit: unknown): number {

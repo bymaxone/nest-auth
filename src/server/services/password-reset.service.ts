@@ -5,7 +5,6 @@ import { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from '../../shared/constants/code-d
 import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -20,34 +19,47 @@ import type { ResetPasswordDto } from '../dto/reset-password.dto'
 import type { VerifyOtpDto } from '../dto/verify-otp.dto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import type { VerifiedOtp } from '../interfaces/verified-otp.interface'
 import { logEvent, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { answerResetRequest } from '../utils/answer-reset-request'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { classifyResetProof } from '../utils/classify-reset-proof'
 import { describeChannelStatus } from '../utils/describe-error'
 import { sendDetached } from '../utils/detached-send'
 import { sendWithLocale } from '../utils/email-locale'
+import { settleReproof } from '../utils/lockout-verdict'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
+import {
+  afterPasswordWritten,
+  endAllSessions,
+  endOtherSessions,
+  resolveCurrentSession,
+  sendPasswordChangedNotice
+} from '../utils/password-effects'
+import type { PasswordEffects } from '../utils/password-effects'
+import { recordAccountEvent, recordAfterSweeps, requestClient } from '../utils/record-account-event'
+import type { AccountEventClient } from '../utils/record-account-event'
 import { resendCooldownKey } from '../utils/resend-cooldown'
 import { parseResetContext } from '../utils/reset-context'
 import type { ResetContext } from '../utils/reset-context'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
-import { revokeEverySession } from '../utils/session-revocation'
+import type { RevocationRow } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { tenantScoped } from '../utils/tenant-scoped'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { codeLifetimeSeconds } from './code-delivery.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 
 // ---------------------------------------------------------------------------
 // Module-level constants
@@ -69,17 +81,8 @@ export const VERIFIED_TOKEN_TTL_SECONDS = 300
 const PASSWORD_RESET_PURPOSE = 'password_reset'
 
 // ---------------------------------------------------------------------------
-// Private types
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // PasswordResetService
 // ---------------------------------------------------------------------------
-
-/** The envelope an {@link AuthException} carries, read to tell one refusal from another. */
-interface ErrorBody {
-  error?: { code?: string }
-}
 
 /**
  * Manages the password-reset lifecycle for dashboard users.
@@ -117,12 +120,18 @@ export class PasswordResetService {
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER)
     @Optional()
     private readonly emailProvider: IEmailProvider | null,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(OtpService) private readonly otpService: OtpService,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(BruteForceService) private readonly bruteForce: BruteForceService
+    @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -156,7 +165,7 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(this.tenantOf(dto.tenantId, req))
     // The address is canonicalized here for the same reason the tenant is resolved here: every
     // control on this path is keyed on it. The OTP record, its five-attempt ceiling and the
     // resend cooldown all hang off `hmac(len(tenantId):tenantId:email)`, so left raw, `USER@x.com` and
@@ -209,7 +218,7 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(this.tenantOf(dto.tenantId, req))
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     // The proof is classified first, without being looked up or spent: more than one, none, or one
     // the configured method does not accept is refused as an invalid token whatever password the
@@ -227,12 +236,14 @@ export class PasswordResetService {
     // of the right kind reaches this check, at the route's three requests per five minutes.
     await pinned(this.passwordService.assertAcceptable(dto.newPassword, 'newPassword'))
 
+    const client = requestClient(req)
+    const { email, newPassword } = dto
     if (proof.kind === 'token') {
-      await pinned(this.resetWithToken(dto.email, tenantId, proof.value, dto.newPassword))
+      await pinned(this.resetWithToken(email, tenantId, proof.value, newPassword, client))
     } else if (proof.kind === 'verifiedToken') {
-      await pinned(this.resetWithVerifiedToken(dto.email, tenantId, proof.value, dto.newPassword))
+      await pinned(this.resetWithVerifiedToken(email, tenantId, proof.value, newPassword, client))
     } else {
-      await pinned(this.resetWithOtp(dto.email, tenantId, proof.value, dto.newPassword))
+      await pinned(this.resetWithOtp(email, tenantId, proof.value, newPassword, client))
     }
   }
 
@@ -258,7 +269,7 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(this.tenantOf(dto.tenantId, req))
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     const identifier = this.otpIdentifier(tenantId, dto.email)
     await pinned(this.otpService.verify(PASSWORD_RESET_PURPOSE, identifier, dto.otp))
@@ -310,7 +321,7 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(this.tenantOf(dto.tenantId, req))
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     const start = Date.now()
 
@@ -370,7 +381,8 @@ export class PasswordResetService {
     email: string,
     tenantId: string,
     rawToken: string,
-    newPassword: string
+    newPassword: string,
+    client: AccountEventClient
   ): Promise<void> {
     const contextJson = await pinned(this.redis.getdel(`pw_reset:${sha256(rawToken)}`))
 
@@ -393,7 +405,7 @@ export class PasswordResetService {
     }
 
     await pinned(this.assertResetTokenStillBound(context))
-    await pinned(this.applyPasswordReset(context.userId, context.tenantId, newPassword))
+    await pinned(this.applyPasswordReset(context, newPassword, client))
   }
 
   /**
@@ -403,7 +415,8 @@ export class PasswordResetService {
     email: string,
     tenantId: string,
     otp: string,
-    newPassword: string
+    newPassword: string,
+    client: AccountEventClient
   ): Promise<void> {
     const identifier = this.otpIdentifier(tenantId, email)
     await pinned(this.otpService.verify(PASSWORD_RESET_PURPOSE, identifier, otp))
@@ -417,7 +430,8 @@ export class PasswordResetService {
       throw new AuthException(AUTH_ERROR_CODES.PASSWORD_RESET_TOKEN_INVALID)
     }
 
-    await pinned(this.applyPasswordReset(user.id, user.tenantId, newPassword))
+    const who = { userId: user.id, tenantId: user.tenantId, email: user.email }
+    await pinned(this.applyPasswordReset(who, newPassword, client))
   }
 
   /**
@@ -428,7 +442,8 @@ export class PasswordResetService {
     email: string,
     tenantId: string,
     rawVerifiedToken: string,
-    newPassword: string
+    newPassword: string,
+    client: AccountEventClient
   ): Promise<void> {
     const contextJson = await pinned(this.redis.getdel(`pw_vtok:${sha256(rawVerifiedToken)}`))
 
@@ -448,7 +463,7 @@ export class PasswordResetService {
     }
 
     await pinned(this.assertResetTokenStillBound(context))
-    await pinned(this.applyPasswordReset(context.userId, context.tenantId, newPassword))
+    await pinned(this.applyPasswordReset(context, newPassword, client))
   }
 
   /**
@@ -497,6 +512,7 @@ export class PasswordResetService {
    * @param userId - The authenticated account, taken from the verified token — never the body.
    * @param dto - Validated current and new password.
    * @param currentRefreshToken - The caller's raw refresh token, when the request carried one.
+   * @param client - The caller's address and agent. A direct call that omits it stores the placeholder.
    * @throws {@link AuthException} `INVALID_CREDENTIALS` when the current password does not
    *   match, or the account has no local password (an OAuth-only account has nothing to
    *   change; its credential belongs to the provider).
@@ -507,7 +523,8 @@ export class PasswordResetService {
     userId: string,
     tenantId: string,
     dto: ChangePasswordDto,
-    currentRefreshToken?: string
+    currentRefreshToken?: string,
+    client?: AccountEventClient
   ): Promise<void> {
     // Scoped, like every other read of an account. The unscoped form is why the write below had
     // no tenant to pass: a lookup by bare id cannot tell the caller which tenant it answered for.
@@ -525,24 +542,17 @@ export class PasswordResetService {
     // The session to keep has to be a live one, and that is settled before the password changes:
     // a stale token would otherwise write the new credential and then fail to keep anything.
     const keptHash = await pinned(
-      this.resolveCurrentSession(userId, user.tenantId, currentRefreshToken)
+      resolveCurrentSession(this.sessionService, userId, user.tenantId, currentRefreshToken)
     )
 
     await pinned(this.passwordService.assertAcceptable(dto.newPassword, 'newPassword'))
     const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
 
-    // End every other session, and the access tokens with them. `revokeAllExceptCurrent`
-    // bumps the epoch itself, which is what reaches the stateless access tokens — the ones a
-    // session sweep alone leaves valid until they expire.
-    await pinned(this.endOtherSessions(userId, user.tenantId, keptHash))
-
-    await pinned(this.notifyPasswordChanged(user))
+    await pinned(afterPasswordWritten(this.passwordEffects(), user, keptHash, client))
   }
 
-  /**
-   * Counts a failed proof of the current password and refuses a locked account, a wrong password included.
-   */
+  /** Settles the current-password proof against its counter; refuses a wrong or a locked one. */
   private async assertCurrentPassword(
     userId: string,
     tenantId: string,
@@ -558,116 +568,47 @@ export class PasswordResetService {
     // within a tenant, so two tenants' user `1` need two budgets, or failures against one lock the
     // other out with no credential. `userSubject` is injective over (tenant, user).
     const bfIdentifier = reproofCounterId('change-password', userId, tenantId, this.options.hmacKey)
-    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
+    const verdict = await pinned(
+      settleReproof(this.bruteForce, bfIdentifier, () =>
+        this.passwordService.compare(currentPassword, passwordHash)
+      )
+    )
+    if (verdict === 'locked') {
       logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'change_password' })
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
     }
-
-    const ok = await pinned(this.passwordService.compare(currentPassword, passwordHash))
-    if (!ok) {
-      await pinned(this.bruteForce.recordFailure(bfIdentifier))
+    if (verdict === 'wrong') {
       logEvent(this.logger, 'AUTH_PASSWORD_REJECTED', { flow: 'change_password' })
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
-
-    await pinned(this.bruteForce.resetFailures(bfIdentifier))
   }
 
-  /**
-   * The hash of the live session a presented refresh token stands for, or `undefined` when the
-   * request carried none. Refuses a token that names no live session of the account; a token that
-   * rotated away while the password was being verified stands for the session that replaced it.
-   */
-  private async resolveCurrentSession(
+  /** Ends every session but the one to keep; see {@link endOtherSessions}. */
+  private endOtherSessions(
     userId: string,
     tenantId: string,
-    currentRefreshToken: string | undefined
-  ): Promise<string | undefined> {
-    if (currentRefreshToken === undefined || currentRefreshToken.length === 0) return undefined
-    return await pinned(
-      this.sessionService.resolveLiveSession({
-        userId,
-        tenantId,
-        sessionHash: sha256(currentRefreshToken)
-      })
-    )
+    keptHash: string | undefined,
+    client?: AccountEventClient
+  ): Promise<RevocationRow> {
+    return endOtherSessions(this.passwordEffects(), userId, tenantId, keptHash, client)
   }
 
-  /**
-   * Ends every session but the one to keep, once the new password is already written.
-   *
-   * With no session to keep every session ends. A kept session can rotate away while the new
-   * password is hashed; the sweep follows it to its successor, and when it cannot be followed
-   * there is no current session left to spare, so every session ends and the cleanup that makes
-   * the change safe is never aborted by the session it was told to spare. Any other failure of
-   * the sweep propagates.
-   */
-  private async endOtherSessions(
-    userId: string,
-    tenantId: string,
-    keptHash: string | undefined
-  ): Promise<void> {
-    if (keptHash === undefined) {
-      return await pinned(this.endAllSessions(userId, tenantId))
-    }
-    try {
-      await pinned(
-        this.sessionService.revokeAllExceptCurrent({
-          userId,
-          tenantId,
-          currentSessionHash: keptHash,
-          reason: 'password_changed'
-        })
-      )
-    } catch (err: unknown) {
-      const body = err instanceof AuthException ? (err.getResponse() as ErrorBody) : undefined
-      if (body?.error?.code !== AUTH_ERROR_CODES.SESSION_NOT_FOUND) throw err
-      await pinned(this.endAllSessions(userId, tenantId))
-    }
-  }
-
-  /** Ends every session the account has and advances its token epoch. */
-  private async endAllSessions(userId: string, tenantId: string): Promise<void> {
-    await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        tenantId,
-        plane: 'dashboard',
-        reason: 'password_changed'
-      })
-    )
-  }
-
-  /**
-   * Sends the "your password changed" notice, fire-and-forget.
-   *
-   * NIST SP 800-63B §4.6 asks for a notification through a channel independent of the
-   * transaction that bound the new credential. The classic takeover starts with a compromised
-   * mailbox — trigger a reset, complete it, delete the mail — so this notice is what turns
-   * "the victim finds out days later, at a failed login" into "the victim finds out now".
-   *
-   * Never awaited and never allowed to throw: a delivery failure must not undo a password that
-   * has already been written, nor answer differently to the caller.
-   */
+  /** Sends the "your password changed" notice; see {@link sendPasswordChangedNotice}. */
   private async notifyPasswordChanged(user: AuthUser): Promise<void> {
-    const send = this.emailProvider?.sendPasswordChangedNotification
-    if (send === undefined) return
+    await pinned(sendPasswordChangedNotice(this.passwordEffects(), user))
+  }
 
-    const provider = this.emailProvider
-
-    sendDetached(
-      () =>
-        sendWithLocale(this.userRepo, { id: user.id, tenantId: user.tenantId }, (...locale) =>
-          send.call(provider, user.tenantId, user.email, ...locale)
-        ),
-      // The error is NOT handed to the logger, and nothing the channel wrote reaches this line:
-      // `describeChannelStatus` publishes nothing it authored. An SMTP rejection routinely
-      // NAMES the recipient it refused (`550 user@example.com: recipient rejected`) with no
-      // quoted body involved, which makes it the likeliest exposure of the set — and the
-      // provider strips the address from ITS line and rethrows the original under
-      // `onDeliveryError: 'rethrow'`, so this line was putting back what that one removed.
-      (err) => logDelivery(this.logger, 'password_changed_notice', err)
-    )
+  /** What the password-change side effects read from this service. */
+  private passwordEffects(): PasswordEffects {
+    return {
+      redis: this.redis,
+      hooks: this.hooksRef.get(),
+      logger: this.logger,
+      events: this.events,
+      sessions: this.sessionService,
+      emailProvider: this.emailProvider,
+      userRepo: this.userRepo
+    }
   }
 
   /**
@@ -709,34 +650,45 @@ export class PasswordResetService {
   }
 
   private async applyPasswordReset(
-    userId: string,
-    tenantId: string,
-    newPassword: string
+    { userId, tenantId, email }: Pick<ResetContext, 'userId' | 'tenantId' | 'email'>,
+    newPassword: string,
+    client: AccountEventClient
   ): Promise<void> {
     // The breach check ran in `resetPassword`, before the proof was spent — see the note there.
     const passwordHash = await pinned(this.passwordService.hash(newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
-    // Revoke every session AND invalidate already-issued access tokens: a Lua session
-    // invalidation (atomic, so a concurrent login cannot slip a session in between the SMEMBERS
-    // read and the DEL) followed by the epoch bump, which must land before the reset returns.
-    // Deleting the refresh sessions alone would leave a stolen access token valid until its exp.
     await pinned(
-      revokeEverySession(this.redis, this.hooks, this.logger, {
-        userId,
-        tenantId,
-        plane: 'dashboard',
-        reason: 'password_reset'
-      })
+      recordAfterSweeps(
+        () =>
+          recordAccountEvent(
+            this.events,
+            'password_reset',
+            { userId, plane: 'dashboard', tenantId, email },
+            client
+          ),
+        async (rows) => {
+          // Revoke every session AND invalidate already-issued access tokens: an atomic Lua
+          // invalidation, then the epoch bump, which must land before the reset returns. Deleting
+          // the refresh sessions alone would leave a stolen access token valid until it expires.
+          const fx = this.passwordEffects()
+          rows.push(await pinned(endAllSessions(fx, userId, tenantId, client, 'password_reset')))
+          await pinned(this.notifyAfterReset(userId, tenantId))
+        }
+      )
     )
+  }
 
+  /** Tells the owner of an account whose password was just reset, and then the host. */
+  private async notifyAfterReset(userId: string, tenantId: string): Promise<void> {
     // The same repository read serves the notification, which a reset needs at least as much as
     // a change does: the classic takeover completes a reset from a compromised mailbox and
     // deletes the mail. The hook after it is fire-and-forget.
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
     if (user) {
       await pinned(this.notifyPasswordChanged(user))
-      if (this.hooks?.afterPasswordReset) {
-        const afterPasswordReset = this.hooks.afterPasswordReset.bind(this.hooks)
+      const hooks = this.hooksRef.get()
+      if (hooks?.afterPasswordReset) {
+        const afterPasswordReset = hooks.afterPasswordReset.bind(hooks)
         runDetached(
           this.logger,
           () =>
@@ -849,9 +801,10 @@ export class PasswordResetService {
     )
   }
 
-  // ---------------------------------------------------------------------------
-  // Private helpers — misc
-  // ---------------------------------------------------------------------------
+  /** The tenant a request resolves to, which the registry gate is told about. */
+  private tenantOf(dtoTenantId: string | null | undefined, req: Request): Promise<string> {
+    return resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver, this.tenantGate)
+  }
 
   /**
    * Derives the HMAC-SHA-256 OTP identifier for a `tenantId + email` pair, over `otpRecordSubject`.

@@ -14,6 +14,7 @@ import {
 import { sha256 } from '../crypto/secure-token'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const redis = {
   get: jest.fn(),
@@ -43,7 +44,7 @@ async function serviceOverStore(): Promise<SessionService> {
       { provide: AuthRedisService, useValue: redis },
       { provide: BYMAX_AUTH_OPTIONS, useValue: options },
       { provide: GUARDED_USER_REPOSITORY, useValue: { findById: jest.fn() } },
-      { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+      hooksRefProvider({})
     ]
   }).compile()
   return module.get(SessionService)

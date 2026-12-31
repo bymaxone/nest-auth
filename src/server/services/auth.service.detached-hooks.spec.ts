@@ -14,8 +14,10 @@ import { Logger } from '@nestjs/common'
 import type { Request } from 'express'
 
 import { AuthService } from './auth.service'
+import { settleMocks } from '../__tests__/settle-mocks'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { expectEvent } from '../__tests__/log-events'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const USER = {
   id: 'user-1',
@@ -64,7 +66,7 @@ function build(
   }
   const bruteForce = {
     isLockedOut: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn(),
+    ...settleMocks(),
     resetFailures: jest.fn().mockResolvedValue(undefined),
     getRemainingLockoutSeconds: jest.fn().mockResolvedValue(0)
   }
@@ -72,7 +74,7 @@ function build(
     options,
     userRepo as never,
     null,
-    hooks as never,
+    hooksRefOf(hooks),
     passwords as never,
     {
       readEpoch: jest.fn().mockResolvedValue(0),

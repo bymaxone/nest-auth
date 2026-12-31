@@ -35,6 +35,8 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -101,7 +103,7 @@ const mockTokenManager = {
 }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn()
 }
 const mockPasswordService = { hash: jest.fn(), compare: jest.fn() }
@@ -197,7 +199,7 @@ describe('MfaService — a removal retried after a store failure', () => {
     mockRedis.bumpUserTokenEpoch.mockResolvedValue(1)
     mockTokenManager.readEpoch.mockResolvedValue(0)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockBruteForce.resetFailures.mockResolvedValue(undefined)
     mockEmailProvider.sendMfaDisabledNotification.mockResolvedValue(undefined)
     mockHooks.afterMfaDisabled.mockResolvedValue(undefined)
@@ -215,7 +217,7 @@ describe('MfaService — a removal retried after a store failure', () => {
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: SessionService, useValue: mockSessionService },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+        hooksRefProvider(mockHooks)
       ]
     }).compile()
 

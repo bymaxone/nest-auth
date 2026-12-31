@@ -28,6 +28,7 @@ export const REQUEST_SCHEMAS_BY_CONTROLLER: Readonly<
     'ForgotPasswordDto',
     'ResetPasswordDto',
     'ChangePasswordDto',
+    'SetPasswordDto',
     'VerifyOtpDto',
     'ResendOtpDto'
   ],
@@ -43,9 +44,10 @@ export const REQUEST_SCHEMAS_BY_CONTROLLER: Readonly<
   platformMfa: ['MfaSetupDto', 'MfaVerifyDto', 'MfaDisableDto', 'MfaRegenerateRecoveryCodesDto'],
   invitations: ['CreateInvitationDto', 'RevokeInvitationDto', 'AcceptInvitationDto'],
   emailChange: ['ChangeEmailDto', 'ConfirmEmailChangeDto'],
-  accountDeletion: ['DeleteAccountDto'],
+  accountDeletion: ['DeleteAccountDto', 'CancelAccountDeletionDto'],
   profile: ['UpdateProfileDto'],
   capabilities: [],
+  tenantProbe: [],
   oauth: ['OAuthIdTokenDto', 'OAuthIdTokenNonceDto'],
   workspaces: [
     'CreateWorkspaceDto',

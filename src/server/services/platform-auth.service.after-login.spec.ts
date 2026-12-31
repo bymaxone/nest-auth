@@ -11,6 +11,7 @@ import { Logger } from '@nestjs/common'
 import { PlatformAuthService } from './platform-auth.service'
 import { expectEvent } from '../__tests__/log-events'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const ADMIN = {
   id: 'admin-1',
@@ -46,11 +47,12 @@ function build(hooks: IAuthHooks | null, mfaEnabled = false): PlatformAuthServic
     } as never,
     {
       isLockedOut: jest.fn().mockResolvedValue(false),
-      resetFailures: jest.fn().mockResolvedValue(undefined)
+      resetFailures: jest.fn().mockResolvedValue(undefined),
+      settleSuccess: jest.fn().mockResolvedValue({ locked: false })
     } as never,
     {} as never,
     { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: [] } as never,
-    hooks
+    hooksRefOf(hooks)
   )
 }
 

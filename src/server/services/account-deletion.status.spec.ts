@@ -8,6 +8,7 @@
  */
 
 import { AccountDeletionService } from './account-deletion.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' }
 
@@ -37,7 +38,7 @@ function build(memberships: { soleOwnedBlocking: jest.Mock } | undefined): {
     reauthentication as never,
     {} as never,
     {} as never,
-    hooks,
+    hooksRefOf(hooks),
     memberships as never,
     undefined,
     undefined,
@@ -104,7 +105,7 @@ describe('AccountDeletionService.readStatus', () => {
     })
   })
 
-  // Scenario: a read. Expected: no re-proof, no hook, no row read or written. Why: the route is a
+  // Scenario: a read. Expected: no re-proof, no hook, no row written (the row is read, for its due date). Why: the route is a
   // plain GET behind the session, and a read that runs the deletion's steps would not be one.
   it('changes nothing and re-proves nothing', async () => {
     const memberships = { soleOwnedBlocking: jest.fn(async () => scan(BLOCKING)) }
@@ -112,7 +113,6 @@ describe('AccountDeletionService.readStatus', () => {
 
     await service.readStatus(CALLER)
 
-    expect(userRepo.findById).not.toHaveBeenCalled()
     expect(userRepo.delete).not.toHaveBeenCalled()
     expect(reauthentication.assertReauthenticated).not.toHaveBeenCalled()
     expect(hooks.beforeAccountDeletion).not.toHaveBeenCalled()

@@ -30,6 +30,7 @@ import { MfaService } from '../server/services/mfa.service'
 import { createInMemoryPlatformUserStore } from '../testing/in-memory-platform-user-store'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { PlatformAdminCredentials } from './platform-admin-credentials'
+import { hooksRefProvider } from '../server/__tests__/hooks-ref-of'
 
 const SYSTEM = { system: true, name: 'bootstrap' } as const
 const OPTIONS = {
@@ -77,6 +78,7 @@ async function world() {
       { provide: AuthRedisService, useValue: redis },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: { sendMfaDisabledNotification: jest.fn() } },
       { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+      hooksRefProvider(hooks as never),
       { provide: AuthEventsRecorder, useValue: null }
     ]
   })

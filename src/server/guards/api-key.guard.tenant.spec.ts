@@ -13,6 +13,7 @@ import { Reflector } from '@nestjs/core'
 
 import { ApiKeyScopes } from '../decorators/api-key-scopes.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import { eventOf } from '../__tests__/log-events'
 import type { ApiKeyAccessEvent } from '../interfaces/auth-hooks.interface'
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
@@ -24,6 +25,7 @@ import {
   sentinelKey
 } from '../services/__tests__/api-key-fixtures'
 import { ApiKeyGuard } from './api-key.guard'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 class Routes {
   @ApiKeyScopes('read')
@@ -62,9 +64,13 @@ function build(options: {
   row: ReturnType<typeof makeRow>
   resolver?: (req: unknown) => unknown
   installationScopes?: string[]
+  auditMode?: 'best-effort' | 'required'
 }): { guard: ApiKeyGuard; events: ApiKeyAccessEvent[] } {
   const repo = new MemoryApiKeyRepository([options.row])
-  const opts = makeOptions({ installationScopes: options.installationScopes ?? [] })
+  const opts = makeOptions({
+    installationScopes: options.installationScopes ?? [],
+    ...(options.auditMode === undefined ? {} : { auditMode: options.auditMode })
+  })
   if (options.resolver !== undefined) {
     ;(opts as { tenantIdResolver?: unknown }).tenantIdResolver = options.resolver
   }
@@ -72,11 +78,16 @@ function build(options: {
     record: jest.fn()
   } as never)
   const events: ApiKeyAccessEvent[] = []
-  const guard = new ApiKeyGuard(new Reflector(), verifier, opts, {
-    onApiKeyRequest: (event) => {
-      events.push(event)
-    }
-  })
+  const guard = new ApiKeyGuard(
+    new Reflector(),
+    verifier,
+    opts,
+    hooksRefOf({
+      onApiKeyRequest: (event) => {
+        events.push(event)
+      }
+    })
+  )
   return { guard, events }
 }
 
@@ -97,6 +108,54 @@ afterEach(() => {
 })
 
 describe('ApiKeyGuard ownership', () => {
+  describe('a resolver that refuses the host', () => {
+    it('answers an invalid key when the host is unknown', async () => {
+      const { guard } = build({
+        row: TENANT_KEY,
+        resolver: () => Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND))
+      })
+
+      expect(await codeOf(guard.canActivate(contextFor('read', request())))).toBe(
+        AUTH_ERROR_CODES.API_KEY_INVALID
+      )
+    })
+
+    describe.each([
+      ['a Redis outage', AUTH_ERROR_CODES.SERVICE_UNAVAILABLE],
+      ['a registry outage', AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE]
+    ] as const)('%s', (_name, code) => {
+      it.each(['best-effort', 'required'] as const)(
+        'answers its 503 and still writes the denied audit event in %s mode',
+        async (auditMode) => {
+          const errors: unknown[] = []
+          jest.spyOn(Logger.prototype, 'error').mockImplementation((m) => {
+            errors.push(m)
+          })
+          const { guard, events } = build({
+            row: TENANT_KEY,
+            auditMode,
+            resolver: () => Promise.reject(new AuthException(code))
+          })
+
+          expect(await codeOf(guard.canActivate(contextFor('read', request())))).toBe(code)
+
+          expect(events).toHaveLength(1)
+          expect(events[0]).toMatchObject({
+            outcome: 'denied',
+            reason: 'store_error',
+            keyId: TENANT_KEY.id,
+            tenantId: 'a',
+            method: 'GET',
+            route: '/videos/:id'
+          })
+          expect(errors).toEqual([
+            eventOf('AUTH_STORE_FAILED', { operation: 'api_key_tenant', detail: '<error>' })
+          ])
+        }
+      )
+    })
+  })
+
   describe('tenant check', () => {
     it('admits a tenant-owned key on a request the resolver places in its tenant', async () => {
       const { guard } = build({ row: TENANT_KEY, resolver: () => 'a' })

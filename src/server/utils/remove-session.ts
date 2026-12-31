@@ -15,7 +15,8 @@ import type { AuthRedisService } from '../redis/auth-redis.service'
 import { integerReply } from '../redis/integer-reply'
 import { removedSessions } from '../redis/session-records'
 import { sessionRevocationKey, sessionRevocationTtlSeconds } from './session-access'
-import { pinned } from './settle'
+import type { RevocationRefusal } from './session-revocation'
+import { checked, pinned } from './settle'
 
 /** Regex for a valid SHA-256 hex session hash (64 lowercase hex characters). */
 export const SESSION_HASH_RE = /^[a-f0-9]{64}$/
@@ -190,19 +191,21 @@ export async function removeStoredSession(
  * The family id is read first, and the script that uses it writes only once it has seen that the
  * account owns the session. A refused write announces nothing and leaves the call to be repeated.
  *
- * @param announce - Given the named hash and those of the other sessions of the sign-in.
+ * @param announce - Given the named hash and those of the other sessions of the sign-in; it returns the
+ *   refusal of the event store, if any.
  * @param withoutFamily - Runs when the record names no family a token could carry, after the
  *   ownership check and before the session is removed. By default nothing does, and those access
  *   tokens last until they expire.
+ * @returns The refusal `announce` handed back, for the caller to raise.
  * @throws {@link AuthException} `SESSION_NOT_FOUND` when the session is not owned by the account.
  */
 export async function endStoredSession(
   redis: Pick<AuthRedisService, 'eval' | 'readSessionOwner' | 'sismember'>,
   { hmacKey, jwt }: { hmacKey: string; jwt: { accessExpiresIn: string } },
   session: { userId: string; tenantId: string; sessionHash: string },
-  announce: (sessionIds: string[]) => void,
+  announce: (sessionIds: string[]) => Promise<RevocationRefusal | undefined>,
   withoutFamily?: () => Promise<unknown>
-): Promise<void> {
+): Promise<RevocationRefusal | undefined> {
   const { userId, tenantId, sessionHash } = session
   assertTenant(tenantId)
   assertSessionHash(sessionHash)
@@ -217,8 +220,7 @@ export async function endStoredSession(
       await pinned(withoutFamily())
     }
     await pinned(removeStoredSession(redis, hmacKey, session))
-    announce([sessionHash])
-    return
+    return checked(await pinned(announce([sessionHash])))
   }
 
   const keys = [index, member, `sd:${sessionHash}`, `fam:${sid}`]
@@ -232,5 +234,5 @@ export async function endStoredSession(
   if (!Array.isArray(reply) && integerReply(reply) === 0) {
     throw new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
   }
-  announce(removedSessions([sessionHash], reply).sessionHashes)
+  return checked(await pinned(announce(removedSessions([sessionHash], reply).sessionHashes)))
 }

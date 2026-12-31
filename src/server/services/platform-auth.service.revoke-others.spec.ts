@@ -17,6 +17,7 @@ import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
 import { PlatformAuthService } from './platform-auth.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const SID = '11111111-2222-4333-8444-555555555555'
 const OTHER = '66666666-7777-4888-9999-000000000000'
@@ -51,7 +52,7 @@ describe('PlatformAuthService.revokeOtherPlatformSessions', () => {
         { provide: TokenManagerService, useValue: {} },
         { provide: BruteForceService, useValue: {} },
         { provide: AuthRedisService, useValue: redis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: hooks }
+        hooksRefProvider(hooks)
       ]
     }).compile()
     service = module.get(PlatformAuthService)

@@ -50,6 +50,7 @@ import {
   sessionOf,
   writeCountOf
 } from './tokenStore'
+import { drain, markTransientFailure } from './transientRefresh'
 
 /** Configuration of {@link createBearerAuthFetch}. */
 export interface BearerAuthFetchConfig {
@@ -303,24 +304,6 @@ async function send(
 }
 
 /**
- * Releases a response body nobody will read, so the connection goes back to the pool.
- *
- * A body that is already locked or errored refuses the cancel; that refusal is expected and has
- * nothing to report, so it is swallowed here rather than left as an unhandled rejection.
- *
- * Not part of the public API.
- *
- * @param response - The response whose body is dropped.
- */
-export async function drain(response: Response): Promise<void> {
-  try {
-    await response.body?.cancel()
-  } catch {
-    // Locked or errored: nothing left to release.
-  }
-}
-
-/**
  * The parsed JSON body of a response, or `undefined` when it is not JSON.
  *
  * @param response - The response, unconsumed.
@@ -338,7 +321,7 @@ async function jsonOf(response: Response): Promise<unknown> {
  * Why a refresh answer that is not a 2xx produced no session, read as the cookie wrapper reads it.
  *
  * @param response - The refresh response, unconsumed.
- * @returns `rejected` for a 401 or a 403 naming a terminal account state; `unavailable` otherwise.
+ * @returns `rejected` for a 401 or a 403 whose code is in `TERMINAL_REFRESH_CODES`; `unavailable` otherwise.
  */
 async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
   const { status } = response
@@ -535,23 +518,6 @@ async function retryToken(
     : { token: undefined, failure: null }
 }
 
-/** The rotation failure that left a request with its original 401, by the response it got. */
-const transientFailures = new WeakMap<Response, RefreshFailure>()
-
-/**
- * The transient failure of the rotation the request behind `response` awaited, when that failure is
- * why it kept its 401: the access token expired and the rotation could not replace it, while the
- * session itself was not refused.
- *
- * Not part of the public API.
- *
- * @param response - What the bearer wrapper returned.
- * @returns The failure, or `undefined` when the 401 is the server's answer about the session.
- */
-export function transientFailureOf(response: Response): RefreshFailure | undefined {
-  return transientFailures.get(response)
-}
-
 /** What the bearer wrapper reads, fixed when the transport is built. */
 interface WrapperDeps {
   store: AuthTokenStore
@@ -591,7 +557,7 @@ function wrapperOf(deps: WrapperDeps): AuthFetch {
     if (tokens === null || response.status !== 401) return response
     if (!(await isExpiredSessionResponse(response))) return response
     const { token, failure } = await retryToken(store, rotate, writes, session)
-    if (failure !== null) transientFailures.set(response, failure)
+    if (failure !== null) markTransientFailure(response, failure)
     // A stream was read by the first send, so there is nothing left to send again.
     if (token === undefined || !plan.replayable) return response
     return send(plan.spare ?? target, plan.init, token, timeoutMs)

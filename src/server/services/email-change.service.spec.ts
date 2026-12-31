@@ -24,9 +24,11 @@ import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { EmailChangeService } from './email-change.service'
 import { BruteForceService } from './brute-force.service'
+import { ReauthenticationService } from './reauthentication.service'
 import { PasswordService } from './password.service'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { expectNothingQuotes, relayRejection } from '../__tests__/relay-rejection'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 const USER = {
   id: 'user-1',
@@ -44,6 +46,8 @@ const USER = {
 
 const TOKEN = 'a'.repeat(64)
 const NEW_EMAIL = 'new@example.com'
+const INVALID = { response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } } }
+const LOCKED = { response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_LOCKED } } }
 
 const mockUserRepo = {
   findById: jest.fn(),
@@ -66,8 +70,7 @@ const mockRedis = { get: jest.fn(), del: jest.fn(), eval: jest.fn() }
 /** The password re-proof is counted like a login; unlocked and quiet unless a case says otherwise. */
 const mockBruteForce = {
   isLockedOut: jest.fn().mockResolvedValue(false),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  ...settleMocks()
 }
 
 const mockOptions = {
@@ -95,6 +98,7 @@ describe('EmailChangeService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks()
+    settleDefaults(mockBruteForce)
     mockUserRepo.findById.mockResolvedValue(USER)
     mockUserRepo.findByEmail.mockResolvedValue(null)
     mockUserRepo.updateEmail.mockResolvedValue(undefined)
@@ -112,7 +116,8 @@ describe('EmailChangeService', () => {
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BruteForceService, useValue: mockBruteForce }
+        { provide: BruteForceService, useValue: mockBruteForce },
+        { provide: ReauthenticationService, useValue: {} }
       ]
     }).compile()
 
@@ -135,7 +140,8 @@ describe('EmailChangeService', () => {
         providerWithout,
         mockPasswordService as never,
         mockRedis as never,
-        mockBruteForce as never
+        mockBruteForce as never,
+        { assertReauthenticated: jest.fn() } as never
       )
 
       // Both halves of the message: it has to name the flag that turned the flow on AND the
@@ -163,7 +169,8 @@ describe('EmailChangeService', () => {
         { sendEmailChangeVerification: sender } as never,
         mockPasswordService as never,
         mockRedis as never,
-        mockBruteForce as never
+        mockBruteForce as never,
+        { assertReauthenticated: jest.fn() } as never
       )
 
       expect(() => withNonCallable.onModuleInit()).toThrow(/sendEmailChangeVerification/)
@@ -266,7 +273,7 @@ describe('EmailChangeService', () => {
     it('refuses a wrong current password and mints nothing', async () => {
       mockPasswordService.compare.mockResolvedValue(false)
 
-      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toThrow(AuthException)
+      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toMatchObject(INVALID)
       expect(mockRedis.eval).not.toHaveBeenCalled()
       expect(mockEmailProvider.sendEmailChangeVerification).not.toHaveBeenCalled()
     })
@@ -280,9 +287,7 @@ describe('EmailChangeService', () => {
     it('refuses once the re-proof failure budget for this account is spent', async () => {
       mockBruteForce.isLockedOut.mockResolvedValueOnce(true)
 
-      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_LOCKED } }
-      })
+      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toMatchObject(LOCKED)
       // Refused before the KDF, so a locked account is not an amplifier either.
       expect(mockPasswordService.compare).not.toHaveBeenCalled()
       expect(mockRedis.eval).not.toHaveBeenCalled()
@@ -360,7 +365,7 @@ describe('EmailChangeService', () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
       mockBruteForce.isLockedOut.mockResolvedValueOnce(true)
 
-      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toThrow(AuthException)
+      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toMatchObject(LOCKED)
 
       expectEvent(warnSpy, 'AUTH_ACCOUNT_LOCKED', { flow: 'email_change' }, ['user-1'])
       warnSpy.mockRestore()
@@ -368,30 +373,24 @@ describe('EmailChangeService', () => {
 
     it('counts a wrong current password against that budget', async () => {
       mockPasswordService.compare.mockResolvedValue(false)
-      mockBruteForce.recordFailure.mockClear()
 
-      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toBeDefined()
+      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toMatchObject(INVALID)
 
-      expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
     })
 
     it('clears the budget once the current password is proved', async () => {
-      mockBruteForce.resetFailures.mockClear()
-
       await service.requestChange('user-1', 'tenant-1', dto)
 
-      expect(mockBruteForce.resetFailures).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleSuccess).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleSuccess).toHaveBeenCalledWith(expect.any(String), { reset: true })
     })
 
-    // An account that cannot prove a password it does not have, and a subject that no longer
-    // exists, answer identically — the caller learns nothing either way.
-    it.each([
-      ['the account no longer exists', null],
-      ['the account has no local password', { ...USER, passwordHash: null }]
-    ])('refuses when %s', async (_label, found) => {
-      mockUserRepo.findById.mockResolvedValue(found)
+    // A subject that no longer exists answers like a wrong password: the caller learns nothing.
+    it('refuses when the account no longer exists', async () => {
+      mockUserRepo.findById.mockResolvedValue(null)
 
-      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toThrow(AuthException)
+      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toMatchObject(INVALID)
       expect(mockRedis.eval).not.toHaveBeenCalled()
     })
 
@@ -447,7 +446,7 @@ describe('EmailChangeService', () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
       mockPasswordService.compare.mockResolvedValue(false)
 
-      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toThrow(AuthException)
+      await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toMatchObject(INVALID)
 
       expectEvent(warnSpy, 'AUTH_PASSWORD_REJECTED', { flow: 'email_change' }, ['user-1'])
       warnSpy.mockRestore()
@@ -728,7 +727,8 @@ describe('EmailChangeService', () => {
         { sendEmailChangeVerification: jest.fn(), sendEmailChangedNotification: 'yes' } as never,
         mockPasswordService as never,
         mockRedis as never,
-        mockBruteForce as never
+        mockBruteForce as never,
+        { assertReauthenticated: jest.fn() } as never
       )
 
       await expect(odd.confirmChange({ token: TOKEN })).resolves.toBeUndefined()
@@ -747,7 +747,8 @@ describe('EmailChangeService', () => {
         { sendEmailChangeVerification: jest.fn() } as never,
         mockPasswordService as never,
         mockRedis as never,
-        mockBruteForce as never
+        mockBruteForce as never,
+        { assertReauthenticated: jest.fn() } as never
       )
 
       await expect(silent.confirmChange({ token: TOKEN })).resolves.toBeUndefined()

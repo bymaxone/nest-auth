@@ -27,6 +27,7 @@ import type { WorkspaceAccessService } from './workspace-access.service'
 import type { WorkspaceEventsService } from './workspace-events.service'
 import { WorkspaceService } from './workspace.service'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const ACTOR = { userId: 'actor-1', role: 'owner' }
 const JUDGED = { userId: 'actor-1', expectedRole: 'owner' }
@@ -102,7 +103,7 @@ function build(): Services {
       membershipRepository,
       access,
       events,
-      {} as IAuthHooks,
+      hooksRefOf({} as IAuthHooks),
       options
     ),
     membership: new MembershipService(membershipRepository, access, events, options),
@@ -146,6 +147,11 @@ const WORKSPACE_METHODS: Record<string, Entry> = {
     write: 'workspaces',
     method: 'updateStatus',
     run: (s) => s.workspace.restore(WORKSPACE_REF, ACTOR, CONTEXT)
+  },
+  changeStatusForOperator: {
+    kind: 'exempt',
+    reason:
+      'an operator, not a member, authorizes it: the admin service audits the platform or dashboard actor and passes its id and plane in the event'
   },
   finalizeDeletion: {
     kind: 'exempt',
@@ -272,7 +278,7 @@ describe('the acting member on every write the workspace services make', () => {
       (entry) => entry.kind === 'exempt'
     )
 
-    expect(exempt.length).toBe(8)
+    expect(exempt.length).toBe(9)
     for (const entry of exempt) {
       expect(entry.kind === 'exempt' && entry.reason.length > 20).toBe(true)
     }

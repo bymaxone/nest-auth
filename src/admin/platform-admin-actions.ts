@@ -175,7 +175,10 @@ export class PlatformAdminActions {
   /**
    * Reactivates an administrator. A suspended account has every session ended first, after the reach check and
    * on each row a lost race re-reads; if that fails it stays suspended and the call fails. An active account
-   * revokes nothing, and a status that is neither the active nor the suspended one is refused.
+   * revokes nothing, and a status that is neither the active nor the suspended one is refused. With
+   * `events.mode: 'required'` the sweep raises `auth.service_unavailable` when the store refuses its
+   * `sessions_revoked` row, after the sessions ended and before the status is written: the administrator stays
+   * suspended and repeating the call completes the reactivation.
    *
    * @param input - `{ id }`.
    * @param actor - A system caller, or a platform administrator other than the target whose role includes the target's.

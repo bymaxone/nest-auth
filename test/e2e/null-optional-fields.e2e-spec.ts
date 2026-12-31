@@ -33,23 +33,27 @@ import { VerifyOtpDto } from '../../src/server/dto/verify-otp.dto'
 import { ResendOtpDto } from '../../src/server/dto/resend-otp.dto'
 import { MfaChallengeDto } from '../../src/server/dto/mfa-challenge.dto'
 import { RefreshTokenBodyDto } from '../../src/server/dto/refresh-token-body.dto'
+import { ChangeEmailDto } from '../../src/server/dto/change-email.dto'
 import { ChangePasswordDto } from '../../src/server/dto/change-password.dto'
+import { SetPasswordDto } from '../../src/server/dto/set-password.dto'
 import { MfaSetupDto } from '../../src/server/dto/mfa-setup.dto'
 
 import { CreateInvitationDto } from '../../src/server/dto/create-invitation.dto'
+import { CancelAccountDeletionDto } from '../../src/server/dto/cancel-account-deletion.dto'
 import { DeleteAccountDto, WorkspaceResolutionDto } from '../../src/server/dto/delete-account.dto'
 import { OAuthIdTokenNonceDto } from '../../src/server/dto/oauth-id-token-nonce.dto'
 import { OAuthIdTokenDto } from '../../src/server/dto/oauth-id-token.dto'
 import { ScheduleWorkspaceDeletionDto } from '../../src/server/dto/schedule-workspace-deletion.dto'
 import { TransferOwnershipDto } from '../../src/server/dto/transfer-ownership.dto'
 import {
+  BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../../src/server/bymax-auth.constants'
 import type { TenantScopedUserRef } from '../../src/server/interfaces/user-repository.interface'
 import type { MockUserRepository } from './setup'
-import { bootstrapTestApp, createMockUserRepository } from './setup'
+import { bootstrapTestApp, createMockEmailProvider, createMockUserRepository } from './setup'
 import {
   createSigner,
   jwksResponse,
@@ -76,6 +80,7 @@ interface World {
 const VALIDATION: Outcome = [400, 'auth.validation']
 const WRONG_PASSWORD: Outcome = [401, 'auth.invalid_credentials']
 const DONE: Outcome = [204]
+const ALREADY_SET: Outcome = [409, 'auth.password_already_set']
 const RESET_TOKEN_INVALID: Outcome = [400, 'auth.password_reset_token_invalid']
 const REFRESH_INVALID: Outcome = [401, 'auth.refresh_token_invalid']
 
@@ -266,6 +271,25 @@ const BASE_ROWS: Row[] = [
     expected: { refreshToken: DONE, ...BAD_SHAPE }
   },
   {
+    // The registered account holds a password, so a body that passes validation is refused as
+    // already set, before any re-proof.
+    dto: SetPasswordDto,
+    method: 'post',
+    path: () => '/password/set',
+    auth: 'bearer',
+    body: { newPassword: 'A-Much-Longer-Secret-1!' },
+    expected: { refreshToken: ALREADY_SET, ...BAD_SHAPE }
+  },
+  {
+    // A null `currentPassword` is read as a missing one, which no account with a password passes.
+    dto: ChangeEmailDto,
+    method: 'post',
+    path: () => '/email/change',
+    auth: 'bearer',
+    body: { newEmail: 'census-new@example.com' },
+    expected: { currentPassword: WRONG_PASSWORD, ...BAD_SHAPE }
+  },
+  {
     dto: MfaSetupDto,
     method: 'post',
     path: () => '/mfa/setup',
@@ -330,6 +354,14 @@ const WORKSPACE_ROWS: Row[] = [
       'an empty object': WRONG_PASSWORD,
       'an array': VALIDATION
     }
+  },
+  {
+    dto: CancelAccountDeletionDto,
+    method: 'post',
+    path: () => '/account/delete/cancel',
+    auth: 'none',
+    body: { tenantId: TENANT, email: 'null-cancel@example.com', password: PASSWORD },
+    expected: { ...TENANT_REQUIRED, mfaCode: WRONG_PASSWORD }
   },
   {
     dto: WorkspaceResolutionDto,
@@ -434,8 +466,18 @@ describe('A null in an optional body field is read by the service and answered a
             mfa: true,
             passwordReset: true,
             sessions: true,
-            platform: true
-          }
+            platform: true,
+            emailChange: true
+          },
+          extraModuleProviders: [
+            {
+              provide: BYMAX_AUTH_EMAIL_PROVIDER,
+              useValue: Object.assign(createMockEmailProvider(), {
+                async sendEmailChangeVerification(): Promise<void> {},
+                async sendEmailChangedNotification(): Promise<void> {}
+              })
+            }
+          ]
         }
       )
       return boot.app

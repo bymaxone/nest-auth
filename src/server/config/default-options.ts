@@ -196,7 +196,8 @@ export const DEFAULT_OPTIONS = {
     workspaceInvitations: false,
     accountDeletion: false,
     profile: false,
-    capabilities: false
+    capabilities: false,
+    tenantProbe: false
   },
 
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],

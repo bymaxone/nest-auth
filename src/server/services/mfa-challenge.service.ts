@@ -8,12 +8,12 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { verifyTotp } from '../crypto/totp'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
@@ -26,9 +26,17 @@ import type { AuthUser, IUserRepository } from '../interfaces/user-repository.in
 import { logEvent } from '../observability/log-event'
 import { markingPlane, onPlane } from '../observability/observed-outcome'
 import { recordLogin } from '../utils/announce-login'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
+import type { LockoutVerdict } from '../utils/lockout-verdict'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
+import { assertDashboardTenant } from '../utils/mfa-plane-tenant'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
-import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
+import {
+  platformUserAsSafeUser,
+  toAccountView,
+  toSafePlatformUser,
+  toSafeUser
+} from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
 import { recordAccountEvent } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
@@ -111,11 +119,16 @@ export class MfaChallengeService {
     @Inject(MfaFlowLockoutService) private readonly flowLockout: MfaFlowLockoutService,
     @Inject(MfaRecordService) private readonly records: MfaRecordService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks {
+    return this.hooksRef.require()
+  }
 
   /**
    * Validates a TOTP or recovery code and exchanges the MFA temp token for full
@@ -187,11 +200,13 @@ export class MfaChallengeService {
     }
 
     const opened = decryptWithRotation(user.mfaSecret, mfa)
-    const { valid, spentDigest } = await pinned(
+    const { verdict, spentDigest } = await pinned(
       this.checkCode(user, scope, opened.secret, code, mfa)
     )
-    if (!valid) await pinned(this.refuseWrongCode(scope, user.email, ip, userAgent))
-    await pinned(this.flowLockout.reset('challenge', context, userId, tenantId))
+    // A wrong code and a right one tried after the limit are answered by the same function as the
+    // early read, and the counter was already settled with the verdict.
+    if (verdict === 'locked') this.refuseLocked(scope)
+    if (verdict === 'wrong') await pinned(this.refuseWrongCode(scope, user.email, ip, userAgent))
 
     await pinned(this.consumeOrRefuse(tempTokenJti))
     await pinned(this.settleRecovery(scope, opened, spentDigest, mfa))
@@ -211,6 +226,49 @@ export class MfaChallengeService {
             )
       )
     )
+  }
+
+  /**
+   * Proves a dashboard account holds its second factor, without issuing a session: the check a
+   * sign-in challenge makes, spending the same attempt counter, so a caller gets no guesses beyond
+   * the sign-in's. A TOTP code is claimed against replay and a recovery code is spent.
+   *
+   * @param userId - The account.
+   * @param tenantId - The tenant the account belongs to.
+   * @param code - A six-digit TOTP code or a recovery code.
+   * @param mfa - The resolved MFA configuration.
+   * It opens no session and does not refuse an account whose deletion is scheduled, whatever its
+   * status. A recovery code is spent inside the transition lock, which refuses a blocked account
+   * with nothing scheduled and a row whose final deletion began.
+   * @throws {@link AuthException} `ACCOUNT_LOCKED` at the ceiling, `MFA_NOT_ENABLED` when the
+   *   account has no factor, `MFA_INVALID_CODE` on a wrong code; for a recovery code also
+   *   `MFA_STATE_CONFLICT` when another transition holds the lock, `ACCOUNT_STATE_CONFLICT` once
+   *   the final deletion began, or the status error of a blocked account with nothing scheduled.
+   */
+  async proveDashboardCode(
+    userId: string,
+    tenantId: string,
+    code: string,
+    mfa: MfaConfig
+  ): Promise<void> {
+    const context = 'dashboard'
+    const scope: ChallengeScope = { userId, context, tenantId, epoch: 0 }
+    await pinned(this.assertNotLocked(scope))
+    const user = await pinned(this.records.loadForDeletionProof(userId, tenantId))
+    if (!user.mfaEnabled || !user.mfaSecret) {
+      throw new AuthException(AUTH_ERROR_CODES.MFA_NOT_ENABLED)
+    }
+    const opened = decryptWithRotation(user.mfaSecret, mfa)
+    const { verdict, spentDigest } = await pinned(
+      this.checkCode(user, scope, opened.secret, code, mfa)
+    )
+    if (verdict === 'locked') this.refuseLocked(scope)
+    // No `mfa_challenge_failed` record: this proves a deletion, it is not a sign-in challenge.
+    if (verdict === 'wrong') {
+      logEvent(this.logger, 'AUTH_MFA_CODE_INVALID', { plane: context, flow: 'challenge' })
+      throw new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)
+    }
+    await pinned(this.settleRecovery(scope, opened, spentDigest, mfa, true))
   }
 
   /** The claims prove the sign-in, so its record follows them and precedes the session. */
@@ -249,13 +307,22 @@ export class MfaChallengeService {
   private async assertNotLocked(scope: ChallengeScope): Promise<void> {
     const { userId, context, tenantId } = scope
     if (await pinned(this.flowLockout.isLockedOut('challenge', context, userId, tenantId))) {
-      logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow: 'challenge' })
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
+      this.refuseLocked(scope)
     }
   }
 
   /**
-   * Counts a wrong code and refuses it. The temp token stays alive: the user can retry under it
+   * Answers a challenge the counter has locked, whether the read or the settled attempt found it.
+   *
+   * @throws {@link AuthException} `ACCOUNT_LOCKED`, always, with no retry hint.
+   */
+  private refuseLocked({ context }: ChallengeScope): never {
+    logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow: 'challenge' })
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
+  }
+
+  /**
+   * Refuses a wrong code, already counted by the settle. The temp token stays alive: the user can retry under it
    * until the lockout surfaces `ACCOUNT_LOCKED`.
    *
    * @param scope - The plane, account and tenant the challenge belongs to.
@@ -271,7 +338,6 @@ export class MfaChallengeService {
     userAgent: string
   ): Promise<never> {
     const { userId, context, tenantId } = scope
-    await pinned(this.flowLockout.recordFailure('challenge', context, userId, tenantId))
     logEvent(this.logger, 'AUTH_MFA_CODE_INVALID', { plane: context, flow: 'challenge' })
     await pinned(
       recordAccountEvent(
@@ -293,7 +359,7 @@ export class MfaChallengeService {
    * @param secretBase32 - The decrypted TOTP secret.
    * @param code - The submitted code.
    * @param mfa - The resolved MFA configuration.
-   * @returns Whether the code is valid, and the stored recovery digest it matched (`undefined`
+   * @returns The settled verdict, and the stored recovery digest the code matched (`undefined`
    *   for TOTP and for a recovery code that matched nothing).
    */
   private async checkCode(
@@ -302,20 +368,16 @@ export class MfaChallengeService {
     secretBase32: string,
     code: string,
     mfa: MfaConfig
-  ): Promise<{ valid: boolean; spentDigest: string | undefined }> {
+  ): Promise<{ verdict: LockoutVerdict; spentDigest: string | undefined }> {
     const { userId, context, tenantId } = scope
     if (/^\d{6}$/.test(code)) {
-      const valid = await pinned(
-        this.records.verifyTotpWithAntiReplay(
-          context,
-          userId,
-          secretBase32,
-          code,
-          mfa.totpWindow,
-          tenantId
-        )
+      const verdict = await pinned(
+        this.flowLockout.settleCode('challenge', context, userId, tenantId, {
+          valid: verifyTotp(secretBase32, code, mfa.totpWindow),
+          claim: () => this.records.claimTotp(context, userId, code, mfa.totpWindow, tenantId)
+        })
       )
-      return checked({ valid, spentDigest: undefined })
+      return checked({ verdict, spentDigest: undefined })
     }
     const recoveryCodes = user.mfaRecoveryCodes
     const recoveryIndex = await pinned(
@@ -323,10 +385,13 @@ export class MfaChallengeService {
     )
     // `-1` (no match) reads as `undefined`, like every index outside the list.
     const spentDigest = recoveryCodes?.[recoveryIndex]
-    const valid =
-      spentDigest !== undefined &&
-      (await pinned(this.records.claimRecoveryCode(context, userId, code, tenantId)))
-    return checked({ valid, spentDigest })
+    const verdict = await pinned(
+      this.flowLockout.settleCode('challenge', context, userId, tenantId, {
+        valid: spentDigest !== undefined,
+        claim: () => this.records.claimRecoveryCode(context, userId, code, tenantId)
+      })
+    )
+    return checked({ verdict, spentDigest })
   }
 
   /**
@@ -345,25 +410,38 @@ export class MfaChallengeService {
    * @param spentDigest - The stored digest the recovery code matched, or `undefined` after a TOTP
    *   challenge.
    * @param mfa - The resolved MFA configuration.
+   * @param forDeletionProof - The proof that withdraws a scheduled deletion: its writes read the
+   *   account the way that proof does, so a pending deletion does not refuse them.
    */
   private async settleRecovery(
     scope: ChallengeScope,
     opened: { secret: string; stale: boolean },
     spentDigest: string | undefined,
-    mfa: MfaConfig
+    mfa: MfaConfig,
+    forDeletionProof = false
   ): Promise<void> {
     const { userId, context, tenantId } = scope
     if (spentDigest === undefined) {
       if (opened.stale) {
-        void this.records.reencryptSecret(userId, context, opened.secret, tenantId, mfa)
+        void this.records.reencryptSecret(
+          userId,
+          context,
+          opened.secret,
+          tenantId,
+          mfa,
+          forDeletionProof
+        )
       }
       return
     }
-    await pinned(
-      this.records.transition(context, userId, tenantId, (current) =>
-        spliceSpentCode(current, spentDigest, opened, mfa)
-      )
-    )
+    const splice = (current: AuthUser | AuthPlatformUser): MfaRecordUpdate | null =>
+      spliceSpentCode(current, spentDigest, opened, mfa)
+    if (!forDeletionProof) {
+      await pinned(this.records.transition(context, userId, tenantId, splice))
+      return
+    }
+    assertDashboardTenant(tenantId)
+    await pinned(this.records.transitionForDeletionProof(userId, tenantId, splice))
   }
 
   /**
@@ -383,7 +461,7 @@ export class MfaChallengeService {
     userAgent: string,
     expectedEpoch: number
   ): Promise<AuthResult> {
-    const safeUser = toSafeUser(user)
+    const safeUser = toAccountView(user)
     const result = await pinned(
       this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch, {
         mfaVerified: true,
@@ -413,17 +491,35 @@ export class MfaChallengeService {
       'updateLastLogin'
     )
 
-    if (this.hooks.afterLogin) {
-      const afterLogin = this.hooks.afterLogin.bind(this.hooks)
-      runDetached(
-        this.logger,
-        () =>
-          afterLogin(safeUser, { plane: 'dashboard', userId, ip, userAgent, sanitizedHeaders: {} }),
-        'afterLogin'
-      )
-    }
+    this.announceDashboardLogin(user, userId, ip, userAgent)
 
     return checked(result)
+  }
+
+  /**
+   * Starts the host's `afterLogin` hook for a dashboard challenge that passed, without waiting for
+   * it. The hook gets the safe projection of the account, never the view with `hasPassword`.
+   */
+  private announceDashboardLogin(
+    user: AuthUser,
+    userId: string,
+    ip: string,
+    userAgent: string
+  ): void {
+    if (!this.hooks.afterLogin) return
+    const afterLogin = this.hooks.afterLogin.bind(this.hooks)
+    runDetached(
+      this.logger,
+      () =>
+        afterLogin(toSafeUser(user), {
+          plane: 'dashboard',
+          userId,
+          ip,
+          userAgent,
+          sanitizedHeaders: {}
+        }),
+      'afterLogin'
+    )
   }
 
   /**
