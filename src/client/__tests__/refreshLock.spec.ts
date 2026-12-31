@@ -167,4 +167,30 @@ describe('underRefreshLock', () => {
       underRefreshLock('https://api.test/auth/refresh', 1_000, async () => 'direct', expired)
     ).resolves.toBe('direct')
   })
+
+  it('leaves no timer armed when the lock manager refuses the request', async () => {
+    jest.useFakeTimers()
+    locks.rejectNextWith = new DOMException('opaque origin', 'SecurityError')
+
+    await expect(
+      underRefreshLock('https://api.test/auth/refresh', 250, async () => 'direct', expired)
+    ).resolves.toBe('direct')
+
+    expect(jest.getTimerCount()).toBe(0)
+  })
+
+  it('runs the refresh once, and answers it, when navigator.locks is not a lock manager', async () => {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { locks: {} },
+      configurable: true,
+      writable: true
+    })
+    const run = jest.fn(async () => 'direct')
+
+    await expect(
+      underRefreshLock('https://api.test/auth/refresh', 1_000, run, expired)
+    ).resolves.toBe('direct')
+
+    expect(run).toHaveBeenCalledTimes(1)
+  })
 })

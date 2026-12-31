@@ -24,11 +24,14 @@ interface LockManagerLike {
   ) => Promise<unknown>
 }
 
-/** The lock manager of this page, `undefined` outside a browsing context or without the API. */
+/**
+ * The lock manager of this page, `undefined` outside a browsing context or without the API. An
+ * object without `request` is returned as it is: the call then throws before any grant, and the
+ * refresh runs unlocked like any other refused request.
+ */
 function lockManager(): LockManagerLike | undefined {
   if (typeof document === 'undefined') return undefined
-  const locks = (globalThis.navigator as { locks?: Partial<LockManagerLike> } | undefined)?.locks
-  return typeof locks?.request === 'function' ? (locks as LockManagerLike) : undefined
+  return (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks
 }
 
 /**
@@ -71,8 +74,9 @@ export async function underRefreshLock<T>(
   onExpired: () => T
 ): Promise<T> {
   const locks = lockManager()
-  const name = locks === undefined ? undefined : refreshLockName(endpoint)
-  if (locks === undefined || name === undefined) return run()
+  if (locks === undefined) return run()
+  const name = refreshLockName(endpoint)
+  if (name === undefined) return run()
 
   const controller = new AbortController()
   const timer = waitMs > 0 ? setTimeout(() => controller.abort(), waitMs) : undefined
