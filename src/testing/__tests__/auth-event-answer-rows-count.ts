@@ -7,6 +7,7 @@
 
 import type { AnswerRow } from './auth-event-answer-rows-read'
 
+/** The count cases' failure messages, one per altered answer. */
 export const COUNT_ANSWERS: readonly AnswerRow[] = [
   {
     name: 'purge.older-than-before-only',

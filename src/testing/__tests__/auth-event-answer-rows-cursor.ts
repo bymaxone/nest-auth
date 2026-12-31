@@ -11,6 +11,7 @@ const CURSOR_SMALL =
 const NOT_LAST = 'a page that is not the last has a cursor'
 const COUNTS_AFTER_PURGE = 'counts reflect a purge: one event is left'
 
+/** The paging cases' failure messages, one per altered answer. */
 export const CURSOR_ANSWERS: readonly AnswerRow[] = [
   { name: 'list.page.cursor-small', at: { call: 2, kind: 'cursor:empty' }, message: CURSOR_SMALL },
   { name: 'list.page.cursor-small', at: { call: 2, kind: 'cursor:1025' }, message: CURSOR_SMALL },

@@ -8,6 +8,7 @@
 
 import type { MessageRow } from './auth-event-message-rows-read'
 
+/** The paging cases' failure messages, one per broken store. */
 export const PAGE_MESSAGES: MessageRow[] = [
   {
     defects: ['dropsVia'],

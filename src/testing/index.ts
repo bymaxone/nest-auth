@@ -125,7 +125,9 @@ export {
 } from './auth-event-conformance'
 export { AuthEventCaseSkipped } from './auth-event-case-kit'
 export { createInMemoryAuthEventStore } from './in-memory-auth-event-store'
+/** The in-memory authentication event store's type. */
 export type { InMemoryAuthEventStore } from './in-memory-auth-event-store'
+/** The authentication event kit's result, case, option, report and adapter types. */
 export type {
   AuthEventCaseResult,
   AuthEventCaseStatus,

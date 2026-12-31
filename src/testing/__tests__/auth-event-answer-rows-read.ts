@@ -25,6 +25,7 @@ export interface AnswerRow {
   readonly message: string
 }
 
+/** The append and list cases' failure messages, one per altered answer. */
 export const READ_ANSWERS: readonly AnswerRow[] = [
   {
     name: 'append.round-trip',

@@ -26,6 +26,7 @@ const NULL_COUNT = 'it counts events of a type that carries no reason'
 const ACCOUNTS = 'it counts addresses with different numbers of accounts'
 const READS_PLATFORM = 'it reads the platform event back'
 
+/** The wrong stores the kit must fail, and the case each one fails in. */
 export const MATRIX: MatrixRow[] = [
   {
     rule: 'append: every field of the record is stored',

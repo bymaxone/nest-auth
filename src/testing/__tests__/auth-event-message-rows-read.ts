@@ -15,6 +15,7 @@ export interface MessageRow {
   message: string
 }
 
+/** The append and list cases' failure messages, one per broken store. */
 export const READ_MESSAGES: MessageRow[] = [
   {
     defects: ['dropsVia'],
