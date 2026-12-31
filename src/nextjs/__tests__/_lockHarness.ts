@@ -161,9 +161,9 @@ export class Origin {
   aborted = 0
   /**
    * What the next refresh requests do, in order, then the defaults above. `delay` is how long the
-   * answer takes (`Infinity`: it never comes) and `status` its HTTP status.
+   * answer takes (`Infinity`: it never comes) and `status` its HTTP status; `fails` makes the request reject, as a network error does.
    */
-  script: Array<{ delay: number; status: number }> = []
+  script: Array<{ delay: number; status: number; fails?: boolean }> = []
   /** The time of each refresh request, in the order sent, with the tab that sent it. */
   readonly sent: Array<{ at: number; tab: number }> = []
   private readonly listeners = new Map<number, (event: { key: string | null }) => void>()
@@ -381,6 +381,7 @@ export class Origin {
         if (init.redirect === 'error') throw new TypeError('redirect')
         return { ok: true }
       }
+      if (step.fails) throw new TypeError('network')
       return { ok: step.status >= 200 && step.status < 300 }
     }
   }

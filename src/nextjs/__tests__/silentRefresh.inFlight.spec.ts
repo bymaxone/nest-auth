@@ -157,4 +157,38 @@ describe.each([
     expect(origin.sent.map((s) => s.tab)).toEqual([1, 2])
     expect(origin.names.filter((n) => n === LOCK)).toHaveLength(2)
   })
+
+  it('leaves for the destination on a success of another attempt recorded before its own refusal', async () => {
+    const origin = new Origin()
+    origin.script = [REFUSED(500)]
+    const tab = origin.tab({ script, grace: 30 })
+    tab.run()
+    await elapse(300)
+    origin.writeAnnounced(DONE, `other ${Date.now()}`)
+    await elapse(100)
+    expect(tab.replaced).toEqual([])
+    await elapse(300)
+    expect(tab.replaced).toEqual(['/dashboard'])
+  })
+
+  it.each([
+    ['refused', { delay: 400, status: 401 }],
+    ['failing', { delay: 400, status: 200, fails: true }]
+  ])(
+    'leaves without a request of its own when its %s extra presentation ends after the success of the holder',
+    async (_kind, step) => {
+      const origin = new Origin()
+      origin.script = [OK(1_700), step]
+      const holder = origin.tab({ script, grace: 3, navigationMs: 5_000 })
+      const hedger = origin.tab({ script, grace: 3 })
+      holder.run()
+      hedger.run()
+      await elapse(1_850)
+      expect(holder.replaced).toEqual(['/dashboard'])
+      expect(hedger.replaced).toEqual([])
+      await elapse(100)
+      expect(hedger.replaced).toEqual(['/dashboard'])
+      expect(origin.sent.map((s) => s.tab)).toEqual([1, 2])
+    }
+  )
 })
