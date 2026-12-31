@@ -14,11 +14,11 @@ import { Test } from '@nestjs/testing'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from '../redis/auth-redis.service'
@@ -123,7 +123,7 @@ describe('MfaService.setup for an account that stores an empty hash', () => {
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: SessionService, useValue: {} },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
 
