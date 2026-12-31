@@ -138,8 +138,7 @@ export class AuthEventsAdminService {
         query,
         scope
       )
-      if (page.dropped > 0)
-        this.logger.warn(`AUTH_EVENTS_STORE_OUT_OF_SCOPE dropped=${page.dropped}`)
+      if (page.dropped > 0) this.logger.warn('AUTH_EVENTS_STORE_OUT_OF_SCOPE')
       await record.close('succeeded', { returned: page.items.length, dropped: page.dropped })
       return {
         items: page.items,

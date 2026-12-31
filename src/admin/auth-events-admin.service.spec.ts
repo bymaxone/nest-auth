@@ -262,7 +262,7 @@ describe('AuthEventsAdminService.listEvents', () => {
   })
 
   // Scenario: the store returns rows that are not what was asked.
-  // Expected: they are left out and counted; the log line carries the count and none of their values.
+  // Expected: they are left out and counted in the audit record; the log line is a constant and carries no value.
   it('leaves out rows of another tenant, of the platform plane, outside the window or of another type', async () => {
     const r = rig({
       items: [
@@ -276,7 +276,7 @@ describe('AuthEventsAdminService.listEvents', () => {
     })
     const page = await r.service.listEvents({ ...QUERY, types: ['login_failed'] }, MEMBER)
     expect(page.items.map((item) => item.id)).toEqual(['e1'])
-    expect(warn).toHaveBeenCalledWith('AUTH_EVENTS_STORE_OUT_OF_SCOPE dropped=5')
+    expect(warn).toHaveBeenCalledWith('AUTH_EVENTS_STORE_OUT_OF_SCOPE')
     expect(r.seen[1]).toMatchObject({ details: { returned: 1, dropped: 5 } })
   })
 
