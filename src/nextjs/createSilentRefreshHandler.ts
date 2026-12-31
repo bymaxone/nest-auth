@@ -75,6 +75,7 @@ import {
   serializeClearCookie
 } from './helpers/routeHandlerUtils'
 import { redirectToPath, withQueryParam } from './internal/redirectToPath'
+import { makeLockedPage } from './internal/refreshLockPage'
 
 /** Default cookie path used when clearing the refresh-token cookie on failure. */
 const DEFAULT_REFRESH_COOKIE_PATH = '/api/auth'
@@ -146,6 +147,32 @@ export interface SilentRefreshHandlerConfig {
    * plants a new host-only cookie and the originals survive.
    */
   readonly cookieDomain?: string
+
+  /**
+   * Answer a top-level browser navigation with a small page that refreshes under the same Web
+   * Lock the client takes, instead of redirecting at once. Off by default; with it off every
+   * response is exactly what it was.
+   *
+   * Turn it on when the app uses the Next.js adapter: browsers that restore several tabs at once
+   * send each of them here with no page script running, so nothing orders their refreshes and all
+   * but one are read as a replay of the consumed token. With the page, the tabs queue on one lock
+   * and each sends the cookie the previous one received.
+   *
+   * Requires the host's `Content-Security-Policy` to allow scripts from `'self'` (the script is
+   * served by this same route, as `?script=refresh-lock`) and the client refresh route to be
+   * mounted at {@link clientRefreshPath}. A request that is not a document navigation, a browser
+   * without Web Locks, a blocked script and a refresh that does not succeed within the bounds
+   * below all end at the plain redirect, once.
+   */
+  readonly serializeTabRefresh?: boolean
+
+  /**
+   * Path of the client refresh route, the endpoint whose lock the client takes. Only read when
+   * {@link serializeTabRefresh} is on. Defaults to `/api/auth/client-refresh`. It MUST equal the
+   * `refreshEndpoint` the browser client is configured with, or the page and the client take
+   * different locks and do not exclude each other.
+   */
+  readonly clientRefreshPath?: string
 }
 
 /**
@@ -219,6 +246,8 @@ export function createSilentRefreshHandler(
     assertSafeCookieDomain(config.cookieDomain, 'createSilentRefreshHandler', 'cookieDomain')
   }
   const refreshUrl = buildRefreshUrl(config.apiBase, config.refreshPath)
+  const lockedPage =
+    config.serializeTabRefresh === true ? makeLockedPage(config.clientRefreshPath) : undefined
 
   return async function silentRefreshHandler(request: NextRequest): Promise<NextResponse> {
     // Refused before anything else, because every exit from this handler that is not a success
@@ -237,52 +266,50 @@ export function createSilentRefreshHandler(
     const rawDestination = request.nextUrl.searchParams.get('redirect')
     const destination = resolveSafeDestination(rawDestination, origin, config.loginPath)
 
-    let upstream: Response
-    try {
-      upstream = await fetch(refreshUrl, {
-        method: 'POST',
-        headers: {
-          cookie: request.headers.get('cookie') ?? '',
-          accept: 'application/json'
-        },
-        // Do not follow redirects automatically — the upstream is
-        // expected to respond with the new cookies on 2xx or an
-        // auth error on 4xx/5xx; a redirect would indicate
-        // misconfiguration and must not be silently followed. Do
-        // not change this to `'follow'` without updating the
-        // opaque-redirect guard below.
-        redirect: 'manual'
-      })
-    } catch {
-      return buildLogoutRedirect(config)
-    }
+    const locked = lockedPage?.respond(request, destination)
+    if (locked !== undefined) return locked
 
-    // Defensive: `fetch(..., { redirect: 'manual' })` yields an
-    // opaque-redirect response with `type === 'opaqueredirect'`,
-    // `ok === false`, and in some runtimes `status === 0`. The
-    // `!upstream.ok` check below already catches this today, but the
-    // explicit opaque check is the load-bearing semantics — if a
-    // future contributor changes `manual` to `follow`, the `.ok`
-    // alone would suddenly accept an upstream auth-redirect as
-    // success.
-    if (upstream.type === 'opaqueredirect') {
-      return buildLogoutRedirect(config)
-    }
-
-    if (!upstream.ok) {
-      return buildLogoutRedirect(config)
-    }
-
-    const rawSetCookies = getSetCookieHeaders(upstream.headers)
-    if (rawSetCookies.length === 0) {
-      // A 2xx with no cookies cannot succeed — the browser would
-      // retain the stale access cookie and the proxy would redirect
-      // the user right back here. Treat as a failure.
-      return buildLogoutRedirect(config)
-    }
+    const rawSetCookies = await forwardRefresh(refreshUrl, request)
+    if (rawSetCookies === undefined) return buildLogoutRedirect(config)
 
     return buildSuccessRedirect(destination, rawSetCookies)
   }
+}
+
+/**
+ * Forward the incoming cookies to the upstream refresh endpoint.
+ *
+ * @returns The `Set-Cookie` headers of a successful refresh, or `undefined` for every outcome
+ *   that must end in the logout redirect: a failed request, an opaque redirect, a non-2xx answer
+ *   and a 2xx with no cookies (the browser would keep the stale access cookie and the proxy would
+ *   send it straight back here).
+ */
+async function forwardRefresh(
+  refreshUrl: string,
+  request: NextRequest
+): Promise<readonly string[] | undefined> {
+  let upstream: Response
+  try {
+    upstream = await fetch(refreshUrl, {
+      method: 'POST',
+      headers: {
+        cookie: request.headers.get('cookie') ?? '',
+        accept: 'application/json'
+      },
+      // Do not follow redirects automatically — the upstream is expected to answer with the new
+      // cookies on 2xx or an auth error on 4xx/5xx; a redirect would indicate misconfiguration and
+      // must not be silently followed. Do not change this to `'follow'` without updating the
+      // opaque-redirect guard below.
+      redirect: 'manual'
+    })
+  } catch {
+    return undefined
+  }
+  // `fetch(..., { redirect: 'manual' })` yields an opaque-redirect response with `ok === false`;
+  // the explicit check is the load-bearing semantics if `manual` is ever changed to `follow`.
+  if (upstream.type === 'opaqueredirect' || !upstream.ok) return undefined
+  const rawSetCookies = getSetCookieHeaders(upstream.headers)
+  return rawSetCookies.length === 0 ? undefined : rawSetCookies
 }
 
 /**

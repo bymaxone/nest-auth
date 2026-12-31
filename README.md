@@ -803,9 +803,11 @@ token the previous one stored. The automatic refresh of `createAuthFetch` and th
   proxy route. Set `refreshEndpoint` to the API route to make them one queue.
 - **The lock applies to pages only.** Workers, Node, insecure origins and browsers without
   `navigator.locks` keep a refresh per page with no serialization. Bearer clients are not covered.
-- **Not every tab is covered.** `/api/auth/silent-refresh` is reached by a page navigation that the
-  proxy redirects, so tabs restored together can send one cookie with no script running, and a Web
-  Lock cannot order them.
+- **Tabs restored together need the page below.** `/api/auth/silent-refresh` is reached by a page
+  navigation that the proxy redirects, so tabs a browser restores together send one cookie with no
+  script running, and a Web Lock cannot order them. With the Next.js adapter, turn on
+  `serializeTabRefresh` (see "Restored tabs" in section 7): the route then answers such a navigation
+  with a page that takes this same lock.
 
 ### 7. Frontend Integration (Next.js 16)
 
@@ -895,6 +897,65 @@ export const GET = createSilentRefreshHandler({
   }
 })
 ```
+
+#### Restored tabs: `serializeTabRefresh`
+
+A browser that restores several tabs sends each of them to the proxy, which redirects each to
+`silent-refresh`. No page script runs in those navigations, so the refreshes of the tabs are not
+ordered: they present one refresh cookie together, and the server reads all but one of them as a
+replay of a consumed token and ends the session. Turn the option on to order them:
+
+```typescript
+export const GET = createSilentRefreshHandler({
+  // ...the options above
+  serializeTabRefresh: true
+})
+```
+
+With it on, a **top-level document navigation** (`Sec-Fetch-Dest: document` and
+`Sec-Fetch-Mode: navigate`) is answered with a small page instead of a redirect. The page loads a
+static script from the same route (`GET /api/auth/silent-refresh?script=refresh-lock`, so there is
+no route to mount), which takes the Web Lock the client takes, refreshes through the client refresh
+route (`POST /api/auth/client-refresh`) while it holds the lock, and then goes to the destination.
+Each restored tab therefore sends the cookie the previous one received. A tab that finds another
+tab's successful refresh, made after this page started, skips its own. A time left from before this
+page started, or from before a logout, never causes a skip. Any other request, including every
+`fetch`, an iframe and a request with no fetch metadata, gets the redirect it got before, and with
+the option off every response is unchanged.
+
+**Requirements.**
+
+- The client refresh route is mounted, and `clientRefreshPath` (default `/api/auth/client-refresh`)
+  equals the `refreshEndpoint` the browser client uses. If they differ the page and the client take
+  different locks and do not exclude each other.
+- The site's `Content-Security-Policy` allows scripts from `'self'`. The script is an external
+  same-origin file on purpose: an inline script is blocked by a policy that restricts `script-src`
+  to `'self'`, and a nonce or hash does not help when the host's policy is stacked on it. Without
+  it the page cannot run its script and leaves by the fallback below.
+
+**Bounds and fallbacks.** The script waits for the lock for at most 4 seconds and the refresh
+request takes at most 6; on either expiry, or when the refresh is refused, it goes to the plain
+redirect handler (`?plain=1`), once. The page also carries a 12-second `<meta http-equiv="refresh">`
+to that same handler, and a `<noscript>` one that fires at once, so a browser with scripting off, a
+blocked script or a script that never starts reaches today's behavior; a user in that case sees a
+blank page titled "Restoring your session" for up to 12 seconds. A browser without `navigator.locks`
+goes to the plain handler at once. The plain handler is the redirect this route always had, so it
+refreshes with whichever cookie the browser holds and signs the user out if that fails. If
+`localStorage` is not available the script still refreshes under the lock and only loses the skip.
+
+**What it does not cover.**
+
+- It orders the tabs that take the lock, and the lock is the client's: a tab with the page open is
+  ordered against a restored one only if its client uses the same refresh URL.
+- The refresh route is limited to 10 requests a minute per IP. The skip keeps most tabs from
+  spending one, but more than 10 tabs that each need a real refresh in one minute will see `429`s
+  and take the plain handler.
+- A soft navigation inside the app (a client-side route change) is not a document navigation and is
+  not affected.
+- Chrome was measured. Firefox and Safari were not, and neither was a browser's own session restore
+  or the visible flash of the page.
+- Hosts whose policy uses `'strict-dynamic'` without `'self'` need the script allowed some other
+  way.
 
 ```typescript
 // app/api/auth/client-refresh/route.ts

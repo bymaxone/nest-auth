@@ -1,0 +1,220 @@
+/**
+ * The page and the script that let a browser navigation take part in the refresh lock.
+ *
+ * @layer nextjs-internal
+ *
+ * A tab restored by the browser is redirected by the proxy to the silent-refresh route with no
+ * page script running, so nothing orders it against the other restored tabs: they present one
+ * refresh cookie together and the server reads all but one as a replay. This module answers such a
+ * navigation with a small page instead. Its script takes the same Web Lock the client uses
+ * (`@bymax-one/nest-auth:refresh:<origin><path><query>` of the client refresh endpoint), refreshes
+ * through that endpoint while holding it, and only then navigates on, so the next restored tab
+ * sends the rotated cookie.
+ *
+ * The script is a static external file, served by the silent-refresh route itself. An inline
+ * script would be blocked by any host policy that restricts `script-src` to `'self'`, and a nonce
+ * or hash stacked on that policy is blocked as well. Everything that varies per request travels in
+ * `data-*` attributes of the script element, HTML-escaped, and the script validates each of them
+ * again before using it.
+ */
+
+import { NextResponse } from 'next/server.js'
+import type { NextRequest } from 'next/server.js'
+
+import { AUTH_PROXY_ROUTES } from '@bymax-one/nest-auth/shared'
+
+import { isSafeSameOriginPath } from '../helpers/routeHandlerUtils'
+
+/** Query parameter that selects the static script instead of a refresh. */
+export const LOCK_SCRIPT_PARAM = 'script'
+
+/** Value of {@link LOCK_SCRIPT_PARAM} that selects the script. */
+export const LOCK_SCRIPT_VALUE = 'refresh-lock'
+
+/** Query parameter that asks for the plain redirect handler, with no page and no script. */
+export const PLAIN_PARAM = 'plain'
+
+/** How long the script waits for the lock before it gives up and takes the plain route. */
+export const LOCK_WAIT_MS = 4000
+
+/** How long the refresh request may take while the lock is held. */
+export const REFRESH_FETCH_MS = 6000
+
+/**
+ * When the page leaves for the plain route on its own, with the script blocked or stuck.
+ * Longer than the lock wait and the request together, so it never fires on a script that is
+ * still within its bounds.
+ */
+export const PAGE_DEADLINE_SECONDS = 12
+
+/** Key under which a tab records the time of its last successful refresh. */
+const STORAGE_KEY = '@bymax-one/nest-auth:refreshed'
+
+/**
+ * The script. Plain ES2015 with no module syntax, no reference to anything outside it, and no
+ * template placeholders: it must run unchanged after the package is minified.
+ *
+ * Skip rule: under the lock, a tab skips its own refresh only when another tab stored a success
+ * time later than this script's own start and not later than now. A time left over from before
+ * the page was requested (including one from before a logout) never qualifies, and a page that
+ * comes back from the proxy has a later start, so it always refreshes.
+ */
+export const LOCK_SCRIPT = `(function () {
+  var startedAt = Date.now();
+  var el = document.currentScript;
+  var dest = el && el.getAttribute('data-destination');
+  var endpoint = el && el.getAttribute('data-endpoint');
+  var waitMs = ${LOCK_WAIT_MS};
+  var fetchMs = ${REFRESH_FETCH_MS};
+  var key = ${JSON.stringify(STORAGE_KEY)};
+  var left = false;
+  function sameOriginPath(p) {
+    if (typeof p !== 'string' || p.charAt(0) !== '/' || p.charAt(1) === '/') return false;
+    if (/[\\u0000-\\u001f\\u007f\\\\]/.test(p)) return false;
+    try { return new URL(p, location.origin).origin === location.origin; } catch (e) { return false; }
+  }
+  function go(url) {
+    if (left) return;
+    left = true;
+    location.replace(url);
+  }
+  function plain() {
+    go(location.pathname + '?${PLAIN_PARAM}=1&redirect=' + encodeURIComponent(sameOriginPath(dest) ? dest : '/'));
+  }
+  function done() {
+    go(dest);
+  }
+  if (!sameOriginPath(dest) || !sameOriginPath(endpoint) || !navigator.locks) return plain();
+  var name = '@bymax-one/nest-auth:refresh:' + (function () {
+    var u = new URL(endpoint, document.baseURI);
+    return u.origin + u.pathname + u.search;
+  })();
+  var wait = new AbortController();
+  var waitTimer = setTimeout(function () { wait.abort(); }, waitMs);
+  navigator.locks.request(name, { signal: wait.signal }, function () {
+    clearTimeout(waitTimer);
+    try {
+      var last = Number(localStorage.getItem(key));
+      if (last > startedAt && last <= Date.now()) return done();
+    } catch (e) {}
+    var req = new AbortController();
+    var reqTimer = setTimeout(function () { req.abort(); }, fetchMs);
+    return fetch(endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { accept: 'application/json' },
+      signal: req.signal
+    }).then(function (res) {
+      clearTimeout(reqTimer);
+      if (!res.ok) return plain();
+      try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
+      return done();
+    });
+  }).catch(plain);
+})();
+`
+
+/** Escapes a value for use inside a double-quoted HTML attribute. */
+function escapeAttribute(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+/**
+ * Whether the request is a top-level document navigation. Anything else, and a request that does
+ * not say, keeps the plain redirect.
+ *
+ * @param headers - The request headers.
+ */
+export function isDocumentNavigation(headers: { get(name: string): string | null }): boolean {
+  return (
+    headers.get('sec-fetch-dest') === 'document' && headers.get('sec-fetch-mode') === 'navigate'
+  )
+}
+
+/** What {@link buildRefreshLockPage} needs from the handler. */
+export interface RefreshLockPageInput {
+  /** The destination, already reduced to a same-origin path by `resolveSafeDestination`. */
+  readonly destination: string
+  /** The client refresh endpoint, the one whose lock the client takes. */
+  readonly endpoint: string
+  /** The URL of the script, relative to the route that serves it. */
+  readonly scriptUrl: string
+}
+
+/**
+ * Builds the page that takes the lock. Every value reaches the markup escaped, and the plain
+ * route is the target of the `<noscript>` and the deadline both, so a browser that never runs the
+ * script still gets today's behaviour.
+ *
+ * @param input - The validated destination, the endpoint and the script URL.
+ * @returns The HTML document.
+ */
+export function buildRefreshLockPage(input: RefreshLockPageInput): string {
+  const plain = escapeAttribute(
+    `?${PLAIN_PARAM}=1&redirect=${encodeURIComponent(input.destination)}`
+  )
+  return (
+    '<!doctype html><html><head><meta charset="utf-8"><title>Restoring your session</title>' +
+    `<noscript><meta http-equiv="refresh" content="0;url=${plain}"></noscript>` +
+    `<meta http-equiv="refresh" content="${PAGE_DEADLINE_SECONDS};url=${plain}">` +
+    '</head><body>' +
+    `<script src="${escapeAttribute(input.scriptUrl)}" data-destination="${escapeAttribute(input.destination)}" ` +
+    `data-endpoint="${escapeAttribute(input.endpoint)}"></script>` +
+    '</body></html>'
+  )
+}
+
+/** What the handler asks of the locked page. */
+export interface LockedPage {
+  /**
+   * The response for this request when the page or the script applies, otherwise `undefined` and
+   * the handler goes on with the plain redirect.
+   */
+  respond(request: NextRequest, destination: string): NextResponse | undefined
+}
+
+const SCRIPT_HEADERS = {
+  'content-type': 'text/javascript; charset=utf-8',
+  'cache-control': 'no-cache',
+  'x-content-type-options': 'nosniff'
+} as const
+
+const PAGE_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-store, no-cache',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer'
+} as const
+
+/**
+ * Builds the locked-page responder for one handler.
+ *
+ * @param clientRefreshPath - The client refresh route; defaults to the package's own.
+ * @throws {Error} When the path is not a same-origin pathname.
+ */
+export function makeLockedPage(clientRefreshPath: string | undefined): LockedPage {
+  const endpoint = clientRefreshPath ?? AUTH_PROXY_ROUTES.clientRefresh
+  if (!isSafeSameOriginPath(endpoint)) {
+    throw new Error(
+      `createSilentRefreshHandler: clientRefreshPath "${endpoint}" must be a same-origin pathname starting with "/" (not "//") and must not contain CR/LF/NUL/backslash characters.`
+    )
+  }
+  const scriptUrl = `?${LOCK_SCRIPT_PARAM}=${LOCK_SCRIPT_VALUE}`
+  return {
+    respond(request: NextRequest, destination: string): NextResponse | undefined {
+      const params = request.nextUrl.searchParams
+      if (params.get(LOCK_SCRIPT_PARAM) === LOCK_SCRIPT_VALUE) {
+        return new NextResponse(LOCK_SCRIPT, { status: 200, headers: SCRIPT_HEADERS })
+      }
+      if (params.get(PLAIN_PARAM) !== null || !isDocumentNavigation(request.headers))
+        return undefined
+      const body = buildRefreshLockPage({ destination, endpoint, scriptUrl })
+      return new NextResponse(body, { status: 200, headers: PAGE_HEADERS })
+    }
+  }
+}
