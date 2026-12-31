@@ -123,6 +123,7 @@ describe.each([
 
     await elapse(5_000)
 
+    expect(server.arrivals).toEqual([1, 2, 3])
     expect(await client).toEqual({ ok: true, status: 200 })
     expect(server.reuses).toBe(0)
     expect(server.live).not.toBeNull()
