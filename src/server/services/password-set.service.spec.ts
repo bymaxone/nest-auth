@@ -297,6 +297,36 @@ describe('PasswordSetService.setPassword', () => {
     expect(mockUserRepo.setPasswordIfAbsent).not.toHaveBeenCalled()
   })
 
+  // Scenario: a password shorter than the policy minimum. Expected: the refusal the caller reads names
+  // `newPassword`, the field the request carried, and nothing is written.
+  it('names newPassword in the validation details of a password that is too short', async () => {
+    const policy = new PasswordService(
+      {
+        password: { minLength: 15, costFactor: 2 ** 14, blockSize: 8, parallelization: 1 }
+      } as never,
+      { isBreached: jest.fn() }
+    )
+    const service = await buildService()
+    mockPasswords.assertAcceptable.mockImplementation((plain: string, field: string) => {
+      policy.assertLongEnough(plain, field)
+      return Promise.resolve(undefined)
+    })
+
+    let refusal: unknown
+    try {
+      await service.set.setPassword('u1', 'tenant1', 'sid-1', { newPassword: 'short' })
+    } catch (error: unknown) {
+      refusal = error instanceof AuthException ? error.getResponse() : error
+    }
+
+    expect(refusal).toMatchObject({
+      error: {
+        details: [{ field: 'newPassword', message: 'newPassword must be at least 15 characters' }]
+      }
+    })
+    expect(mockUserRepo.setPasswordIfAbsent).not.toHaveBeenCalled()
+  })
+
   // Scenario: the re-proof and the session lookup would both refuse. Expected: the re-proof answers
   // first, so a caller with no recent sign-in learns nothing about the session it presented.
   it('asks for the re-proof before it looks at the presented session', async () => {
