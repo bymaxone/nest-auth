@@ -80,6 +80,28 @@ describe('createAccountClient', () => {
     })
   })
 
+  it('keeps the original 401, and the session, when the refresh behind it is unavailable', async () => {
+    const original = globalThis.fetch
+    const calls: string[] = []
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      return new Response(null, { status: String(input).includes('refresh') ? 503 : 401 })
+    })
+    const onSessionExpired = jest.fn()
+    try {
+      const client = createAccountClient({ baseUrl: BASE, onSessionExpired })
+
+      await expect(
+        client.setPassword({ newPassword: 'gliding-walnut-forecast' })
+      ).rejects.toMatchObject({ status: 401 })
+      expect(calls[0]).toBe(`${BASE}/auth/password/set`)
+      expect(calls.some((url) => url.includes('refresh'))).toBe(true)
+      expect(onSessionExpired).not.toHaveBeenCalled()
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
   it('confirms an address change with the token', async () => {
     const { client, sent } = build()
     await expect(client.confirmEmailChange({ token: 'a'.repeat(64) })).resolves.toBeUndefined()

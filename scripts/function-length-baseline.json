@@ -4,7 +4,7 @@
     "[\"src/client/createAuthFetch.ts\",[\"fn\",\"createAuthFetch\"]]": 135,
     "[\"src/client/createAuthFetch.ts\",[\"fn\",\"createAuthFetch\"],[\"anon\"]]": 85,
     "[\"src/nextjs/createAuthProxy.ts\",[\"fn\",\"runProxy\"]]": 51,
-    "[\"src/nextjs/createClientRefreshHandler.ts\",[\"fn\",\"createClientRefreshHandler\"]]": 56,
+    "[\"src/nextjs/createClientRefreshHandler.ts\",[\"fn\",\"createClientRefreshHandler\"]]": 55,
     "[\"src/nextjs/createLogoutHandler.ts\",[\"fn\",\"createLogoutHandler\"]]": 56,
     "[\"src/nextjs/createLogoutHandler.ts\",[\"fn\",\"createLogoutHandler\"],[\"anon\"]]": 51,
     "[\"src/nextjs/createSilentRefreshHandler.ts\",[\"fn\",\"createSilentRefreshHandler\"]]": 98,

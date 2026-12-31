@@ -13,9 +13,8 @@
  * Zero runtime dependencies: relies only on the global `fetch` and the
  * stable constants exported from `@bymax-one/nest-auth/shared`.
  *
- * The helpers this module exports besides {@link createAuthFetch} are shared with the bearer
- * wrapper (`createBearerAuthFetch`) and are not part of the public API: the subpath barrel does
- * not re-export them, and a bundler drops the ones a consumer's import does not reach.
+ * The other exports are shared with the bearer wrapper (`createBearerAuthFetch`) and are not public
+ * API: the barrel does not re-export them, and a bundler drops the ones an import does not reach.
  */
 
 import {
@@ -29,6 +28,7 @@ import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 import { joinOnBase } from './joinOnBase'
 import { refreshLockName, underRefreshLock } from './refreshLock'
 import { TERMINAL_REFRESH_CODES, type RefreshFailure, type RefreshOutcome } from './refreshOutcome'
+import { markTransientFailure } from './transientRefresh'
 
 export { TERMINAL_REFRESH_CODES } from './refreshOutcome'
 export type { RefreshFailure, RefreshFailureReason, RefreshOutcome } from './refreshOutcome'
@@ -785,7 +785,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     }
 
     // A stream was read by the first send, so there is nothing left to send again.
-    if (!outcome.ok || !plan.replayable) return response
+    if (!outcome.ok || !plan.replayable) return markTransientFailure(response, outcome)
 
     // Retry the original request once. We deliberately do not loop —
     // a fresh 401 after a successful refresh indicates a server-side

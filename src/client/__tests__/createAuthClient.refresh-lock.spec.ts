@@ -30,6 +30,23 @@ afterEach(() => {
 })
 
 describe('createAuthClient refresh', () => {
+  it('throws the refusal of an explicit refresh without reporting an expired session', async () => {
+    globalThis.fetch = jest.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { code: 'auth.email_not_verified' } }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' }
+        })
+    )
+    const onSessionExpired = jest.fn()
+    const onRefreshFailed = jest.fn()
+    const client = createAuthClient({ baseUrl: API, onSessionExpired, onRefreshFailed })
+
+    await expect(client.refresh()).rejects.toMatchObject({ status: 403 })
+    expect(onSessionExpired).not.toHaveBeenCalled()
+    expect(onRefreshFailed).not.toHaveBeenCalled()
+  })
+
   it('keeps three pages that refresh explicitly together signed in', async () => {
     const clients = [1, 2, 3].map(() => createAuthClient({ baseUrl: API }))
 
