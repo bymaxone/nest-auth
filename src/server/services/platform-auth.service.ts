@@ -91,11 +91,7 @@ export class PlatformAuthService {
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
-    // Defaulted, not merely `@Optional()`. This service is exported from the package entry for
-    // consumers driving their own platform routes, so the emitted constructor signature is public
-    // API: a parameter without a default is REQUIRED in the generated `.d.ts`, and every existing
-    // six-argument construction would stop compiling. The default keeps those callers source-
-    // compatible while Nest still injects the provider when one is registered.
+    // Required: the reference answers `null` when the host binds no hooks.
     @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()

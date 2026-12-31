@@ -9,13 +9,24 @@
 import type { ModuleRef } from '@nestjs/core'
 
 import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
+import { stubOf } from '../__tests__/stub-of'
 import { AuthHooksRef } from './auth-hooks-ref'
 
 /** Stands in for the error Nest raises for a token no provider binds. */
 class UnknownElementException extends Error {}
 
+/** What `run` throws; fails the case when it throws nothing, so an assertion on it cannot be skipped. */
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run()
+  } catch (error: unknown) {
+    return error
+  }
+  throw new Error('expected the call to throw')
+}
+
 function refOver(get: jest.Mock): AuthHooksRef {
-  return new AuthHooksRef({ get } as unknown as ModuleRef)
+  return new AuthHooksRef(stubOf<ModuleRef>({ get }))
 }
 
 describe('AuthHooksRef', () => {
@@ -71,11 +82,17 @@ describe('AuthHooksRef', () => {
     )
 
     expect(() => ref.onApplicationBootstrap()).toThrow(/BYMAX_AUTH_HOOKS must be a singleton/)
-    try {
-      ref.get()
-    } catch (error) {
-      expect((error as Error).cause).toBe(cause)
-    }
+    expect(thrownBy(() => ref.get())).toHaveProperty('cause', cause)
+  })
+
+  // Scenario: before bootstrap the binding answers nothing, as a provider still being built does.
+  // Expected: the read throws that the hooks are not ready; after bootstrap the same answer is null.
+  it('refuses a bound token that answers nothing before bootstrap, and answers null after', () => {
+    const ref = refOver(jest.fn().mockReturnValue(undefined))
+
+    expect(() => ref.get()).toThrow(/BYMAX_AUTH_HOOKS is not ready/)
+    expect(() => ref.onApplicationBootstrap()).not.toThrow()
+    expect(ref.get()).toBeNull()
   })
 
   // Scenario: the container throws a value that is not an Error.

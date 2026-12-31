@@ -263,7 +263,7 @@ describe('hooks injected into the services of the auth module', () => {
         { provide: BYMAX_AUTH_HOOKS, useClass: DependentHooks }
       ]
     ] as Array<[string, Provider]>)('refuses hooks that are %s', async (_name, provider) => {
-      await expect(boot(provider)).rejects.toThrow(/BYMAX_AUTH_HOOKS/)
+      await expect(boot(provider)).rejects.toThrow(/must be a singleton provider/)
     })
   })
 

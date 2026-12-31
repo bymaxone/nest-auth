@@ -87,9 +87,8 @@ export class OAuthService {
   constructor(
     @Inject(OAUTH_PLUGINS) private readonly plugins: OAuthProviderPlugin[],
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
-    // @Optional() tolerates the case where no IAuthHooks implementation is registered
-    // (e.g. in standalone testing). The service treats a null hooks object the same as
-    // a hooks object with no onOAuthLogin method — both result in OAUTH_FAILED.
+    // A reference that answers null hooks is treated like hooks without `onOAuthLogin`: both
+    // result in OAUTH_FAILED.
     @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(TokenManagerService) private readonly tokenManager: TokenManagerService,

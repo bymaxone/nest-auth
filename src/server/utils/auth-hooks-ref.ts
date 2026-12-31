@@ -43,17 +43,21 @@ export class AuthHooksRef implements OnApplicationBootstrap {
    * @throws {Error} When the `BYMAX_AUTH_HOOKS` provider is not a singleton.
    */
   onApplicationBootstrap(): void {
-    this.settled = { hooks: this.lookup() }
+    this.settled = { hooks: this.lookup(true) }
   }
 
   /**
    * The host's hooks.
    *
+   * Before the application has bootstrapped, a binding that answers nothing is a provider still being
+   * built, so the read throws rather than report that no hooks exist. A class provider that is still
+   * being built answers an instance that is not yet complete, and that cannot be told apart.
+   *
    * @returns The hooks instance, or `null` when no provider binds the token.
-   * @throws {Error} When the provider is not a singleton.
+   * @throws {Error} When the provider is not a singleton, or is bound but not ready yet.
    */
   get(): IAuthHooks | null {
-    return this.settled === null ? this.lookup() : this.settled.hooks
+    return this.settled === null ? this.lookup(false) : this.settled.hooks
   }
 
   /**
@@ -68,9 +72,10 @@ export class AuthHooksRef implements OnApplicationBootstrap {
     return hooks
   }
 
-  private lookup(): IAuthHooks | null {
+  private lookup(bootstrapped: boolean): IAuthHooks | null {
+    let hooks: IAuthHooks | null | undefined
     try {
-      return this.moduleRef.get<IAuthHooks>(BYMAX_AUTH_HOOKS, { strict: true })
+      hooks = this.moduleRef.get<IAuthHooks | null | undefined>(BYMAX_AUTH_HOOKS, { strict: true })
     } catch (error: unknown) {
       if (error instanceof Error && error.constructor.name === UNKNOWN_ELEMENT) return null
       throw new Error(
@@ -80,5 +85,15 @@ export class AuthHooksRef implements OnApplicationBootstrap {
         { cause: error }
       )
     }
+    if (hooks === null || hooks === undefined) {
+      if (!bootstrapped) {
+        throw new Error(
+          '[BymaxAuthModule] BYMAX_AUTH_HOOKS is not ready: the hooks are not available until the ' +
+            'application has bootstrapped, so a provider factory must not call a library service.'
+        )
+      }
+      return null
+    }
+    return hooks
   }
 }
