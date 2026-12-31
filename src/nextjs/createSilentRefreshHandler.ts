@@ -156,17 +156,17 @@ export interface SilentRefreshHandlerConfig {
    * Turn it on when the app uses the Next.js adapter: browsers that restore several tabs at once
    * send each of them here with no page script running, so nothing orders their refreshes: the server
    * accepts one more presentation of a consumed token inside its grace window, and the third and
-   * later ones are read as a replay. With the page, the tabs queue on one lock and, while the
-   * refresh finishes within the lock wait (45 seconds), each sends the cookie the previous one
-   * received.
+   * later ones are read as a replay. With the page, the tabs queue on one lock and each sends the
+   * cookie the previous one received; a waiting tab presents nothing.
    *
    * Requires the host's `Content-Security-Policy` to allow scripts from `'self'` (the script is
    * served by this same route, as `?script=refresh-lock`) and the client refresh route to be
    * mounted at {@link clientRefreshPath}, and `connect-src` to allow `'self'`, because the page
    * calls `fetch`. A request that is not a document navigation, a browser without Web Locks, a
-   * blocked script, a wait for the lock of more than 45 seconds and a refresh that is refused or
-   * fails all end at the plain redirect, once. A script request that never answers is not bounded
-   * by the page's 60-second deadline; see the README.
+   * blocked script and a refresh that is refused or fails all end at the plain redirect, once. The
+   * page's 60-second deadline applies only when the script does not run. A refresh that never
+   * answers keeps the tab and the tabs queued behind it on the page, as a hung redirect would with
+   * the option off; see the README.
    */
   readonly serializeTabRefresh?: boolean
 

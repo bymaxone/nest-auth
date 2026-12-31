@@ -36,14 +36,6 @@ export const LOCK_SCRIPT_VALUE = 'refresh-lock'
 export const PLAIN_PARAM = 'plain'
 
 /**
- * How long the script waits for the lock before it gives up and takes the plain route. It outlasts
- * the client's own refresh timeout (30 seconds by default), so a live client tab that holds the
- * lock for a whole refresh does not push a waiter onto the plain route with a consumed cookie. It
- * does not have to outlast a queue, because each waiter skips after the first success.
- */
-export const LOCK_WAIT_MS = 45000
-
-/**
  * How long a tab that has left for the plain route keeps the lock when its document is never
  * replaced (a destination that answers `204`, for example). The browser releases the lock sooner,
  * when the document unloads.
@@ -51,12 +43,14 @@ export const LOCK_WAIT_MS = 45000
 export const HOLD_MAX_MS = 60000
 
 /**
- * When the page leaves for the plain route on its own, with the script blocked or stuck. It comes
- * after the lock wait plus a margin of fifteen seconds for loading the script and for the refresh
- * that follows the wait, so a script still within its bounds is not cut off; the cost is a blank
- * page of this length when the script cannot run.
+ * When the page leaves for the plain route on its own. It applies only when the script does not
+ * run (blocked, or failed to load): a script that runs cancels the deadline first thing, with
+ * `window.stop()`. The cost is a blank page of this length when the script cannot run.
  */
 export const PAGE_DEADLINE_SECONDS = 60
+
+/** The title of the page, set again by the script after `document.open()` erases it. */
+export const PAGE_TITLE = 'Restoring your session'
 
 /**
  * Prefix of the key under which a tab records the time of its last successful refresh. The lock
@@ -68,14 +62,26 @@ const STORAGE_KEY_PREFIX = '@bymax-one/nest-auth:refreshed:'
  * The script. Plain ES2015 with no module syntax, no reference to anything outside it, and no
  * template placeholders: it must run unchanged after the package is minified.
  *
- * The refresh request is never aborted: an abort cannot undo a rotation the server is completing,
- * and a second presentation of the same cookie after the grace window is itself a replay. A refresh
- * that is refused or fails (a network error, or a redirect, which the `redirect` option turns into
- * a failure) sends the tab to the plain route and keeps the lock until the document unloads, or
- * for {@link HOLD_MAX_MS} when it does not, so the next tab does not present a cookie that this
- * request was still deciding about.
+ * The script cancels the page's pending refresh deadline with `window.stop()` followed by
+ * `document.open()` and `document.close()`, synchronously and before anything else: a call from the
+ * lock callback or a load listener would abort the refresh request in flight. Neither call cancels
+ * the deadline in every engine alone. Measured on a page with this markup, `stop()` cancels it in
+ * Chromium 148 and Firefox 150.0.2 but not in WebKit 26.4 (Playwright build), and `open()` cancels
+ * it in Firefox and WebKit but not in Chromium. The script reads `document.currentScript` and
+ * `document.baseURI` first, because `open()` resets the document, and sets the title again after
+ * it, because `open()` erases it.
  *
- * The fragment of the page's URL is carried to the destination, as a redirect would have done.
+ * The script then waits for the lock without a bound and presents nothing while it waits. The
+ * refresh request is never aborted: an abort cannot undo a rotation the server is completing, and a
+ * second presentation of the same cookie after the grace window is itself a replay. A refresh that
+ * never answers keeps the tab and the tabs queued behind it on the page, as a redirect that hangs
+ * would with the option off. A refresh that is refused or fails (a network error, or a redirect,
+ * which the `redirect` option turns into a failure) sends the tab to the plain route and keeps the
+ * lock until the document unloads, or for {@link HOLD_MAX_MS} when it does not, so the next tab
+ * does not present a cookie that this request was still deciding about.
+ *
+ * The fragment of the page's URL is carried to the destination, as a redirect would have done,
+ * whenever the script runs; the deadline and `<noscript>` routes lose it.
  *
  * Skip rule: under the lock, a tab skips its own refresh only when another tab stored a success
  * time later than this script's own start and not later than now. A time recorded before the page
@@ -88,11 +94,15 @@ const STORAGE_KEY_PREFIX = '@bymax-one/nest-auth:refreshed:'
  * (measured in Chrome 158). A script that is blocked or fails fast does not have that effect.
  */
 export const LOCK_SCRIPT = `(function () {
-  var startedAt = Date.now();
   var el = document.currentScript;
+  var base = document.baseURI;
+  window.stop();
+  document.open();
+  document.close();
+  document.title = ${JSON.stringify(PAGE_TITLE)};
+  var startedAt = Date.now();
   var dest = el && el.getAttribute('data-destination');
   var endpoint = el && el.getAttribute('data-endpoint');
-  var waitMs = ${LOCK_WAIT_MS};
   var holdMs = ${HOLD_MAX_MS};
   var left = false;
   function sameOriginPath(p) {
@@ -117,14 +127,11 @@ export const LOCK_SCRIPT = `(function () {
   }
   if (!sameOriginPath(dest) || !sameOriginPath(endpoint) || !navigator.locks) return plain();
   var name = '@bymax-one/nest-auth:refresh:' + (function () {
-    var u = new URL(endpoint, document.baseURI);
+    var u = new URL(endpoint, base);
     return u.origin + u.pathname + u.search;
   })();
   var key = ${JSON.stringify(STORAGE_KEY_PREFIX)} + name.slice(name.indexOf(':refresh:') + 9);
-  var wait = new AbortController();
-  var waitTimer = setTimeout(function () { wait.abort(); }, waitMs);
-  navigator.locks.request(name, { signal: wait.signal }, function () {
-    clearTimeout(waitTimer);
+  navigator.locks.request(name, function () {
     try {
       var last = Number(localStorage.getItem(key));
       if (last > startedAt && last <= Date.now()) return done();
@@ -188,7 +195,7 @@ export function buildRefreshLockPage(input: RefreshLockPageInput): string {
     `?${PLAIN_PARAM}=1&redirect=${encodeURIComponent(input.destination)}`
   )
   return (
-    '<!doctype html><html><head><meta charset="utf-8"><title>Restoring your session</title>' +
+    `<!doctype html><html><head><meta charset="utf-8"><title>${PAGE_TITLE}</title>` +
     `<noscript><meta http-equiv="refresh" content="0;url=${plain}"></noscript>` +
     `<meta http-equiv="refresh" content="${PAGE_DEADLINE_SECONDS};url=${plain}">` +
     '</head><body>' +

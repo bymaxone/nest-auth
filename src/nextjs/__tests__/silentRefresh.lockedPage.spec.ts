@@ -9,7 +9,7 @@ import { transformSync } from 'esbuild'
 
 import { refreshLockName } from '../../client/refreshLock'
 import { createSilentRefreshHandler } from '..'
-import { LOCK_SCRIPT } from '../internal/refreshLockPage'
+import { LOCK_SCRIPT, PAGE_DEADLINE_SECONDS, PAGE_TITLE } from '../internal/refreshLockPage'
 import { makeMockRequest } from './_testHelpers'
 
 const BASE = {
@@ -153,7 +153,108 @@ describe('locked page — what the route answers', () => {
 interface Tab {
   readonly replaced: string[]
   readonly requested: string[]
+  /** The title the document shows. */
+  title(): string
   run(): void
+}
+
+type Engine = 'chromium' | 'firefox' | 'webkit'
+
+/**
+ * Whether the calls the script made cancel a pending `<meta http-equiv=refresh>`, as measured with
+ * a stand-in page with the same markup: Chromium 148 cancels on `window.stop()` only, Firefox 150.0.2
+ * on either call, and WebKit 26.4 (Playwright build) on `document.open()` only.
+ */
+function cancelsDeadline(engine: Engine, calls: readonly string[]): boolean {
+  if (engine === 'chromium') return calls.includes('stop')
+  if (engine === 'firefox') return calls.includes('stop') || calls.includes('open')
+  return calls.includes('open')
+}
+
+const ENGINES: readonly Engine[] = ['chromium', 'firefox', 'webkit']
+const DEADLINE_MS = PAGE_DEADLINE_SECONDS * 1000
+
+/**
+ * The page's location. Locks are released when the document unloads: `navigationMs` after the
+ * script asks to leave. A replaced document runs nothing more.
+ */
+function fakeLocation(
+  hash: string,
+  replaced: string[],
+  navigationMs: number
+): {
+  location: { origin: string; pathname: string; hash: string; replace: (url: string) => void }
+  unloaded: Promise<void>
+} {
+  let unload!: () => void
+  let navigated = false
+  const unloaded = new Promise<void>((resolve) => (unload = resolve))
+  const location = {
+    origin: 'https://app.example.com',
+    pathname: '/api/auth/silent-refresh',
+    hash,
+    replace: (url: string): void => {
+      if (navigated) return
+      navigated = true
+      replaced.push(url)
+      globalThis.setTimeout(unload, navigationMs)
+    }
+  }
+  return { location, unloaded }
+}
+
+/**
+ * The page's `<meta http-equiv=refresh>`: it leaves for the plain route when its time is up,
+ * cutting off whatever is in flight. `called` clears the timer once the engine would cancel it.
+ */
+function pageDeadline(engine: Engine): {
+  arm: (navigate: () => void) => void
+  called: (name: string) => void
+} {
+  let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+  const calls: string[] = []
+  return {
+    arm: (navigate) => {
+      timer = globalThis.setTimeout(navigate, DEADLINE_MS)
+    },
+    called: (name) => {
+      calls.push(name)
+      if (cancelsDeadline(engine, calls) && timer !== undefined) {
+        globalThis.clearTimeout(timer)
+        timer = undefined
+      }
+    }
+  }
+}
+
+/**
+ * The document of a page the script runs in. `open()` empties it: the title, the running
+ * script's element and the base URL, so the script must have read the last two before then.
+ */
+function fakeDocument(
+  attrs: Record<string, string>,
+  baseURI: string | undefined,
+  called: (name: string) => void
+): { document: Record<string, unknown>; title: () => string } {
+  let title = PAGE_TITLE
+  const document: Record<string, unknown> = {
+    currentScript: { getAttribute: (n: string) => attrs[n] ?? null },
+    baseURI: baseURI ?? 'https://app.example.com/api/auth/silent-refresh?redirect=/x',
+    open: (): void => {
+      called('open')
+      title = ''
+      document['currentScript'] = null
+      document['baseURI'] = undefined
+    },
+    close: (): void => called('close')
+  }
+  Object.defineProperty(document, 'title', {
+    get: () => title,
+    set: (v: string): void => {
+      title = v
+    }
+  })
+  return { document, title: () => title }
 }
 
 /** One origin: the Web Locks and the localStorage every tab of it shares. */
@@ -169,6 +270,8 @@ class Origin {
   redirectModes: unknown[] = []
   /** The `signal` each refresh request was given: none, when the request cannot be aborted. */
   fetchSignals: unknown[] = []
+  /** Refresh requests cut off in flight because their document went away. */
+  aborted = 0
 
   /** A lock held by something else (a live client tab) until the test lets it go. */
   hold(name: string): () => void {
@@ -182,11 +285,7 @@ class Origin {
   }
 
   readonly locks = {
-    request: async (
-      name: string,
-      options: { signal: AbortSignal },
-      callback: () => Promise<unknown>
-    ): Promise<unknown> => {
+    request: async (name: string, callback: () => Promise<unknown>): Promise<unknown> => {
       const previous = this.held.get(name) ?? Promise.resolve()
       let release!: () => void
       const mine = new Promise<void>((resolve) => (release = resolve))
@@ -194,19 +293,7 @@ class Origin {
         name,
         previous.then(() => mine)
       )
-      await new Promise<void>((resolve, reject) => {
-        const abort = (): void =>
-          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
-        if (options.signal.aborted) return abort()
-        options.signal.addEventListener('abort', abort, { once: true })
-        void previous.then(() => {
-          options.signal.removeEventListener('abort', abort)
-          resolve()
-        })
-      }).catch((err: unknown) => {
-        release()
-        throw err
-      })
+      await previous
       try {
         return await callback()
       } finally {
@@ -219,16 +306,12 @@ class Origin {
 
   /** The Web Locks a tab sees: its lock is released when its document unloads. */
   private locksApi(unloaded: Promise<void>): {
-    request(
-      name: string,
-      opts: { signal: AbortSignal },
-      cb: () => Promise<unknown>
-    ): Promise<unknown>
+    request(name: string, cb: () => Promise<unknown>): Promise<unknown>
   } {
     return {
-      request: (name, opts, cb) => {
+      request: (name, cb) => {
         this.names.push(name)
-        return this.locks.request(name, opts, () => Promise.race([cb(), unloaded]))
+        return this.locks.request(name, () => Promise.race([cb(), unloaded]))
       }
     }
   }
@@ -249,17 +332,27 @@ class Origin {
     }
   }
 
+  /** A refresh request: cut off when the document that sent it goes away before it answers. */
   private fetchApi(
-    requested: string[]
+    requested: string[],
+    unloaded: Promise<void>
   ): (url: string, init: { signal?: AbortSignal; redirect?: unknown }) => Promise<{ ok: boolean }> {
     return async (url: string, init: { signal?: AbortSignal; redirect?: unknown }) => {
       requested.push(url)
       this.refreshes += 1
       this.redirectModes.push(init.redirect)
       this.fetchSignals.push(init.signal)
+      let answered = false
       await new Promise<void>((resolve, reject) => {
-        init.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-        setTimeout(resolve, this.refreshDelay)
+        globalThis.setTimeout(() => {
+          answered = true
+          resolve()
+        }, this.refreshDelay)
+        void unloaded.then(() => {
+          if (answered) return
+          this.aborted += 1
+          reject(new TypeError('navigated away'))
+        })
       })
       if (this.redirectsToLogin) {
         if (init.redirect === 'error') throw new TypeError('redirect')
@@ -276,6 +369,7 @@ class Origin {
     script?: string
     navigationMs?: number
     hash?: string
+    engine?: Engine
   }): Tab {
     const replaced: string[] = []
     const requested: string[] = []
@@ -283,40 +377,36 @@ class Origin {
       'data-destination': options.destination ?? '/dashboard',
       'data-endpoint': options.endpoint ?? '/api/auth/client-refresh'
     }
-    // A browser releases a document's locks when the document unloads, which is when its
-    // navigation commits: `navigationMs` after the script asks for it.
-    let unload!: () => void
-    const unloaded = new Promise<void>((resolve) => (unload = resolve))
-    const location = {
-      origin: 'https://app.example.com',
-      pathname: '/api/auth/silent-refresh',
-      hash: options.hash ?? '',
-      replace: (url: string): void => {
-        replaced.push(url)
-        globalThis.setTimeout(unload, options.navigationMs ?? 0)
-      }
-    }
+    const nav = fakeLocation(options.hash ?? '', replaced, options.navigationMs ?? 0)
+    const location = nav.location
+    const unloaded = nav.unloaded
+    const deadline = pageDeadline(options.engine ?? 'chromium')
+    const called = deadline.called
+    const fake = fakeDocument(attrs, options.baseURI, called)
+    const document = fake.document
     const context = vm.createContext({
-      document: {
-        currentScript: { getAttribute: (n: string) => attrs[n] ?? null },
-        baseURI: options.baseURI ?? 'https://app.example.com/api/auth/silent-refresh?redirect=/x'
-      },
+      document,
+      window: { stop: (): void => called('stop') },
       navigator: { locks: this.locksApi(unloaded) },
       location,
       localStorage: this.localStorageApi(),
-      fetch: this.fetchApi(requested),
+      fetch: this.fetchApi(requested, unloaded),
       URL,
-      AbortController,
       Number,
       Date,
       encodeURIComponent,
       setTimeout: (...args: Parameters<typeof setTimeout>) => globalThis.setTimeout(...args),
       clearTimeout: (...args: Parameters<typeof clearTimeout>) => globalThis.clearTimeout(...args)
     })
+    const plainTarget = `${location.pathname}?plain=1&redirect=${encodeURIComponent(options.destination ?? '/dashboard')}`
     return {
       replaced,
       requested,
-      run: () => void vm.runInContext(options.script ?? LOCK_SCRIPT, context)
+      title: () => fake.title(),
+      run: () => {
+        deadline.arm(() => location.replace(plainTarget))
+        vm.runInContext(options.script ?? LOCK_SCRIPT, context)
+      }
     }
   }
 }
@@ -515,31 +605,102 @@ describe('the served script — bounds', () => {
   beforeEach(() => jest.useFakeTimers())
   afterEach(() => jest.useRealTimers())
 
-  it('leaves for the plain route once when the lock wait runs out', async () => {
-    const origin = new Origin()
-    origin.hold(LOCK)
-    const waiter = origin.tab({})
-    waiter.run()
-    await jest.advanceTimersByTimeAsync(44_999)
-    expect(waiter.replaced).toEqual([])
-    await jest.advanceTimersByTimeAsync(2)
-    expect(waiter.replaced).toEqual([PLAIN])
-    await jest.advanceTimersByTimeAsync(120_000)
-    expect(waiter.replaced).toHaveLength(1)
-    expect(origin.refreshes).toBe(0)
-  })
+  it.each(ENGINES)(
+    'never aborts the refresh it started, however slow it is (%s)',
+    async (engine) => {
+      const origin = new Origin()
+      origin.refreshDelay = 65_000
+      const tab = origin.tab({ engine })
+      tab.run()
+      await jest.advanceTimersByTimeAsync(64_000)
+      expect(tab.replaced).toEqual([])
+      expect(origin.fetchSignals).toEqual([undefined])
+      await jest.advanceTimersByTimeAsync(1_100)
+      expect(tab.replaced).toEqual(['/dashboard'])
+      expect(origin.refreshes).toBe(1)
+      expect(origin.aborted).toBe(0)
+      expect(origin.storage.size).toBe(1)
+    }
+  )
 
-  it('never aborts the refresh it started, however slow it is', async () => {
-    const origin = new Origin()
-    origin.refreshDelay = 50_000
-    const tab = origin.tab({})
+  it.each(ENGINES.flatMap((engine) => [50_000, 70_000].map((delay) => [engine, delay] as const)))(
+    'presents nothing from a waiter (%s) while a refresh takes %i ms, then skips',
+    async (engine, delay) => {
+      const origin = new Origin()
+      origin.refreshDelay = delay
+      const holder = origin.tab({ engine })
+      const waiter = origin.tab({ engine })
+      holder.run()
+      waiter.run()
+      await jest.advanceTimersByTimeAsync(delay - 1_000)
+      expect(waiter.requested).toEqual([])
+      expect(waiter.replaced).toEqual([])
+      await jest.advanceTimersByTimeAsync(2_000)
+      expect(origin.refreshes).toBe(1)
+      expect(origin.aborted).toBe(0)
+      expect(waiter.requested).toEqual([])
+      expect(waiter.replaced).toEqual(['/dashboard'])
+      expect(holder.replaced).toEqual(['/dashboard'])
+    }
+  )
+
+  it.each(ENGINES)(
+    'keeps a waiter on the page while a refresh never answers, and presents nothing (%s)',
+    async (engine) => {
+      const origin = new Origin()
+      origin.refreshDelay = 10 ** 9
+      const holder = origin.tab({ engine })
+      const waiter = origin.tab({ engine })
+      holder.run()
+      waiter.run()
+      await jest.advanceTimersByTimeAsync(10 * DEADLINE_MS)
+      expect(origin.refreshes).toBe(1)
+      expect(waiter.requested).toEqual([])
+      expect([holder.replaced, waiter.replaced]).toEqual([[], []])
+    }
+  )
+
+  it.each(ENGINES)(
+    'cancels the page deadline before the lock is requested, so a slow refresh is not cut off (%s)',
+    async (engine) => {
+      const origin = new Origin()
+      origin.hold(LOCK)
+      const tab = origin.tab({ engine })
+      tab.run()
+      await jest.advanceTimersByTimeAsync(DEADLINE_MS * 2)
+      expect(tab.replaced).toEqual([])
+      expect(origin.names).toEqual([LOCK])
+    }
+  )
+
+  it.each([
+    ['chromium', ['window.stop();']],
+    ['webkit', ['document.open();']],
+    ['firefox', ['window.stop();', 'document.open();']]
+  ] as const)(
+    'cuts the refresh off at the page deadline when the script of %s lacks %j',
+    async (engine, removed) => {
+      const source = removed.reduce((text, call) => text.replace(`  ${call}\n`, ''), LOCK_SCRIPT)
+      expect(source).not.toBe(LOCK_SCRIPT)
+      const origin = new Origin()
+      origin.refreshDelay = 65_000
+      const tab = origin.tab({ engine, script: source })
+      tab.run()
+      await jest.advanceTimersByTimeAsync(DEADLINE_MS + 1_000)
+      expect(origin.aborted).toBe(1)
+      expect(tab.replaced).toEqual([PLAIN])
+    }
+  )
+
+  it('sets the title again after the document is reopened', async () => {
+    const html = await (
+      await call(createSilentRefreshHandler({ ...BASE, serializeTabRefresh: true }), '?redirect=/d')
+    ).text()
+    const pageTitle = /<title>(.*?)<\/title>/.exec(html)?.[1]
+    expect(pageTitle).toBe(PAGE_TITLE)
+    const tab = new Origin().tab({})
     tab.run()
-    await jest.advanceTimersByTimeAsync(49_000)
-    expect(tab.replaced).toEqual([])
-    expect(origin.fetchSignals).toEqual([undefined])
-    await jest.advanceTimersByTimeAsync(1_100)
-    expect(tab.replaced).toEqual(['/dashboard'])
-    expect(origin.storage.size).toBe(1)
+    expect(tab.title()).toBe(pageTitle)
   })
 
   it.each([1, 7000, 20_000])(
@@ -622,7 +783,7 @@ describe('the served script — bounds', () => {
     tabs.forEach((tab) => expect(tab.replaced).toEqual([PLAIN]))
   })
 
-  it('has a page deadline after the lock wait, and an async script', async () => {
+  it('sets the page deadline to a minute for a script that never runs, and loads the script async', async () => {
     const html = await (
       await call(createSilentRefreshHandler({ ...BASE, serializeTabRefresh: true }), '?redirect=/d')
     ).text()
@@ -632,7 +793,7 @@ describe('the served script — bounds', () => {
       )?.[1]
     )
     expect(seconds).toBe(60)
-    expect(seconds * 1000).toBeGreaterThan(45_000)
     expect(html).toMatch(/<script async src="\?script=refresh-lock"/)
+    expect(html).not.toContain('location.hash')
   })
 })

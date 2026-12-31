@@ -51,7 +51,7 @@ describe('createSilentRefreshHandler — navigations that present one cookie tog
     })
   })
 
-  it('answers three document navigations with a page and leaves the cookie unspent when the option is on', async () => {
+  it('answers three document navigations with a page that calls no upstream and sets no cookie when the option is on', async () => {
     const handler = createSilentRefreshHandler({
       apiBase: 'https://api.example.com',
       loginPath: '/login',
@@ -75,6 +75,11 @@ describe('createSilentRefreshHandler — navigations that present one cookie tog
     const responses = await Promise.all([navigate(), navigate(), navigate()])
 
     expect(responses.map((r) => r.status)).toEqual([200, 200, 200])
+    expect(responses.map((r) => r.headers.get('content-type'))).toEqual(
+      Array(3).fill('text/html; charset=utf-8')
+    )
+    expect(responses.map((r) => r.headers.getSetCookie())).toEqual([[], [], []])
+    expect(fetchSpy).not.toHaveBeenCalled()
     expect({ rotations: log.rotations, graces: log.graces, reuses: log.reuses }).toEqual({
       rotations: 0,
       graces: 0,

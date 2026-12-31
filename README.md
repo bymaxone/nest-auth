@@ -941,14 +941,16 @@ With it on, a **top-level document navigation** (`Sec-Fetch-Dest: document` and
 static script from the same route (`GET /api/auth/silent-refresh?script=refresh-lock`, so there is
 no route to mount), which takes the Web Lock the client takes, refreshes through the client refresh
 route (`POST /api/auth/client-refresh`) while it holds the lock, and then goes to the destination.
-While the refresh finishes within the wait below, each restored tab sends the cookie the previous
-one received. A tab that finds another tab's successful refresh, made after this page started,
+Each restored tab waits for the lock and then sends the cookie the previous one received. A tab
+that finds another tab's successful refresh, made after this page started,
 skips its own; a success time from before this page started never causes a skip. One recorded
 after it, by a tab that then logged out, can: the destination answers for the missing session as
 usual. The skip record is kept per refresh endpoint. Any other request, including every `fetch`, an
 iframe and a request with no fetch metadata, gets the plain redirect, and so does every request
-when the option is off. The one exception is `?script=refresh-lock`, which answers with the script.
-The page carries the fragment of its URL to the destination.
+when the option is off. With the option on, the route also answers `?script=refresh-lock` with the
+script; with it off that request gets the plain redirect like any other. The script carries the
+fragment of the page's URL to the destination; the deadline and `<noscript>` routes below lose it.
+While it waits the page is blank, apart from its title, "Restoring your session".
 
 **Requirements.**
 
@@ -961,18 +963,19 @@ The page carries the fragment of its URL to the destination.
   to `'self'`, and a nonce or hash does not help when the host's policy is stacked on it. Without
   it the page cannot run its script and leaves by the fallback below.
 
-**Bounds and fallbacks.** The script waits for the lock for at most 45 seconds, which outlasts the
-client's own 30-second refresh timeout, and a waiter then skips after the first success. The
-refresh request is never aborted: a holder that gave up on a refresh the server is still
-completing would present the consumed cookie again. When the refresh is refused, redirected or
-fails with a network error, the tab goes to the plain handler (`?plain=1`) once and keeps the lock
-until it has navigated, or for 60 seconds when its document is never replaced (a destination that
-answers `204`), so no other tab refreshes while that request is still being decided, within the
-wait. A wait that runs out goes to the plain handler, once. The page also carries a 60-second
-`<meta http-equiv="refresh">` to that same handler, and a `<noscript>` one that fires at once. A
-browser with scripting off or a script blocked by the host's policy therefore reaches the plain
-redirect, and a user in the blocked-script case sees a blank page titled "Restoring your session"
-for 60 seconds. A browser without `navigator.locks` goes to the plain handler at once. The plain
+**Bounds and fallbacks.** The script waits for the lock without a bound and presents nothing while
+it waits: a waiter that gave up and presented the cookie again would present one the holder's
+refresh has already consumed. For the same reason the refresh request is never aborted. When the
+refresh is refused, redirected or fails with a network error, the tab goes to the plain handler
+(`?plain=1`) once and keeps the lock until it has navigated, or for 60 seconds when its document is
+never replaced (a destination that answers `204`), so no other tab refreshes while that request is
+still being decided. The page also carries a 60-second `<meta http-equiv="refresh">` to that same
+handler, and a `<noscript>` one that fires at once. The script cancels the 60-second one as its
+first act, with `window.stop()`, `document.open()` and `document.close()` (neither of the first two
+cancels it in every engine alone), so the 60 seconds apply only when the script does not run: with
+scripting off or a script blocked by the host's policy the browser reaches the plain redirect, and a
+user in the blocked-script case sees the blank page for 60 seconds. A browser without
+`navigator.locks` goes to the plain handler at once. The plain
 handler refreshes with whichever cookie the browser holds and signs the user out if that fails, so
 a `429` from the refresh limit on the plain handler signs the user out. If `localStorage` is not
 available the script still refreshes under the lock and only loses the skip.
@@ -981,9 +984,10 @@ available the script still refreshes under the lock and only loses the skip.
 
 - It orders the tabs that take the lock, and the lock is the client's: a tab with the page open is
   ordered against a restored one only if its client uses the same refresh URL. A live client tab
-  may hold the lock for up to its own timeout (30 seconds by default), which the 45-second wait
-  outlasts. A lock held for longer than the wait, or a refresh slower than the 60-second page
-  deadline, sends the tab to the plain handler, which presents the cookie it holds.
+  may hold the lock for up to its own timeout (30 seconds by default), and the page waits for it.
+- A refresh that never answers keeps the holder and the tabs queued behind it on the blank page,
+  with no deadline: the script's request has no timeout of its own, so the browser's or the
+  server's decides, as a redirect that hangs would with the option off.
 - A script request that connects and never answers keeps the browser's load event from firing, and
   the page's deadline does not run until it does; `async` does not change that (Chrome 158). The
   browser's own network timeout then decides when the page gives up. A script that is blocked by
@@ -993,8 +997,10 @@ available the script still refreshes under the lock and only loses the skip.
   and take the plain handler.
 - A soft navigation inside the app (a client-side route change) is not a document navigation and is
   not affected.
-- Chrome was measured. Firefox and Safari were not, and neither was a browser's own session restore
-  or the visible flash of the page.
+- The cancellation of the page's deadline and the late-answer cases were measured through the built
+  handlers in Chromium 148, Firefox 150.0.2 and WebKit 26.4 (Playwright build), and the rest of the
+  restored-tab behaviour in Chrome 158. Safari itself was not measured, nor was a browser's own
+  session restore or the visible flash of the page.
 - Hosts whose policy uses `'strict-dynamic'` without `'self'` need the script allowed some other
   way.
 
