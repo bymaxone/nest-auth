@@ -31,6 +31,7 @@ const AUTH_RESULT = {
     tenantId: 'tenant-1',
     emailVerified: false,
     mfaEnabled: false,
+    hasPassword: true,
     lastLoginAt: null,
     createdAt: new Date('2026-01-01')
   },

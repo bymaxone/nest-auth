@@ -124,7 +124,7 @@
           "minLength": 1
         }
       },
-      "required": ["currentPassword", "newEmail"]
+      "required": ["newEmail"]
     },
     "ChangeMemberRoleDto": {
       "type": "object",
@@ -661,6 +661,22 @@
           "minLength": 1
         }
       }
+    },
+    "SetPasswordDto": {
+      "type": "object",
+      "properties": {
+        "newPassword": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 8
+        },
+        "refreshToken": {
+          "type": "string",
+          "maxLength": 2048,
+          "minLength": 1
+        }
+      },
+      "required": ["newPassword"]
     },
     "TransferOwnershipDto": {
       "type": "object",

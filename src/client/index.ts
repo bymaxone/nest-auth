@@ -40,7 +40,12 @@ export { createSessionsClient } from './createSessionsClient'
 export type { SessionsClient, SessionsRequestInit } from './createSessionsClient'
 
 export { createAccountClient } from './createAccountClient'
-export type { AccountClient, RequestEmailChangeInput } from './createAccountClient'
+/** The account client and the input types of its writes. */
+export type {
+  AccountClient,
+  RequestEmailChangeInput,
+  SetPasswordInput
+} from './createAccountClient'
 
 export { createInvitationClient } from './createInvitationClient'
 export type { AcceptInvitationInput, InvitationClient, InviteInput } from './createInvitationClient'

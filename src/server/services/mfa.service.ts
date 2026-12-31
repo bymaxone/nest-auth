@@ -25,6 +25,7 @@ import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
+import { passwordHashOrNull } from '../utils/has-password'
 import { notifyMfaChange } from '../utils/mfa-notify'
 import { assertPlaneTenant } from '../utils/mfa-plane-tenant'
 import { DEFAULT_RECOVERY_CODE_COUNT, generateRecoveryCodes } from '../utils/mfa-recovery-codes'
@@ -202,6 +203,8 @@ export class MfaService {
    * @param userId - Internal ID of the user enabling MFA.
    * @param context - Which repository to use: `'dashboard'` (default) or `'platform'`.
    * @param sid - The caller's session (its token's `sid`), for an account with no local password.
+   *   Only the dashboard plane has such an account: a platform administrator must hold a hash, so
+   *   an empty one there is not turned into the recent-sign-in proof.
    * @returns Setup result containing the secret, QR URI, and plain recovery codes.
    * @throws `MFA_ALREADY_ENABLED` if MFA is already active on the account.
    * @throws `MFA_NOT_ENABLED` if `context === 'platform'` and the platform user
@@ -243,7 +246,7 @@ export class MfaService {
     const proof = this.reauthentication.assertReauthenticated(
       context,
       userId,
-      user.passwordHash,
+      context === 'dashboard' ? passwordHashOrNull(user) : user.passwordHash,
       password,
       tenantId,
       sid

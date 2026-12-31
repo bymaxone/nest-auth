@@ -122,7 +122,6 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       }
     },
     "required": [
-      "currentPassword",
       "newEmail"
     ]
   },
@@ -724,6 +723,24 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
         "minLength": 1
       }
     }
+  },
+  "SetPasswordDto": {
+    "type": "object",
+    "properties": {
+      "newPassword": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 8
+      },
+      "refreshToken": {
+        "type": "string",
+        "maxLength": 2048,
+        "minLength": 1
+      }
+    },
+    "required": [
+      "newPassword"
+    ]
   },
   "TransferOwnershipDto": {
     "type": "object",

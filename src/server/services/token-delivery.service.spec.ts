@@ -26,10 +26,7 @@ const NON_BEARER_AUTHORIZATION = `Basic ${Buffer.from('user:pass').toString('bas
 // ---------------------------------------------------------------------------
 
 function makeRes(): jest.Mocked<Partial<Response>> {
-  return {
-    cookie: jest.fn(),
-    clearCookie: jest.fn()
-  }
+  return { cookie: jest.fn(), clearCookie: jest.fn() }
 }
 
 function makeReq(overrides: Partial<Request> = {}): Partial<Request> {
@@ -52,6 +49,7 @@ const AUTH_RESULT = {
     tenantId: 'tenant-1',
     emailVerified: true,
     mfaEnabled: false,
+    hasPassword: true,
     lastLoginAt: null,
     createdAt: new Date('2026-01-01')
   },

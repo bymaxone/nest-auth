@@ -39,6 +39,7 @@ import { logDelivery, logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { sendWithLocale } from '../utils/email-locale'
+import { passwordHashOrNull } from '../utils/has-password'
 import { isDateSet } from '../utils/is-date-set'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
@@ -209,7 +210,7 @@ export class AccountDeletionService implements OnModuleInit {
       this.reauthentication.assertReauthenticated(
         'dashboard',
         user.id,
-        user.passwordHash,
+        passwordHashOrNull(user),
         password,
         ref.tenantId,
         caller.sid

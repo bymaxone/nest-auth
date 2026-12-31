@@ -40,7 +40,7 @@ import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { freezeObject, hasOwn } from '../utils/captured-builtins'
 import { ownMembership } from '../utils/host-scope'
-import { toSafeUser } from '../utils/mfa-safe-user'
+import { toAccountView, toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
 import { runDetached } from '../utils/run-detached'
@@ -291,7 +291,7 @@ export class WorkspaceInvitationAcceptService {
     const accepted = await pinned(this.finish(loaded, created, context, hostAsked))
     await pinned(recordSignedIn(this.authEvents, created, client))
     return checked({
-      result: await pinned(this.signIn(toSafeUser(created), request, context, epoch)),
+      result: await pinned(this.signIn(created, request, context, epoch)),
       accepted
     })
   }
@@ -586,11 +586,12 @@ export class WorkspaceInvitationAcceptService {
 
   /** Issues the new account's session as a sign-in does, and fires the host's hook. */
   private async signIn(
-    user: SafeAuthUser,
+    created: AuthUser,
     request: SignupRequest,
     context: HookContext,
     epoch: number
   ): Promise<AuthResult> {
+    const user = toAccountView(created)
     const result = await pinned(
       this.tokens.issueTokens(user, request.ip, request.userAgent, epoch, {
         ...CREDENTIAL_PROVED,
@@ -608,7 +609,8 @@ export class WorkspaceInvitationAcceptService {
         })
       )
     }
-    this.announceCreated(user, context)
+    // The host's hook gets the account as every other hook does, without the view's `hasPassword`.
+    this.announceCreated(toSafeUser(created), context)
     return checked(result)
   }
 }

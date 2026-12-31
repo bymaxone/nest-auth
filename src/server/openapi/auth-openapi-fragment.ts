@@ -247,6 +247,9 @@ export const OPERATIONS: Readonly<
     // succeeds without it — a password change from a client that sent none simply signs every
     // session out, including the one that asked.
     'PasswordResetController.changePassword': 'accessWithOptionalRefresh',
+    // Reads the refresh token for the same reason as `changePassword`: to spare the caller's own
+    // session when the others end.
+    'PasswordResetController.setPassword': 'accessWithOptionalRefresh',
     'PasswordResetController.verifyOtp': 'none',
     'PasswordResetController.resendOtp': 'none'
   },

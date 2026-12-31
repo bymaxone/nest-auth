@@ -22,6 +22,7 @@ const EXPECTED_THROTTLE_CONFIGS = {
   forgotPassword: { default: { limit: 3, ttl: 300000 } },
   resetPassword: { default: { limit: 3, ttl: 300000 } },
   changePassword: { default: { limit: 5, ttl: 60000 } },
+  setPassword: { default: { limit: 5, ttl: 60000 } },
   verifyOtp: { default: { limit: 3, ttl: 300000 } },
   mfaSetup: { default: { limit: 5, ttl: 60000 } },
   mfaVerifyEnable: { default: { limit: 5, ttl: 60000 } },

@@ -32,7 +32,7 @@ import { logEvent } from '../observability/log-event'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import type { SessionService } from '../services/session.service'
 import { CREDENTIAL_PROVED, type TokenManagerService } from '../services/token-manager.service'
-import { toSafeUser } from '../utils/mfa-safe-user'
+import { toAccountView, toSafeUser } from '../utils/mfa-safe-user'
 import { readEpochThenLoad } from '../utils/read-epoch-then-load'
 import { recordRegistered, recordSignedIn, type SignInVia } from '../utils/record-sign-in'
 import { runDetached } from '../utils/run-detached'
@@ -337,7 +337,7 @@ async function openSession(
   // from flowing into the AuthResult.user field that is serialized in the response.
   const safeUser = toSafeUser(authUser)
   const result = await pinned(
-    deps.tokenManager.issueTokens(safeUser, ip, userAgent, epoch, {
+    deps.tokenManager.issueTokens(toAccountView(authUser), ip, userAgent, epoch, {
       ...CREDENTIAL_PROVED,
       refusedWith: AUTH_ERROR_CODES.OAUTH_FAILED
     })

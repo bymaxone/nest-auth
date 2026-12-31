@@ -101,6 +101,11 @@ export const AUTH_ERROR_CODES = {
    * The client should send the user back through sign-in and retry.
    */
   REAUTHENTICATION_REQUIRED: 'auth.reauthentication_required',
+  /**
+   * The account already has a password, so a first one cannot be set; change it instead. Also
+   * the answer to the loser of two concurrent first-password writes.
+   */
+  PASSWORD_ALREADY_SET: 'auth.password_already_set',
 
   // Invitations
   INVALID_INVITATION_TOKEN: 'auth.invalid_invitation_token',
@@ -240,6 +245,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.too_many_requests': 429,
   'auth.untrusted_origin': 403,
   'auth.reauthentication_required': 403,
+  'auth.password_already_set': 409,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
   'auth.oauth_origin_not_allowed': 400,

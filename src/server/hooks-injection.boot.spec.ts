@@ -47,6 +47,7 @@ const HOLDERS = [
   'MfaManagementService',
   'MfaService',
   'PasswordResetService',
+  'PasswordSetService',
   'PlatformAuthService',
   'ProfileService',
   'SessionService',
