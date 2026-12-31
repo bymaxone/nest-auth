@@ -168,12 +168,17 @@ export class Origin {
   script: Array<{
     delay: number
     status: number
+    /** The page's own request fails with a network error, before any route answers. */
     fails?: boolean
-    /** Answer through the real client refresh route: `status` is then the upstream's status. */
+    /** The `Retry-After` the upstream sends; setting it answers through the real route. */
     retryAfter?: string
+    /** The route's request to the upstream throws; setting it answers through the real route. */
     upstreamFails?: boolean
   }> = []
-  /** Run every refresh through the real client refresh route, with only its upstream faked. */
+  /**
+   * Run every refresh through the real client refresh route, with only its upstream faked: `status`
+   * is then the upstream's status and the page receives the route's answer.
+   */
   viaHandler = false
   /** The status each refresh answer carried when it reached a page, in order. */
   readonly answered: number[] = []

@@ -388,7 +388,11 @@ const NOT_EXECUTED: [marker: string, reason: string][] = [
   ['// proxy.ts — Next.js 16 Edge middleware', 'Section 7: the Next.js half is not run here'],
   ['// app/api/auth/silent-refresh/route.ts', 'Section 7: the Next.js half is not run here'],
   ['// app/api/auth/client-refresh/route.ts', 'Section 7: the Next.js half is not run here'],
-  ['// app/api/auth/logout/route.ts', 'Section 7: the Next.js half is not run here']
+  ['// app/api/auth/logout/route.ts', 'Section 7: the Next.js half is not run here'],
+  [
+    'serializeTabRefresh: { graceWindowSeconds: 30 }',
+    'Section 7: the silent-refresh route again with one option added; the Next.js half is not run here'
+  ]
 ]
 
 /**
