@@ -28,9 +28,9 @@
  *   - **Legacy runtime support.** `getSetCookieHeaders` transparently
  *     falls back to parsing a single comma-joined `Set-Cookie`
  *     header on Node < 18.14.
- *   - **CDN cache poisoning.** Every redirect, and the page and the
- *     script served with `serializeTabRefresh`, set
- *     `Cache-Control: no-store, no-cache` so intermediate caches
+ *   - **CDN cache poisoning.** Every redirect, and the page served
+ *     with `serializeTabRefresh`, set `Cache-Control: no-store, no-cache`;
+ *     the static script sets `no-cache`. Intermediate caches
  *     cannot replay a stale answer.
  *   - **Empty refresh response.** A 2xx response with no `Set-Cookie`
  *     header is treated as a failure; otherwise the proxy would

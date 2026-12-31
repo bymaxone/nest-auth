@@ -944,7 +944,7 @@ no route to mount), which takes the Web Lock the client takes, refreshes through
 route (`POST /api/auth/client-refresh`) while it holds the lock, and then goes to the destination.
 Each restored tab waits for the lock and then sends the cookie the previous one received. A tab
 that finds another tab's successful refresh, made after this script started,
-skips its own; a success time from before this page started never causes a skip. One recorded
+skips its own; a success time from before this script started never causes a skip. One recorded
 after it, by a tab that then logged out, can: the destination answers for the missing session as
 usual. The skip record is kept per refresh endpoint. Any other request, including every `fetch`, an
 iframe and a request with no fetch metadata, gets the plain redirect, and so does every request
@@ -972,8 +972,7 @@ is undecided, one waiting tab presents the same cookie once more, from a third o
 seconds and two thirds of the window; a tab that arrives after the first moment and inside the
 span presents at once. A success leaves every tab, the holder included. A refusal leaves nobody
 presenting for that attempt, and no tab presents while that request is in flight: a tab granted the
-lock, and a tab on its way to the plain handler, first wait for it. A window below 3 seconds, a
-value that is not an integer, and a browser with no usable `localStorage` get no extra
+lock, and a tab on its way to the plain handler, first wait for it. A window below 3 seconds and a browser with no usable `localStorage` get no extra
 presentation; the tabs then queue without a bound.
 
 **Bounds and fallbacks.** The script waits for the lock without a bound: a waiter that gave up and
@@ -1000,9 +999,9 @@ available the script still refreshes under the lock and only loses the skip.
   may hold the lock for up to its own timeout (30 seconds by default), and the page waits for it.
 - The extra presentation can cost a session the plain lock would have kept: when the server holds
   the first request longer than the grace window before it rotates the token, the extra one
-  is read first and the held one is then a replay. It cannot happen in the last 2 seconds of the
-  window, with a window below 3 seconds, or without `localStorage`, where there is no extra
-  presentation. One case is known to remain: the holder is closed, the next holder is slow, and an
+  is read first and the held one is then a replay. No extra presentation is made after the latest
+  moment (the window minus 2 seconds, or two thirds of a short window), so a tab that arrives
+  after it gets none; the same holds with a window below 3 seconds or without `localStorage`. One case is known to remain: the holder is closed, the next holder is slow, and an
   extra presentation follows, which makes three presentations of one cookie. The extra presentation
   also uses the one more presentation the window allows.
 - A refresh that never answers keeps the holder on the blank page with no deadline: the script's
