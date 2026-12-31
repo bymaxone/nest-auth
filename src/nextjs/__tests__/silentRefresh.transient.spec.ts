@@ -46,66 +46,72 @@ describe('createSilentRefreshHandler — a transient upstream failure keeps the 
     return new URL(response.headers.get('location') ?? '', BASE)
   }
 
+  function spendsTheCounter(): void {
+    it('redirects to the same destination with the counter spent and writes no cookie', async () => {
+      const response = await run('/dashboard?tab=2&_r=1#top')
+
+      const location = locationOf(response)
+      expect(response.status).toBe(307)
+      expect(location.pathname).toBe('/dashboard')
+      expect(location.searchParams.get('tab')).toBe('2')
+      expect(location.searchParams.get('_r')).toBe(SPENT)
+      expect(location.hash).toBe('#top')
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect(response.headers.get('cache-control')).toBe('no-store, no-cache')
+    })
+
+    it('spends a counter whatever its value', async () => {
+      const response = await run('/dashboard?_r=abc')
+
+      expect(locationOf(response).searchParams.get('_r')).toBe(SPENT)
+      expect(response.headers.getSetCookie()).toEqual([])
+    })
+
+    it.each([['_r='], ['_r=-1'], ['_r=foo'], ['_r=1&_r=2']])(
+      'spends a counter written as %s',
+      async (counter) => {
+        const response = await run(`/dashboard?${counter}`)
+
+        expect(locationOf(response).searchParams.getAll('_r')).toEqual([SPENT])
+        expect(response.headers.getSetCookie()).toEqual([])
+      }
+    )
+  }
+
+  function exitsWithoutCookies(): void {
+    it('carries nothing of the upstream answer', async () => {
+      const response = await run('/dashboard?_r=1')
+
+      expect(response.status).toBe(307)
+      expect(response.body).toBeNull()
+      expect([...response.headers.keys()].sort()).toEqual(['cache-control', 'location'])
+    })
+
+    it('goes to the login page with no cookie write when the destination has no counter', async () => {
+      const response = await run('/dashboard')
+
+      const location = locationOf(response)
+      expect(location.pathname).toBe('/auth/login')
+      expect(location.searchParams.get('reason')).toBe('expired')
+      expect(response.headers.getSetCookie()).toEqual([])
+    })
+
+    it('takes the login exit for a destination that does not vet', async () => {
+      const response = await run('//evil.example/x?_r=1')
+
+      const location = locationOf(response)
+      expect(location.origin).toBe(BASE)
+      expect(location.pathname).toBe('/auth/login')
+      expect(location.searchParams.get('reason')).toBe('expired')
+      expect(response.headers.getSetCookie()).toEqual([])
+    })
+  }
+
   function transient(label: string, arrange: () => void): void {
     describe(label, () => {
       beforeEach(arrange)
-
-      it('redirects to the same destination with the counter spent and writes no cookie', async () => {
-        const response = await run('/dashboard?tab=2&_r=1#top')
-
-        const location = locationOf(response)
-        expect(response.status).toBe(307)
-        expect(location.pathname).toBe('/dashboard')
-        expect(location.searchParams.get('tab')).toBe('2')
-        expect(location.searchParams.get('_r')).toBe(SPENT)
-        expect(location.hash).toBe('#top')
-        expect(response.headers.getSetCookie()).toEqual([])
-        expect(response.headers.get('cache-control')).toBe('no-store, no-cache')
-      })
-
-      it('spends a counter whatever its value', async () => {
-        const response = await run('/dashboard?_r=abc')
-
-        expect(locationOf(response).searchParams.get('_r')).toBe(SPENT)
-        expect(response.headers.getSetCookie()).toEqual([])
-      })
-
-      it.each([['_r='], ['_r=-1'], ['_r=foo'], ['_r=1&_r=2']])(
-        'spends a counter written as %s',
-        async (counter) => {
-          const response = await run(`/dashboard?${counter}`)
-
-          expect(locationOf(response).searchParams.getAll('_r')).toEqual([SPENT])
-          expect(response.headers.getSetCookie()).toEqual([])
-        }
-      )
-
-      it('carries nothing of the upstream answer', async () => {
-        const response = await run('/dashboard?_r=1')
-
-        expect(response.status).toBe(307)
-        expect(response.body).toBeNull()
-        expect([...response.headers.keys()].sort()).toEqual(['cache-control', 'location'])
-      })
-
-      it('goes to the login page with no cookie write when the destination has no counter', async () => {
-        const response = await run('/dashboard')
-
-        const location = locationOf(response)
-        expect(location.pathname).toBe('/auth/login')
-        expect(location.searchParams.get('reason')).toBe('expired')
-        expect(response.headers.getSetCookie()).toEqual([])
-      })
-
-      it('takes the login exit for a destination that does not vet', async () => {
-        const response = await run('//evil.example/x?_r=1')
-
-        const location = locationOf(response)
-        expect(location.origin).toBe(BASE)
-        expect(location.pathname).toBe('/auth/login')
-        expect(location.searchParams.get('reason')).toBe('expired')
-        expect(response.headers.getSetCookie()).toEqual([])
-      })
+      spendsTheCounter()
+      exitsWithoutCookies()
     })
   }
 
@@ -116,7 +122,7 @@ describe('createSilentRefreshHandler — a transient upstream failure keeps the 
   transient('a 599', () => fetchSpy.mockResolvedValue(upstream(599)))
   transient('a 600', () => fetchSpy.mockResolvedValue(upstream(600)))
   transient('a 999', () => fetchSpy.mockResolvedValue(upstream(999)))
-  transient('a status above 599', () => fetchSpy.mockResolvedValue(upstream(700)))
+  transient('a 700', () => fetchSpy.mockResolvedValue(upstream(700)))
   transient('a fetch that throws', () => fetchSpy.mockRejectedValue(new Error('connection reset')))
 
   describe.each([[400], [401], [403], [404], [409], [410], [422], [428], [430], [499]])(
