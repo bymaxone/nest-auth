@@ -11,12 +11,14 @@
 import { Logger } from '@nestjs/common'
 
 import { pendingAppend } from './__tests__/pending-append'
+import { realReauthentication } from './__tests__/real-reauthentication'
 import { AccountDeletionService } from './account-deletion.service'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'test-hmac-key'
 
@@ -80,7 +82,7 @@ function build(accountDeletion = { graceDays: 0 }): AccountDeletionService {
     reauthentication as never,
     accountStatus as never,
     otp as never,
-    hooks,
+    hooksRefOf(hooks),
     memberships as never,
     mfa as never,
     undefined,
@@ -607,7 +609,7 @@ describe('AccountDeletionService', () => {
       reauthentication as never,
       accountStatus as never,
       otp as never,
-      hooks,
+      hooksRefOf(hooks),
       memberships as never,
       mfa as never
     )
@@ -619,5 +621,40 @@ describe('AccountDeletionService', () => {
     expect(memberships?.removeAllForUser).toHaveBeenCalledTimes(1)
     expect(hooks?.afterAccountDeletion).toHaveBeenCalledTimes(1)
     expect(events.settle).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the account stores an empty string for "no password". Expected: the real re-proof
+  // takes the recent sign-in for its proof, and asks for one when there is none; the account is
+  // deleted only in the first case. Why: the empty string means "none" everywhere else.
+  describe('an account that stores an empty hash, through the real re-proof', () => {
+    // The recent sign-in mark is bound to a session id of the UUID shape; `sid-1` is not one.
+    const SESSION_CALLER = { ...CALLER, sid: '11111111-2222-4333-8444-555555555555' }
+
+    beforeEach(() => {
+      userRepo.findById = jest.fn(async () => ({ ...USER, passwordHash: '' }))
+    })
+
+    it('deletes it on a recent sign-in without comparing a password', async () => {
+      const real = realReauthentication(true)
+      reauthentication = real.service as never
+
+      await expect(
+        build().deleteAccount(SESSION_CALLER, undefined, CONTEXT)
+      ).resolves.toBeUndefined()
+
+      expect(real.compare).not.toHaveBeenCalled()
+      expect(userRepo.delete).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks for a recent sign-in when there is none, and deletes nothing', async () => {
+      reauthentication = realReauthentication(false).service as never
+
+      expect(
+        await errorOf(build().deleteAccount(SESSION_CALLER, undefined, CONTEXT))
+      ).toMatchObject({
+        error: { code: AUTH_ERROR_CODES.REAUTHENTICATION_REQUIRED }
+      })
+      expect(userRepo.delete).not.toHaveBeenCalled()
+    })
   })
 })

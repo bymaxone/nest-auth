@@ -25,6 +25,7 @@ import {
   sentinelKey
 } from '../services/__tests__/api-key-fixtures'
 import { ApiKeyGuard } from './api-key.guard'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 class Routes {
   @ApiKeyScopes('read')
@@ -77,11 +78,16 @@ function build(options: {
     record: jest.fn()
   } as never)
   const events: ApiKeyAccessEvent[] = []
-  const guard = new ApiKeyGuard(new Reflector(), verifier, opts, {
-    onApiKeyRequest: (event) => {
-      events.push(event)
-    }
-  })
+  const guard = new ApiKeyGuard(
+    new Reflector(),
+    verifier,
+    opts,
+    hooksRefOf({
+      onApiKeyRequest: (event) => {
+        events.push(event)
+      }
+    })
+  )
   return { guard, events }
 }
 

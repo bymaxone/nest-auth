@@ -20,6 +20,7 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const HASH = 'scrypt:salt:hash'
 const USER = {
@@ -169,7 +170,7 @@ function build(options: {
     resolved,
     userRepo as never,
     null,
-    null as never,
+    hooksRefOf(null),
     passwords as never,
     tokens as never,
     bruteForce as never,
@@ -499,7 +500,7 @@ describe('PlatformAuthService.logout with events.mode required', () => {
         jwt: { accessExpiresIn: '15m' },
         sessions: { enabled: false }
       } as never,
-      null,
+      hooksRefOf(null),
       recorderOver(append)
     )
   }
@@ -528,7 +529,7 @@ describe('PlatformAuthService.logout with events.mode required', () => {
       {} as never,
       redis as never,
       { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never,
-      null,
+      hooksRefOf(null),
       recorderOver(append)
     )
   }
@@ -646,7 +647,7 @@ describe('PlatformAuthService.login refusals with events.mode required', () => {
         previousHmacKeys: [],
         blockedStatuses: ['BANNED']
       } as never,
-      null,
+      hooksRefOf(null),
       recorderOver(append)
     )
   }

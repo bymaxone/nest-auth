@@ -24,6 +24,7 @@ describe('buildAuthOpenApiFragment request schemas', () => {
         'ResendOtpDto',
         'ResendVerificationDto',
         'ResetPasswordDto',
+        'SetPasswordDto',
         'VerifyEmailDto',
         'VerifyOtpDto'
       ].sort()
@@ -117,6 +118,6 @@ describe('buildAuthOpenApiFragment request schemas', () => {
     expect(schemas).not.toHaveProperty('OAuthInitiateQueryDto')
     expect(schemas).not.toHaveProperty('OAuthCallbackQueryDto')
     expect(schemas).toHaveProperty('OAuthIdTokenDto')
-    expect(Object.keys(schemas)).toHaveLength(35)
+    expect(Object.keys(schemas)).toHaveLength(36)
   })
 })

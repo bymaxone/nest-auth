@@ -94,6 +94,7 @@ import { MfaRecordService } from './services/mfa-record.service'
 import { MfaService } from './services/mfa.service'
 import { OtpService } from './services/otp.service'
 import { PasswordResetService } from './services/password-reset.service'
+import { PasswordSetService } from './services/password-set.service'
 import { PasswordService } from './services/password.service'
 import { ReauthenticationService } from './services/reauthentication.service'
 import { SessionService } from './services/session.service'
@@ -105,6 +106,7 @@ import { WorkspaceInvitationService } from './services/workspace-invitation.serv
 import { WorkspaceInvitationStore } from './services/workspace-invitation.store'
 import { WsTicketService } from './services/ws-ticket.service'
 import { ADMIN_CAPABILITIES } from './utils/admin-capabilities'
+import { AuthHooksRef } from './utils/auth-hooks-ref'
 import { jwtModuleOptions } from './utils/dependency-options'
 import { hostHasKey, readHostOptions, callFactory, withGuardedViews } from './utils/host-read'
 import { assertRootIsStandardAtBoot } from './utils/object-prototype-guard'
@@ -183,6 +185,13 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
 const CONTRIBUTORS = [AuthOpenApiContributor, AuthCapabilityContributor]
 
 /**
+ * The hooks, always: the `@ServiceKey()` guard and the optional `admin` subpath read them. The
+ * guard is re-instantiated in the consumer's injector, so it reaches the hooks through the
+ * reference exported beside the token.
+ */
+const HOOKS_EXPORTS = [BYMAX_AUTH_HOOKS, AuthHooksRef]
+
+/**
  * Root authentication module for the @bymax-one/nest-auth library.
  *
  * Registers all services, guards, and (optionally) controllers required for
@@ -237,6 +246,9 @@ const INVITATION_PROVIDERS: Provider[] = [InvitationService, InvitationRoleGuard
 
 /** What the optional subpaths read: the tally and probe of observability, and the gate the administrative subpath overwrites. */
 const SUBPATH_EXPORTS = [...OBSERVABILITY_EXPORTS, TenantGateService]
+
+/** The services behind the password routes, registered and exported together. */
+const PASSWORD_SERVICES: Provider[] = [PasswordResetService, PasswordSetService]
 
 @Module({})
 export class BymaxAuthModule {
@@ -504,7 +516,7 @@ export class BymaxAuthModule {
 
     // PasswordResetService is registered as a named provider array so providers/exports
     // stay in sync (same pattern as mfaProviders).
-    const passwordResetProviders: Provider[] = includePasswordReset ? [PasswordResetService] : []
+    const passwordResetProviders: Provider[] = includePasswordReset ? PASSWORD_SERVICES : []
 
     // PlatformAuthService, JwtPlatformGuard, and PlatformRolesGuard — only when
     // controllers.platform: true.
@@ -582,6 +594,7 @@ export class BymaxAuthModule {
         // AuthRedisService is registered directly (not via AuthRedisModule) so that the client and
         // the options provided via extraProviders are visible in the same module scope.
         AuthRedisService,
+        AuthHooksRef,
         TenantGateService,
         RedisReadinessService,
         AuthRevocationService,
@@ -725,8 +738,7 @@ export class BymaxAuthModule {
         // export BYMAX_AUTH_USER_REPOSITORY as the instance supplied by the consumer` test, which
         // is the one that fails without it.
         ...userPortExports(extraProviders),
-        // The hooks, always: the `@ServiceKey()` guard and the optional `admin` subpath read them.
-        BYMAX_AUTH_HOOKS,
+        ...HOOKS_EXPORTS,
         // Service API keys: the guard is re-instantiated in the consumer's injector by
         // `@ServiceKey()`, so its direct dependencies must be exported with it — the verifier and
         // the hooks. The service is public surface for a host's own admin routes.

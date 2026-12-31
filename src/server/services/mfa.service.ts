@@ -2,7 +2,6 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
@@ -24,7 +23,9 @@ import type {
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
+import { passwordHashOrNull } from '../utils/has-password'
 import { notifyMfaChange } from '../utils/mfa-notify'
 import { assertPlaneTenant } from '../utils/mfa-plane-tenant'
 import { DEFAULT_RECOVERY_CODE_COUNT, generateRecoveryCodes } from '../utils/mfa-recovery-codes'
@@ -124,11 +125,16 @@ export class MfaService {
     @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
     @Inject(SessionService) private readonly sessionService: SessionService,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly emailProvider: IEmailProvider,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks {
+    return this.hooksRef.require()
+  }
 
   // ---------------------------------------------------------------------------
   // Private accessor — options.mfa is guaranteed non-null when service is active
@@ -197,6 +203,8 @@ export class MfaService {
    * @param userId - Internal ID of the user enabling MFA.
    * @param context - Which repository to use: `'dashboard'` (default) or `'platform'`.
    * @param sid - The caller's session (its token's `sid`), for an account with no local password.
+   *   Only the dashboard plane has such an account: a platform administrator must hold a hash, so
+   *   an empty one there is not turned into the recent-sign-in proof.
    * @returns Setup result containing the secret, QR URI, and plain recovery codes.
    * @throws `MFA_ALREADY_ENABLED` if MFA is already active on the account.
    * @throws `MFA_NOT_ENABLED` if `context === 'platform'` and the platform user
@@ -238,7 +246,7 @@ export class MfaService {
     const proof = this.reauthentication.assertReauthenticated(
       context,
       userId,
-      user.passwordHash,
+      context === 'dashboard' ? passwordHashOrNull(user) : user.passwordHash,
       password,
       tenantId,
       sid

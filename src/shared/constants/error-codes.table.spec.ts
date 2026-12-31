@@ -49,6 +49,7 @@ const EXPECTED_ERROR_CODES = {
   TOO_MANY_REQUESTS: 'auth.too_many_requests',
   UNTRUSTED_ORIGIN: 'auth.untrusted_origin',
   REAUTHENTICATION_REQUIRED: 'auth.reauthentication_required',
+  PASSWORD_ALREADY_SET: 'auth.password_already_set',
   INVALID_INVITATION_TOKEN: 'auth.invalid_invitation_token',
   OAUTH_FAILED: 'auth.oauth_failed',
   OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',

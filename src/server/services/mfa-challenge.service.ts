@@ -8,7 +8,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
@@ -27,11 +26,17 @@ import type { AuthUser, IUserRepository } from '../interfaces/user-repository.in
 import { logEvent } from '../observability/log-event'
 import { markingPlane, onPlane } from '../observability/observed-outcome'
 import { recordLogin } from '../utils/announce-login'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import type { LockoutVerdict } from '../utils/lockout-verdict'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { assertDashboardTenant } from '../utils/mfa-plane-tenant'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
-import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
+import {
+  platformUserAsSafeUser,
+  toAccountView,
+  toSafePlatformUser,
+  toSafeUser
+} from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
 import { recordAccountEvent } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
@@ -114,11 +119,16 @@ export class MfaChallengeService {
     @Inject(MfaFlowLockoutService) private readonly flowLockout: MfaFlowLockoutService,
     @Inject(MfaRecordService) private readonly records: MfaRecordService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks {
+    return this.hooksRef.require()
+  }
 
   /**
    * Validates a TOTP or recovery code and exchanges the MFA temp token for full
@@ -451,7 +461,7 @@ export class MfaChallengeService {
     userAgent: string,
     expectedEpoch: number
   ): Promise<AuthResult> {
-    const safeUser = toSafeUser(user)
+    const safeUser = toAccountView(user)
     const result = await pinned(
       this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch, {
         mfaVerified: true,
@@ -481,17 +491,35 @@ export class MfaChallengeService {
       'updateLastLogin'
     )
 
-    if (this.hooks.afterLogin) {
-      const afterLogin = this.hooks.afterLogin.bind(this.hooks)
-      runDetached(
-        this.logger,
-        () =>
-          afterLogin(safeUser, { plane: 'dashboard', userId, ip, userAgent, sanitizedHeaders: {} }),
-        'afterLogin'
-      )
-    }
+    this.announceDashboardLogin(user, userId, ip, userAgent)
 
     return checked(result)
+  }
+
+  /**
+   * Starts the host's `afterLogin` hook for a dashboard challenge that passed, without waiting for
+   * it. The hook gets the safe projection of the account, never the view with `hasPassword`.
+   */
+  private announceDashboardLogin(
+    user: AuthUser,
+    userId: string,
+    ip: string,
+    userAgent: string
+  ): void {
+    if (!this.hooks.afterLogin) return
+    const afterLogin = this.hooks.afterLogin.bind(this.hooks)
+    runDetached(
+      this.logger,
+      () =>
+        afterLogin(toSafeUser(user), {
+          plane: 'dashboard',
+          userId,
+          ip,
+          userAgent,
+          sanitizedHeaders: {}
+        }),
+      'afterLogin'
+    )
   }
 
   /**

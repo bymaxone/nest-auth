@@ -11,6 +11,7 @@ import { Logger } from '@nestjs/common'
 import { PlatformAuthService } from './platform-auth.service'
 import { expectEvent } from '../__tests__/log-events'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const ADMIN = {
   id: 'admin-1',
@@ -51,7 +52,7 @@ function build(hooks: IAuthHooks | null, mfaEnabled = false): PlatformAuthServic
     } as never,
     {} as never,
     { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: [] } as never,
-    hooks
+    hooksRefOf(hooks)
   )
 }
 

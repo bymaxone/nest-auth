@@ -18,8 +18,13 @@
  *   - 200 OK + new `Set-Cookie` headers on success — the browser
  *     installs the new cookies before the caller retries the
  *     original request.
- *   - 401 Unauthorized with an empty body on failure — the caller
- *     should transition to logged-out UI.
+ *   - 401 Unauthorized with an empty body when the credential was
+ *     refused — the caller should transition to logged-out UI.
+ *   - 429, 5xx (the upstream status) or 502 (the upstream did not
+ *     answer, or its status is above 599) with an empty body when the refresh was not decided —
+ *     the caller keeps the session and tries again later.
+ *   - 403 Forbidden with an empty body for a cross-site request, before the
+ *     upstream is called.
  *   - 405 Method Not Allowed for non-POST methods. Keeps the handler
  *     robust against misconfigured Next.js route files that would
  *     otherwise let a `GET <img src>` cross-origin attack forward
@@ -48,6 +53,11 @@ import { AUTH_PROXY_ROUTES } from '@bymax-one/nest-auth/shared'
 import { assertValidApiBase, buildRefreshUrl } from './helpers/buildRefreshUrl'
 import { dedupeSetCookieHeaders, getSetCookieHeaders } from './helpers/dedupeSetCookieHeaders'
 import { isCrossSiteRequest } from './helpers/routeHandlerUtils'
+
+const BAD_GATEWAY_STATUS = 502
+const TOO_MANY_REQUESTS_STATUS = 429
+const SERVER_ERROR_STATUS = 500
+const MAX_HTTP_STATUS = 599
 
 /**
  * Configuration contract for {@link createClientRefreshHandler}.
@@ -86,11 +96,16 @@ export type ClientRefreshHandler = (request: NextRequest) => Promise<Response>
  *      success. Cookies are deduplicated via
  *      `dedupeSetCookieHeaders` to guard multi-domain white-label
  *      deployments.
- *   4. Returns `401` with an empty body on ANY failure mode (fetch
- *      error, non-2xx upstream, a 2xx upstream that failed to emit
- *      cookies, or an upstream 3xx that `fetch` exposed as an
- *      opaque redirect). Never leaks upstream error bodies to the
- *      browser.
+ *   4. Passes an upstream `429` or `5xx` on with its status and an empty
+ *      body, keeping the upstream `Retry-After` when it sent one, and
+ *      answers `502` when the request to the upstream fails or its
+ *      status is above `599`, which a `Response` cannot carry. None of
+ *      these decided anything about the session, so the client keeps it.
+ *   5. Returns `401` with an empty body for every other failure (a
+ *      `4xx` from the upstream, a 2xx upstream that failed to emit
+ *      cookies, or an upstream 3xx that `fetch` exposed as an opaque
+ *      redirect): treated as a refusal. Never leaks
+ *      upstream error bodies to the browser.
  *
  * @remarks
  * RATE LIMITING — this factory does not rate-limit. Every invocation
@@ -133,12 +148,11 @@ export function createClientRefreshHandler(
         redirect: 'manual'
       })
     } catch {
-      return buildUnauthorisedResponse()
+      return buildUndecidedResponse(BAD_GATEWAY_STATUS)
     }
 
-    if (upstream.type === 'opaqueredirect' || !upstream.ok) {
-      return buildUnauthorisedResponse()
-    }
+    const failure = failureOf(upstream)
+    if (failure !== null) return failure
 
     const rawSetCookies = getSetCookieHeaders(upstream.headers)
     if (rawSetCookies.length === 0) {
@@ -154,6 +168,32 @@ export function createClientRefreshHandler(
     }
     return new Response(null, { status: 200, headers: responseHeaders })
   }
+}
+
+/**
+ * The answer for an upstream that did not succeed, or `null` when it did. A throttle or an outage
+ * decided nothing about the session, so its status goes on and the client keeps the user signed
+ * in; every other failure is treated as a refusal.
+ */
+function failureOf(upstream: Response): Response | null {
+  if (upstream.type === 'opaqueredirect') return buildUnauthorisedResponse()
+  // `fetch` accepts a status above 599 and `Response` refuses to carry one, so it is passed on as
+  // the gateway's own failure.
+  if (upstream.status > MAX_HTTP_STATUS) return buildUndecidedResponse(BAD_GATEWAY_STATUS)
+  if (upstream.status === TOO_MANY_REQUESTS_STATUS || upstream.status >= SERVER_ERROR_STATUS) {
+    return buildUndecidedResponse(upstream.status, upstream.headers.get('retry-after'))
+  }
+  return upstream.ok ? null : buildUnauthorisedResponse()
+}
+
+/**
+ * The answer for a refresh the upstream did not decide: `status`, an empty body and no
+ * `Set-Cookie`. The upstream `Retry-After` is passed on when it sent one and never invented.
+ */
+function buildUndecidedResponse(status: number, retryAfter: string | null = null): Response {
+  const headers = new Headers({ 'Cache-Control': 'no-store, no-cache' })
+  if (retryAfter !== null) headers.set('Retry-After', retryAfter)
+  return new Response(null, { status, headers })
 }
 
 /** Constructs a 401 Unauthorized response used when token refresh fails due to missing or invalid credentials. */

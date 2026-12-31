@@ -7,7 +7,7 @@
  * @layer Test
  */
 
-import { Inject, Injectable, Logger, Module, Scope } from '@nestjs/common'
+import { Inject, Injectable, Logger, Module } from '@nestjs/common'
 import type { Type } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import type { TestingModule } from '@nestjs/testing'
@@ -129,24 +129,10 @@ async function boot(hooks?: Type<unknown>, other?: Type<unknown>): Promise<Testi
   return app
 }
 
-/** Hooks declared request scoped, which a singleton gate cannot hold. */
-@Injectable({ scope: Scope.REQUEST })
-class RequestHooks {
-  onAdminAction(): void {}
-}
-
-/** Hooks declared transient, which a singleton gate cannot hold either. */
-@Injectable({ scope: Scope.TRANSIENT })
-class TransientHooks {
-  onAdminAction(): void {}
-}
-
 describe('the tenant gate beside a hooks class of the host', () => {
-  let warn: jest.SpyInstance
-
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
-    warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
   })
 
   it.each([
@@ -175,9 +161,6 @@ describe('the tenant gate beside a hooks class of the host', () => {
       gate
     )
     await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
-    expect(warn.mock.calls.filter((call) => String(call[0]).includes('not a singleton'))).toEqual(
-      []
-    )
   })
 
   it('delivers to the hooks of the auth module when another module binds the token later', async () => {
@@ -190,23 +173,4 @@ describe('the tenant gate beside a hooks class of the host', () => {
 
     expect(received).toEqual({ own: [DELETION_DUE], other: [] })
   })
-
-  it.each([
-    ['request scoped', RequestHooks],
-    ['transient', TransientHooks]
-  ])(
-    'boots with %s hooks, throws nothing extra, and says the report cannot go',
-    async (_name, hooks) => {
-      const app = await boot(hooks)
-      const gate = app.get(TenantGateService, { strict: false })
-
-      await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
-      await gate.assertUsable('acme-id')
-      const said = warn.mock.calls.filter((call) => String(call[0]).includes('not a singleton'))
-      expect(said.map((call) => call[0])).toEqual([
-        'BYMAX_AUTH_HOOKS is not a singleton provider, so the tenant gate cannot deliver ' +
-          'auth.tenant.deletion_due to it. Declare the hooks class without a request or transient scope.'
-      ])
-    }
-  )
 })

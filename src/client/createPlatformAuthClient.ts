@@ -101,8 +101,9 @@ export interface PlatformAuthClient {
    * Joins a rotation of the same store and session already under way rather than presenting the
    * token twice.
    *
-   * @throws {AuthClientError} With status 401 when the store is empty or the server refused the
-   *   token (the store is then cleared); with the server's status for a 5xx or 429; with status
+   * @throws {AuthClientError} With status 401 when the store is empty, and the status it answered
+   *   (`401`, or a `403` whose code ends the session) when the server refused the token (the store is
+   *   then cleared); with the server's status for a 5xx or 429; with status
    *   `0` when the server could not be reached or answered anything else (a `403` or a `404` from a
    *   proxy included), since that decided nothing about the session.
    */

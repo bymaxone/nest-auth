@@ -49,6 +49,7 @@ import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -219,7 +220,7 @@ async function compileMfaModule(): Promise<TestingModule> {
       },
       { provide: SessionService, useValue: mockSessionService },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-      { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+      hooksRefProvider(mockHooks)
     ]
   }).compile()
 }
@@ -381,7 +382,7 @@ describe('MFA — integration smoke tests', () => {
         { provide: PasswordService, useValue: mockPasswordSvc },
         { provide: SessionService, useValue: mockSessionService },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+        hooksRefProvider(mockHooks)
       ]
     }).compile()
     const svc2 = module2.get(MfaService)

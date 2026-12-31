@@ -27,6 +27,7 @@ import type { WorkspaceAccessService } from './workspace-access.service'
 import type { WorkspaceEventsService } from './workspace-events.service'
 import { WorkspaceService } from './workspace.service'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const ACTOR = { userId: 'actor-1', role: 'owner' }
 const JUDGED = { userId: 'actor-1', expectedRole: 'owner' }
@@ -102,7 +103,7 @@ function build(): Services {
       membershipRepository,
       access,
       events,
-      {} as IAuthHooks,
+      hooksRefOf({} as IAuthHooks),
       options
     ),
     membership: new MembershipService(membershipRepository, access, events, options),

@@ -8,7 +8,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
-  BYMAX_AUTH_HOOKS,
   GUARDED_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY,
@@ -38,9 +37,10 @@ import type {
 } from '../interfaces/workspace-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { freezeObject, hasOwn } from '../utils/captured-builtins'
 import { ownMembership } from '../utils/host-scope'
-import { toSafeUser } from '../utils/mfa-safe-user'
+import { toAccountView, toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
 import { runDetached } from '../utils/run-detached'
@@ -119,7 +119,7 @@ export class WorkspaceInvitationAcceptService {
     @Inject(GUARDED_USER_REPOSITORY) private readonly users: IUserRepository,
     @Inject(GUARDED_WORKSPACE_REPOSITORY) private readonly workspaces: IWorkspaceRepository,
     @Inject(GUARDED_MEMBERSHIP_REPOSITORY) private readonly memberships: IMembershipRepository,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(AuthEventsRecorder)
     @Optional()
@@ -131,6 +131,11 @@ export class WorkspaceInvitationAcceptService {
       )
     }
     this.group = options.workspaces
+  }
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks {
+    return this.hooksRef.require()
   }
 
   /**
@@ -286,7 +291,7 @@ export class WorkspaceInvitationAcceptService {
     const accepted = await pinned(this.finish(loaded, created, context, hostAsked))
     await pinned(recordSignedIn(this.authEvents, created, client))
     return checked({
-      result: await pinned(this.signIn(toSafeUser(created), request, context, epoch)),
+      result: await pinned(this.signIn(created, request, context, epoch)),
       accepted
     })
   }
@@ -581,11 +586,12 @@ export class WorkspaceInvitationAcceptService {
 
   /** Issues the new account's session as a sign-in does, and fires the host's hook. */
   private async signIn(
-    user: SafeAuthUser,
+    created: AuthUser,
     request: SignupRequest,
     context: HookContext,
     epoch: number
   ): Promise<AuthResult> {
+    const user = toAccountView(created)
     const result = await pinned(
       this.tokens.issueTokens(user, request.ip, request.userAgent, epoch, {
         ...CREDENTIAL_PROVED,
@@ -603,7 +609,8 @@ export class WorkspaceInvitationAcceptService {
         })
       )
     }
-    this.announceCreated(user, context)
+    // The host's hook gets the account as every other hook does, without the view's `hasPassword`.
+    this.announceCreated(toSafeUser(created), context)
     return checked(result)
   }
 }

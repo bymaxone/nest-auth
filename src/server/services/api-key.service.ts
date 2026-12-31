@@ -4,11 +4,10 @@
  * @layer Service
  */
 
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_API_KEY_CLOCK,
-  BYMAX_AUTH_HOOKS,
   GUARDED_API_KEY_REPOSITORY,
   BYMAX_AUTH_OPTIONS
 } from '../bymax-auth.constants'
@@ -31,6 +30,7 @@ import type { ApiKeyLifecycleEvent, IAuthHooks } from '../interfaces/auth-hooks.
 import { logEvent } from '../observability/log-event'
 import { levelOf, ownerOf, tenantOf, workspaceOf } from '../utils/api-key-owner'
 import type { KeyOwner } from '../utils/api-key-owner'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { applyFunction, freezeObject } from '../utils/captured-builtins'
 import { exceedsCodePoints } from '../utils/code-points'
 import { runDetached } from '../utils/run-detached'
@@ -204,8 +204,13 @@ export class ApiKeyService {
     @Inject(GUARDED_API_KEY_REPOSITORY) private readonly repository: IApiKeyRepository,
     @Inject(BYMAX_AUTH_API_KEY_CLOCK) private readonly clock: ApiKeyClock,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null = null
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   /**
    * Issues a new key.

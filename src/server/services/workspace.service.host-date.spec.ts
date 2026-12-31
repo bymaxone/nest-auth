@@ -19,6 +19,7 @@ import {
   workspaceRow
 } from './__tests__/workspace-service-harness'
 import { WorkspaceService } from './workspace.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 /** A Proxy of a date whose `getTime` answers `answer`. */
 const timeAs = (answer: unknown): Date =>
@@ -48,7 +49,7 @@ function build(due: Date): { service: WorkspaceService; updateStatus: jest.Mock 
     { countOwned: jest.fn() } as Partial<IMembershipRepository> as IMembershipRepository,
     { invalidateWorkspace: jest.fn() } as never,
     { emit: jest.fn() } as never,
-    {} as IAuthHooks,
+    hooksRefOf({} as IAuthHooks),
     workspaceOptions()
   )
   return { service, updateStatus }

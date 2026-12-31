@@ -18,6 +18,7 @@ import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { BruteForceService } from '../services/brute-force.service'
 import { SessionService } from '../services/session.service'
 import { WorkspaceInvitationStore } from '../services/workspace-invitation.store'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const OPTIONS: ResolvedOptions = Object.assign(Object.create(null), {
   redisNamespace: 'spec',
@@ -66,7 +67,7 @@ function recoveringFrom(reply: unknown): Promise<unknown> {
 
 function sessions(redis: AuthRedisService): SessionService {
   const none: never = null as never
-  return new SessionService(OPTIONS, none, null, redis)
+  return new SessionService(OPTIONS, none, hooksRefOf(null), redis)
 }
 
 const publication = {

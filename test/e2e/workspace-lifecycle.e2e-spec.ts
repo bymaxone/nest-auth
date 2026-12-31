@@ -19,6 +19,7 @@ import type {
   AuthWorkspace,
   IWorkspaceRepository
 } from '../../src/server/interfaces/workspace-repository.interface'
+import { hooksRefOf } from '../../src/server/__tests__/hooks-ref-of'
 import { AuthRedisService } from '../../src/server/redis/auth-redis.service'
 import { MembershipService } from '../../src/server/services/membership.service'
 import { WorkspaceAccessService } from '../../src/server/services/workspace-access.service'
@@ -69,9 +70,16 @@ function build(): Harness {
   const access = new WorkspaceAccessService(redis, workspaces, memberships, options)
   const events: Array<{ type: string }> = []
   const hooks: IAuthHooks = { onWorkspaceEvent: (event) => void events.push(event) }
-  const fanOut = new WorkspaceEventsService(hooks)
+  const fanOut = new WorkspaceEventsService(hooksRefOf(hooks))
   return {
-    workspaceService: new WorkspaceService(workspaces, memberships, access, fanOut, hooks, options),
+    workspaceService: new WorkspaceService(
+      workspaces,
+      memberships,
+      access,
+      fanOut,
+      hooksRefOf(hooks),
+      options
+    ),
     membershipService: new MembershipService(memberships, access, fanOut, options),
     access,
     events,

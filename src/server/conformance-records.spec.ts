@@ -34,6 +34,7 @@ import {
 import { sha256 } from './crypto/secure-token'
 import { AuthRedisService } from './redis/auth-redis.service'
 import { BruteForceService } from './services/brute-force.service'
+import { ReauthenticationService } from './services/reauthentication.service'
 import { EmailChangeService } from './services/email-change.service'
 import { InvitationService } from './services/invitation.service'
 import { OtpService } from './services/otp.service'
@@ -41,7 +42,9 @@ import { PasswordResetService } from './services/password-reset.service'
 import { PasswordService } from './services/password.service'
 import { SessionService } from './services/session.service'
 import { TokenManagerService } from './services/token-manager.service'
+import { toAccountView } from './utils/mfa-safe-user'
 import { settleDefaults, settleMocks } from './__tests__/settle-mocks'
+import { hooksRefProvider } from './__tests__/hooks-ref-of'
 
 interface RecordEncoding {
   key?: string
@@ -210,11 +213,12 @@ async function build<T>(service: new (...args: never[]) => T): Promise<T> {
       { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-      { provide: BYMAX_AUTH_HOOKS, useValue: null },
+      hooksRefProvider(null),
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: JwtService, useValue: mockJwt },
       { provide: PasswordService, useValue: mockPasswordService },
       { provide: BruteForceService, useValue: mockBruteForce },
+      { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } },
       { provide: OtpService, useValue: { verify: jest.fn().mockResolvedValue(undefined) } },
       // Collaborators are stubbed only when they are not the service under test, or the stub
       // would shadow the real producer.
@@ -247,7 +251,13 @@ describe('wire contract: refreshSession record', () => {
       plane: 'dashboard',
       keyspace: 'dashboardRefreshSession',
       mint: (svc: TokenManagerService, mfa: boolean) =>
-        svc.issueTokens(ACCOUNT, '1.2.3.4', 'Chrome', 0, mfa ? { mfaVerified: true } : undefined)
+        svc.issueTokens(
+          toAccountView(ACCOUNT),
+          '1.2.3.4',
+          'Chrome',
+          0,
+          mfa ? { mfaVerified: true } : undefined
+        )
     },
     {
       plane: 'platform',
@@ -304,7 +314,7 @@ describe('wire contract: refreshSession record across rotation', () => {
     {
       plane: 'dashboard',
       mint: (svc: TokenManagerService) =>
-        svc.issueTokens(ACCOUNT, '1.2.3.4', 'Chrome', 0, { mfaVerified: true }),
+        svc.issueTokens(toAccountView(ACCOUNT), '1.2.3.4', 'Chrome', 0, { mfaVerified: true }),
       rotate: (svc: TokenManagerService) => svc.reissueTokens('old-refresh', '1.2.3.4', 'Chrome')
     },
     {
@@ -370,7 +380,7 @@ describe('wire contract: sessionDetail record', () => {
   it('issueTokens stores exactly the declared fields under the declared prefix', async () => {
     const service = await build(TokenManagerService)
 
-    await service.issueTokens(ACCOUNT, '1.2.3.4', 'Mozilla/5.0 Chrome/123.0', 0)
+    await service.issueTokens(toAccountView(ACCOUNT), '1.2.3.4', 'Mozilla/5.0 Chrome/123.0', 0)
 
     const extras = (firstCallArg(mockRedis.writeNewSession, 0) as { extras: ExtraRecord[] }).extras
     const record = extras.find(({ key }) =>

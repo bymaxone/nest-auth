@@ -20,11 +20,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
-import {
-  BYMAX_AUTH_HOOKS,
-  BYMAX_AUTH_OPTIONS,
-  GUARDED_USER_REPOSITORY
-} from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import type { ResolvedCentralCallback } from '../config/oauth-central-callback-options'
 import type { ResolvedOptions } from '../config/resolved-options'
 import {
@@ -47,6 +43,7 @@ import { SessionService } from '../services/session.service'
 import { TenantGateService } from '../services/tenant-gate.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { cookieOptions } from '../utils/dependency-options'
 import { describeChannelStatus } from '../utils/describe-error'
@@ -90,10 +87,9 @@ export class OAuthService {
   constructor(
     @Inject(OAUTH_PLUGINS) private readonly plugins: OAuthProviderPlugin[],
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
-    // @Optional() tolerates the case where no IAuthHooks implementation is registered
-    // (e.g. in standalone testing). The service treats a null hooks object the same as
-    // a hooks object with no onOAuthLogin method — both result in OAUTH_FAILED.
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    // A reference that answers null hooks is treated like hooks without `onOAuthLogin`: both
+    // result in OAUTH_FAILED.
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(TokenManagerService) private readonly tokenManager: TokenManagerService,
     @Inject(SessionService) private readonly sessionService: SessionService,
@@ -113,6 +109,11 @@ export class OAuthService {
     @Optional()
     private readonly tenantGate: TenantGateService | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   // ---------------------------------------------------------------------------
   // initiateOAuth()

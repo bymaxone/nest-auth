@@ -20,11 +20,9 @@ import {
   type OnModuleDestroy,
   type OnModuleInit
 } from '@nestjs/common'
-import { ModuleRef } from '@nestjs/core'
 import type { Response } from 'express'
 
 import {
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_REGISTERED_CONTROLLERS,
   BYMAX_AUTH_TENANT_REGISTRY
@@ -39,6 +37,7 @@ import { AuthMetricsTally, type TenantRefusalReason } from '../observability/aut
 import { logEvent, logStore } from '../observability/log-event'
 import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { normaliseHost } from '../utils/normalise-host'
 import { registrySlotOf, type RegistryResolverSlot } from '../utils/registry-tenant-resolver'
 import { Pinned, checked, pinned } from '../utils/settle'
@@ -92,8 +91,6 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TenantGateService.name)
   private readonly cache: TenantRegistryCache | null
   private bound: RegistryResolverSlot | null = null
-  private hooksRead = false
-  private hooks: IAuthHooks | undefined
 
   constructor(
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
@@ -103,7 +100,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     @Inject(BYMAX_AUTH_TENANT_REGISTRY)
     private readonly registry?: ITenantRegistry | null,
     @Optional() @Inject(AuthMetricsTally) private readonly tally?: AuthMetricsTally,
-    @Optional() @Inject(ModuleRef) private readonly moduleRef?: ModuleRef
+    @Optional() @Inject(AuthHooksRef) private readonly hooksRef?: AuthHooksRef
   ) {
     this.cache =
       this.registry && options.tenants.mode !== 'off'
@@ -279,27 +276,12 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The hooks of the host, read from the container on first use instead of injected: the host's
-   * hooks class may itself inject a service that holds this gate, and an edge from the gate to the
-   * hooks would close that cycle, which Nest resolves by leaving one end empty. A hooks provider
-   * that is request or transient scoped reads as no hooks, and is said once.
+   * The hooks of the host, read through the reference rather than injected: the host's hooks class
+   * may itself inject a service that holds this gate, and an edge from the gate to the hooks would
+   * close that cycle.
    */
-  private hostHooks(): IAuthHooks | undefined {
-    if (!this.hooksRead) {
-      this.hooksRead = true
-      try {
-        this.hooks = this.moduleRef?.get<IAuthHooks>(BYMAX_AUTH_HOOKS)
-      } catch {
-        this.hooks = undefined
-        // The module always binds the hooks, so what Nest throws here is a request or transient scoped provider,
-        // which a singleton cannot hold; that is said instead of read as no hooks.
-        this.logger.warn(
-          'BYMAX_AUTH_HOOKS is not a singleton provider, so the tenant gate cannot deliver ' +
-            'auth.tenant.deletion_due to it. Declare the hooks class without a request or transient scope.'
-        )
-      }
-    }
-    return this.hooks
+  private get hooks(): IAuthHooks | undefined {
+    return this.hooksRef?.get() ?? undefined
   }
 
   private async noteDue(cache: TenantRegistryCache, tenant: GateTenant | null): Promise<void> {
@@ -307,7 +289,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     await pinned(
       reportDeletionDue(
         this.redis,
-        this.hostHooks(),
+        this.hooks,
         this.logger,
         (id) => cache.readStore(id),
         tenant,

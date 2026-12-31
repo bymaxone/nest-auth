@@ -43,6 +43,7 @@ import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** The shared wire contract, read from disk so the floor and the 500 are checked against it. */
 const CONTRACT = JSON.parse(
@@ -117,7 +118,7 @@ async function buildService(
       },
       { provide: GUARDED_USER_REPOSITORY, useValue: users },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-      { provide: BYMAX_AUTH_HOOKS, useValue: null },
+      hooksRefProvider(null),
       { provide: OtpService, useValue: mockOtpService },
       { provide: PasswordService, useValue: {} },
       { provide: AuthRedisService, useValue: mockRedis },

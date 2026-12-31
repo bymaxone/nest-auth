@@ -2,7 +2,6 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -26,8 +25,10 @@ import type { InvitationPublication } from '../redis/publish-invitation.script'
 import { releaseIndex } from '../redis/release-index.script'
 import { withdrawInvitation } from '../redis/withdraw-invitation.script'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
+import { toAccountView } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
@@ -86,7 +87,7 @@ export class InvitationService {
   constructor(
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly emailProvider: IEmailProvider,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(SessionService) private readonly sessionService: SessionService,
@@ -96,6 +97,11 @@ export class InvitationService {
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   // ---------------------------------------------------------------------------
   // invite()
@@ -740,7 +746,7 @@ export class InvitationService {
     // from flowing into the AuthResult.user field that is serialized in the response.
     const { passwordHash: _ph, mfaSecret: _ms, mfaRecoveryCodes: _mrc, ...safeUser } = authUser
     const result = await pinned(
-      this.tokenManager.issueTokens(safeUser, ip, userAgent, epoch, {
+      this.tokenManager.issueTokens(toAccountView(authUser), ip, userAgent, epoch, {
         ...CREDENTIAL_PROVED,
         refusedWith: AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN
       })

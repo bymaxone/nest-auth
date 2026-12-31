@@ -4,15 +4,16 @@
  * @layer Service
  */
 
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 
-import { BYMAX_AUTH_HOOKS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
+import { GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
-import type { IUserRepository, SafeAuthUser } from '../interfaces/user-repository.interface'
-import { toSafeUser } from '../utils/mfa-safe-user'
+import type { AccountView, IUserRepository } from '../interfaces/user-repository.interface'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
+import { toAccountView, toSafeUser } from '../utils/mfa-safe-user'
 import { runDetached } from '../utils/run-detached'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 
@@ -29,8 +30,13 @@ export class ProfileService implements OnModuleInit {
 
   constructor(
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   /**
    * Refuses to boot when the route is enabled but the repository cannot write a name.
@@ -57,7 +63,7 @@ export class ProfileService implements OnModuleInit {
    * @param tenantId - Tenant claim from the same token.
    * @param data - The validated body.
    * @param context - Request metadata for the hook.
-   * @returns The safe user with its current name.
+   * @returns The account with its current name, without credential fields, plus `hasPassword`.
    * @throws {AuthException} `auth.token_invalid` when the account no longer exists.
    */
   async updateProfile(
@@ -65,11 +71,11 @@ export class ProfileService implements OnModuleInit {
     tenantId: string,
     data: { name: string },
     context: HookContext
-  ): Promise<SafeAuthUser> {
+  ): Promise<AccountView> {
     const ref = { id: userId, tenantId }
     const before = await pinned(this.userRepo.findById(ref))
     if (before === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-    if (before.name === data.name) return checked(toSafeUser(before))
+    if (before.name === data.name) return checked(toAccountView(before))
 
     await pinned(this.userRepo.updateProfile?.({ ...ref, name: data.name }))
     const after = await pinned(this.userRepo.findById(ref))
@@ -84,6 +90,6 @@ export class ProfileService implements OnModuleInit {
         'afterProfileUpdated'
       )
     }
-    return checked(safe)
+    return checked(toAccountView(after))
   }
 }

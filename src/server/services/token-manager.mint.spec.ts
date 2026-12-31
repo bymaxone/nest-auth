@@ -8,6 +8,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const FIXED_JWT = 'signed.jwt.token'
 const JWT_SECRET = 'test-jwt-secret-for-hmac-that-is-at-least-32-chars-long'
@@ -64,7 +65,7 @@ describe('TokenManagerService', () => {
         { provide: JwtService, useValue: mockJwtService },
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(TokenManagerService)

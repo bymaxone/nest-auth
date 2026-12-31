@@ -5,7 +5,6 @@ import { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from '../../shared/constants/code-d
 import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -20,13 +19,13 @@ import type { ResetPasswordDto } from '../dto/reset-password.dto'
 import type { VerifyOtpDto } from '../dto/verify-otp.dto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import type { VerifiedOtp } from '../interfaces/verified-otp.interface'
 import { logEvent, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { answerResetRequest } from '../utils/answer-reset-request'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { classifyResetProof } from '../utils/classify-reset-proof'
 import { describeChannelStatus } from '../utils/describe-error'
@@ -36,8 +35,10 @@ import { settleReproof } from '../utils/lockout-verdict'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import {
+  afterPasswordWritten,
   endAllSessions,
   endOtherSessions,
+  resolveCurrentSession,
   sendPasswordChangedNotice
 } from '../utils/password-effects'
 import type { PasswordEffects } from '../utils/password-effects'
@@ -119,7 +120,7 @@ export class PasswordResetService {
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER)
     @Optional()
     private readonly emailProvider: IEmailProvider | null,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(OtpService) private readonly otpService: OtpService,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
@@ -541,32 +542,14 @@ export class PasswordResetService {
     // The session to keep has to be a live one, and that is settled before the password changes:
     // a stale token would otherwise write the new credential and then fail to keep anything.
     const keptHash = await pinned(
-      this.resolveCurrentSession(userId, user.tenantId, currentRefreshToken)
+      resolveCurrentSession(this.sessionService, userId, user.tenantId, currentRefreshToken)
     )
 
     await pinned(this.passwordService.assertAcceptable(dto.newPassword, 'newPassword'))
     const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
 
-    // The rows follow the sweep and the notice, so a store that hangs or refuses never delays them.
-    await pinned(
-      recordAfterSweeps(
-        () =>
-          recordAccountEvent(
-            this.events,
-            'password_changed',
-            { userId, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
-            client
-          ),
-        async (rows) => {
-          // End every other session, and the access tokens with them. The sweep bumps the epoch
-          // itself, which is what reaches the stateless access tokens — the ones a session sweep
-          // alone leaves valid until they expire.
-          rows.push(await pinned(this.endOtherSessions(userId, user.tenantId, keptHash, client)))
-          await pinned(this.notifyPasswordChanged(user))
-        }
-      )
-    )
+    await pinned(afterPasswordWritten(this.passwordEffects(), user, keptHash, client))
   }
 
   /** Settles the current-password proof against its counter; refuses a wrong or a locked one. */
@@ -600,26 +583,6 @@ export class PasswordResetService {
     }
   }
 
-  /**
-   * The hash of the live session a presented refresh token stands for, or `undefined` when the
-   * request carried none. Refuses a token that names no live session of the account; a token that
-   * rotated away while the password was being verified stands for the session that replaced it.
-   */
-  private async resolveCurrentSession(
-    userId: string,
-    tenantId: string,
-    currentRefreshToken: string | undefined
-  ): Promise<string | undefined> {
-    if (currentRefreshToken === undefined || currentRefreshToken.length === 0) return undefined
-    return await pinned(
-      this.sessionService.resolveLiveSession({
-        userId,
-        tenantId,
-        sessionHash: sha256(currentRefreshToken)
-      })
-    )
-  }
-
   /** Ends every session but the one to keep; see {@link endOtherSessions}. */
   private endOtherSessions(
     userId: string,
@@ -639,7 +602,7 @@ export class PasswordResetService {
   private passwordEffects(): PasswordEffects {
     return {
       redis: this.redis,
-      hooks: this.hooks,
+      hooks: this.hooksRef.get(),
       logger: this.logger,
       events: this.events,
       sessions: this.sessionService,
@@ -723,8 +686,9 @@ export class PasswordResetService {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
     if (user) {
       await pinned(this.notifyPasswordChanged(user))
-      if (this.hooks?.afterPasswordReset) {
-        const afterPasswordReset = this.hooks.afterPasswordReset.bind(this.hooks)
+      const hooks = this.hooksRef.get()
+      if (hooks?.afterPasswordReset) {
+        const afterPasswordReset = hooks.afterPasswordReset.bind(hooks)
         runDetached(
           this.logger,
           () =>

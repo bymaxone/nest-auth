@@ -19,6 +19,7 @@ import { LoginFailureReporter } from '../utils/login-failure'
 import { UNKNOWN_ADDRESS } from '../utils/mask-address'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { PlatformAuthService } from './platform-auth.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const CONTEXT = {
   ip: '203.0.113.7',
@@ -92,7 +93,7 @@ describe('events.mode required', () => {
     }
     const reporter = new LoginFailureReporter(
       bruteForce as never,
-      hooks as never,
+      hooksRefOf(hooks),
       { bruteForce: { windowSeconds: 900 } } as never,
       new Logger('t'),
       recorderOver(failing())
@@ -114,7 +115,7 @@ describe('events.mode required', () => {
       }
       const reporter = new LoginFailureReporter(
         bruteForce as never,
-        hooks as never,
+        hooksRefOf(hooks),
         { bruteForce: { windowSeconds: 900 } } as never,
         new Logger('t'),
         recorderOver(append, timeoutMs)
@@ -190,7 +191,7 @@ describe('events.mode required', () => {
         } as never,
         {} as never,
         { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: [] } as never,
-        null,
+        hooksRefOf(null),
         recorderOver(append, timeoutMs)
       )
       return { service, issue }
@@ -292,7 +293,7 @@ describe('events.mode required', () => {
     const creator = new AccountCreator(
       {
         logger: new Logger('t'),
-        hooks: { afterRegister },
+        hooks: hooksRefOf({ afterRegister }),
         events: recorderOver(failing())
       } as never,
       jest.fn()

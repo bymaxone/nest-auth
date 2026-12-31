@@ -25,8 +25,10 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { pendingAppend } from './__tests__/pending-append'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
+import { ReauthenticationService } from './reauthentication.service'
 import { EmailChangeService } from './email-change.service'
 import { PasswordService } from './password.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const USER = {
   id: 'user-1',
@@ -92,6 +94,7 @@ async function failureOf(call: Promise<unknown>): Promise<unknown> {
 async function buildService(recorder: AuthEventsRecorder | null): Promise<EmailChangeService> {
   const module = await Test.createTestingModule({
     providers: [
+      hooksRefProvider(null),
       EmailChangeService,
       {
         provide: BYMAX_AUTH_OPTIONS,
@@ -106,6 +109,7 @@ async function buildService(recorder: AuthEventsRecorder | null): Promise<EmailC
       { provide: PasswordService, useValue: { compare: jest.fn() } },
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: BruteForceService, useValue: {} },
+      { provide: ReauthenticationService, useValue: { assertReauthenticated: jest.fn() } },
       { provide: AuthEventsRecorder, useValue: recorder }
     ]
   }).compile()

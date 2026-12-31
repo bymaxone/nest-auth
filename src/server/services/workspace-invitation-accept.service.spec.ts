@@ -41,6 +41,7 @@ import { invitationKey } from '../constants/workspace-invitation-keys'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { expectEvent } from '../__tests__/log-events'
 import type { AuthMembership } from '../interfaces/membership-repository.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 describe('WorkspaceInvitationAcceptService', () => {
   beforeEach(() => {
@@ -363,7 +364,7 @@ describe('WorkspaceInvitationAcceptService', () => {
           h.users as Partial<IUserRepository> as IUserRepository,
           h.workspaces as Partial<IWorkspaceRepository> as IWorkspaceRepository,
           h.memberships as Partial<IMembershipRepository> as IMembershipRepository,
-          h.hooks as Partial<IAuthHooks> as IAuthHooks,
+          hooksRefOf(h.hooks as Partial<IAuthHooks> as IAuthHooks),
           optionsWithoutWorkspaces()
         )
 

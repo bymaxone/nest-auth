@@ -1,10 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
-import {
-  BYMAX_AUTH_HOOKS,
-  BYMAX_AUTH_OPTIONS,
-  GUARDED_USER_REPOSITORY
-} from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { sessionId } from '../constants/session-id'
 import { sessionIndexKey } from '../constants/user-keys'
@@ -13,7 +9,6 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type {
   HookContext,
-  IAuthHooks,
   SessionRevocationReason,
   SessionsRevokedEvent
 } from '../interfaces/auth-hooks.interface'
@@ -22,6 +17,7 @@ import type { IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent, logHook, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { parseJson, stringifyJson } from '../utils/captured-builtins'
 import { describeChannelStatus } from '../utils/describe-error'
 import { evictSessions } from '../utils/evict-sessions'
@@ -197,12 +193,16 @@ export class SessionService {
   constructor(
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  private get hooks(): ReturnType<AuthHooksRef['get']> {
+    return this.hooksRef.get()
+  }
 
   // ---------------------------------------------------------------------------
   // Public API

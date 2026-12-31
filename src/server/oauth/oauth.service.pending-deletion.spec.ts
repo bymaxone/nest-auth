@@ -23,6 +23,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const STATE = 'd'.repeat(64)
 const SCHEDULED = {
@@ -86,7 +87,7 @@ async function build(): Promise<OAuthService> {
       { provide: OAUTH_PLUGINS, useValue: [plugin] },
       { provide: OAUTH_ID_TOKEN_VERIFIERS, useValue: [verifier] },
       { provide: GUARDED_USER_REPOSITORY, useValue: users },
-      { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+      hooksRefProvider(hooks),
       { provide: AuthRedisService, useValue: redis },
       { provide: TokenManagerService, useValue: tokens },
       { provide: SessionService, useValue: { createSession: jest.fn() } },

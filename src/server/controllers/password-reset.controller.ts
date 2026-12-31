@@ -23,6 +23,7 @@ import { ChangePasswordDto } from '../dto/change-password.dto'
 import { ForgotPasswordDto } from '../dto/forgot-password.dto'
 import { ResendOtpDto } from '../dto/resend-otp.dto'
 import { ResetPasswordDto } from '../dto/reset-password.dto'
+import { SetPasswordDto } from '../dto/set-password.dto'
 import { VerifyOtpDto } from '../dto/verify-otp.dto'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { JwtAuthGuard } from '../guards/jwt-auth.guard'
@@ -36,6 +37,7 @@ import type { VerifiedOtp } from '../interfaces/verified-otp.interface'
 import { ObserveAuth } from '../observability/observe-auth'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { PasswordResetService } from '../services/password-reset.service'
+import { PasswordSetService } from '../services/password-set.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { requestClient } from '../utils/record-account-event'
 import { Pinned, pinned } from '../utils/settle'
@@ -74,6 +76,7 @@ import { Pinned, pinned } from '../utils/settle'
 export class PasswordResetController {
   constructor(
     @Inject(PasswordResetService) private readonly passwordResetService: PasswordResetService,
+    @Inject(PasswordSetService) private readonly passwordSetService: PasswordSetService,
     @Inject(TokenDeliveryService) private readonly tokenDelivery: TokenDeliveryService
   ) {}
 
@@ -174,6 +177,47 @@ export class PasswordResetController {
       this.passwordResetService.changePassword(
         user.sub,
         user.tenantId,
+        dto,
+        currentRefreshToken,
+        requestClient(req)
+      )
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // POST /password/set
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Stores the first password of the signed-in account, which has none.
+   *
+   * @param user - JWT payload from the verified access token; the subject and session are never
+   *   taken from the body.
+   * @param dto - Validated new password.
+   * @param req - Incoming request, read for the caller's refresh token, address and agent.
+   * @throws {@link AuthException} `FEATURE_NOT_CONFIGURED` when the host's repository cannot set a
+   *   password atomically.
+   * @throws {@link AuthException} `PASSWORD_ALREADY_SET` when the account already has a password.
+   * @throws {@link AuthException} `REAUTHENTICATION_REQUIRED` without a recent real sign-in.
+   */
+  @Authenticated()
+  @UseGuards(JwtAuthGuard, UserStatusGuard)
+  @Throttle(AUTH_THROTTLE_CONFIGS.setPassword)
+  @AuthRateLimit(AUTH_THROTTLE_CONFIGS.setPassword)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Post('set')
+  @Pinned()
+  async setPassword(
+    @CurrentUser() user: DashboardJwtPayload,
+    @Body() dto: SetPasswordDto,
+    @Req() req: Request
+  ): Promise<void> {
+    const currentRefreshToken = this.tokenDelivery.extractRefreshToken(req)
+    await pinned(
+      this.passwordSetService.setPassword(
+        user.sub,
+        user.tenantId,
+        user.sid,
         dto,
         currentRefreshToken,
         requestClient(req)
