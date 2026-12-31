@@ -57,7 +57,7 @@ pnpm add @bymax-one/nest-auth
 ### 🔐 Core Authentication
 
 - ✅ **Registration & Login** — Email/password with configurable validation
-- ✅ **JWT Access + Refresh Tokens** — Automatic rotation with grace window for concurrent requests
+- ✅ **JWT Access + Refresh Tokens** — Automatic rotation; a consumed token is accepted once more inside its grace window, so a second concurrent request recovers and a third is read as a replay
 - ✅ **Multi-Factor Authentication** — TOTP with QR code URI, recovery codes, and challenge flow
 - ✅ **OAuth 2.0** — Google, the one supported provider
 - ✅ **Password Reset** — Token-based or OTP, configurable per deployment
@@ -801,6 +801,27 @@ Also note `tenantId` is **optional** on every client input. Whether the server w
 deployment's answer, not the type's: it is required when no `tenantIdResolver` is configured and
 **refused** when one is, answering `auth.validation` with a `tenantId` field detail either way.
 Send it, or do not, according to the deployment you talk to.
+
+#### Several tabs of one browser
+
+Every tab presents the same refresh cookie, and the server accepts a consumed token **once** inside
+its grace window. A page that renews its session takes a Web Lock named after the refresh endpoint
+(`navigator.locks`), so the pages of one origin renew one after another and each presents the
+token the previous one stored. The automatic refresh of `createAuthFetch` and the explicit
+`refresh()` of `createAuthClient` both take it.
+
+- **The lock waits for at most `timeout`.** A wait that runs out is an unreachable refresh, never a
+  rejected one: the session is kept, the request answers its original `401`, and the next request
+  tries again. The explicit `refresh()` throws `AuthClientError('Refresh failed: unreachable')`
+  with status `0`. `timeout: 0` waits without a bound.
+- **Both refreshes share a lock only when they target one URL.** The explicit `refresh()` posts to
+  the API route, and the automatic refresh posts to `refreshEndpoint`, which defaults to the Next.js
+  proxy route. Set `refreshEndpoint` to the API route to make them one queue.
+- **The lock applies to pages only.** Workers, Node, insecure origins and browsers without
+  `navigator.locks` keep a refresh per page with no serialization. Bearer clients are not covered.
+- **Not every tab is covered.** `/api/auth/silent-refresh` is reached by a page navigation that the
+  proxy redirects, so tabs restored together can send one cookie with no script running, and a Web
+  Lock cannot order them.
 
 ### 7. Frontend Integration (Next.js 16)
 

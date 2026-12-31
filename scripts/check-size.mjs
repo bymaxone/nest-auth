@@ -407,10 +407,10 @@ const BUDGETS = [
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 45_712 },
   // 30 B above the measured 6,686 B, which holds the `auth.password_already_set` error code and the `hasPassword` flag of the user type, and the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes, and the pending-deletion error code, and the cancel route of a scheduled deletion.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_716 },
-  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,512 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together, the account client with the scheduled deletion's date and its cancellation. A consumer pays only
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,928 B, which holds the refresh lock that serializes the pages of one origin, the `setPassword` call of the account client and the `auth.password_already_set` code. It also holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together, the account client with the scheduled deletion's date and its cancellation. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_542 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_958 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,884 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
@@ -422,12 +422,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,695 B, which holds the `setPassword` call with its input type, the `auth.password_already_set` code, the `auth.mfa_enrollment_required` code and the tenant error codes.
+  // 30 B above the measured 4,976 B, which holds the `setPassword` call with its input type, the `auth.password_already_set` code, the `auth.mfa_enrollment_required` code, the tenant error codes and the refresh lock that serializes the pages of one origin.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_725
+    brotli: 5_006
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -435,26 +435,26 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // 30 B above the measured 5,475 B: the auth client with its `setPassword` call and the workspace client.
+  // The measured 5,770 B plus 30 B of headroom; it holds the auth client with its `setPassword` call and the refresh lock it takes, and the workspace client.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_505
+    brotli: 5_800
   },
-  // 30 B above the measured 5,002 B: the auth client with the account and the invitation clients, the account client carrying the scheduled deletion's date and its cancellation.
+  // 30 B above the measured 5,316 B, which holds the `setPassword` call and the `hasPassword` account view: the auth client with the account and the invitation clients, the account client carrying the scheduled deletion's date and its cancellation, and the refresh lock the auth client takes.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 5_032
+    brotli: 5_346
   },
-  // 30 B above the measured 5,383 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket, with the shared `auth.password_already_set` error code.
+  // 30 B above the measured 5,363 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket, with the shared `auth.password_already_set` error code.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 5_413
+    brotli: 5_393
   },
   // 30 B above the measured 1,382 B: the enrolment flag the session carries.
   {
@@ -478,44 +478,44 @@ const SURFACES = [
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    // 4,261 B measured: the store's plane claim and its refusal are part of the transport, with the shared `auth.password_already_set` code.
-    brotli: 4_291
+    // 4,259 B measured: the store's plane claim and its refusal are part of the transport, with the shared `auth.password_already_set` code.
+    brotli: 4_289
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 6,251 B measured, the same claim.
-    brotli: 6_281
+    // 6,269 B measured, the same claim.
+    brotli: 6_299
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
-    // 1,804 B measured, which carries the shared codes.
+    // 1,829 B measured, which carries the shared codes.
     exports: ['persistAuthResult'],
-    brotli: 1_834
+    brotli: 1_859
   },
-  // 30 B above the measured 3,689 B: the line includes the shared error reader that reads the flat envelope, with the `auth.password_already_set` code.
+  // 30 B above the measured 3,930 B. The line includes the shared error reader that reads the flat envelope, the fetch wrapper's refresh lock and the `auth.password_already_set` code.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_719
+    brotli: 3_960
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
-  // no session list imports neither. Each line holds its measurement with 30 B of headroom.
+  // no session list imports neither. Each line holds its measurement with 30 B of headroom; both carry the fetch wrapper's refresh lock (mfa 3,824 B).
   {
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_618
+    brotli: 3_854
   },
-  // 30 B above the measured 3,773 B, which includes the `auth.workspace_status_conflict` and `auth.password_already_set` error codes the shared constants carry.
+  // 30 B above the measured 4,016 B, which includes the `auth.workspace_status_conflict` and `auth.password_already_set` error codes the shared constants now carry and the fetch wrapper's refresh lock.
   {
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
     exports: ['createSessionsClient'],
-    brotli: 3_803
+    brotli: 4_046
   },
   {
     name: 'react   mfa surface (+ useMfa)',
