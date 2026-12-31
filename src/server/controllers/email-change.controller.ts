@@ -106,7 +106,8 @@ export class EmailChangeController {
         user.sub,
         user.tenantId,
         dto,
-        dashboardHookContext(req, user)
+        dashboardHookContext(req, user),
+        user.sid
       )
     )
   }

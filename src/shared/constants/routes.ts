@@ -80,6 +80,11 @@ export const AUTH_PASSWORD_ROUTES = {
    * caller who has no session, which is what a reset is for.
    */
   changePassword: 'password/change',
+  /**
+   * POST — store the first password of a signed-in account that has none (one created through a
+   * provider), after a recent real sign-in. Refused with 409 once the account has a password.
+   */
+  setPassword: 'password/set',
   /** POST — verify the reset OTP (when `passwordReset.method = 'otp'`). */
   verifyOtp: 'password/verify-otp',
   /** POST — request a fresh OTP after the previous one expired. */

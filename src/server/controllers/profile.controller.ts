@@ -31,7 +31,7 @@ import { UserStatusGuard } from '../guards/user-status.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
-import type { SafeAuthUser } from '../interfaces/user-repository.interface'
+import type { AccountView } from '../interfaces/user-repository.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { ProfileService } from '../services/profile.service'
 import { dashboardHookContext } from '../utils/request-hook-context'
@@ -76,7 +76,7 @@ export class ProfileController {
     @Body() dto: UpdateProfileDto,
     @CurrentUser() user: DashboardJwtPayload,
     @Req() req: Request
-  ): Promise<SafeAuthUser> {
+  ): Promise<AccountView> {
     return await pinned(
       this.profile.updateProfile(user.sub, user.tenantId, dto, dashboardHookContext(req, user))
     )

@@ -18,6 +18,7 @@ import { UserStatusGuard } from '../guards/user-status.guard'
 import type { ChangePasswordDto } from '../dto/change-password.dto'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { PasswordResetService } from '../services/password-reset.service'
+import { PasswordSetService } from '../services/password-set.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 
 const mockTokenDelivery = {
@@ -32,6 +33,8 @@ import type { Request } from 'express'
 // ---------------------------------------------------------------------------
 // Test doubles
 // ---------------------------------------------------------------------------
+
+const mockPasswordSetService = { setPassword: jest.fn() }
 
 const mockPasswordResetService = {
   initiateReset: jest.fn(),
@@ -71,6 +74,7 @@ describe('PasswordResetController', () => {
       controllers: [PasswordResetController],
       providers: [
         { provide: PasswordResetService, useValue: mockPasswordResetService },
+        { provide: PasswordSetService, useValue: mockPasswordSetService },
         { provide: TokenDeliveryService, useValue: mockTokenDelivery }
       ]
     })
@@ -200,6 +204,55 @@ describe('PasswordResetController', () => {
           mockReq
         )
       ).resolves.toBeUndefined()
+    })
+  })
+
+  // ---------------------------------------------------------------------------
+  // setPassword
+  // ---------------------------------------------------------------------------
+
+  describe('setPassword', () => {
+    const dto = { newPassword: 'gliding-walnut-forecast' }
+    const claims = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' } as DashboardJwtPayload
+
+    // Scenario: the caller's own claims decide whose password is set and which session proves it.
+    // Expected: subject, tenant and session come from the claims, never from the body.
+    it('should set the password of the authenticated caller from their own claims', async () => {
+      mockTokenDelivery.extractRefreshToken.mockReturnValue('current-refresh')
+      mockPasswordSetService.setPassword.mockResolvedValue(undefined)
+
+      await controller.setPassword(claims, dto, mockReq)
+
+      expect(mockPasswordSetService.setPassword).toHaveBeenCalledWith(
+        'user-1',
+        'tenant-1',
+        'sid-1',
+        dto,
+        'current-refresh',
+        { ip: '1.2.3.4', userAgent: 'TestBrowser' }
+      )
+    })
+
+    it('should pass an absent refresh token through unchanged', async () => {
+      mockTokenDelivery.extractRefreshToken.mockReturnValue(undefined)
+      mockPasswordSetService.setPassword.mockResolvedValue(undefined)
+
+      await controller.setPassword(claims, dto, mockReq)
+
+      expect(mockPasswordSetService.setPassword).toHaveBeenCalledWith(
+        'user-1',
+        'tenant-1',
+        'sid-1',
+        dto,
+        undefined,
+        { ip: '1.2.3.4', userAgent: 'TestBrowser' }
+      )
+    })
+
+    it('should return undefined (HTTP 204 No Content)', async () => {
+      mockPasswordSetService.setPassword.mockResolvedValue(undefined)
+
+      await expect(controller.setPassword(claims, dto, mockReq)).resolves.toBeUndefined()
     })
   })
 

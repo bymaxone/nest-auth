@@ -79,6 +79,14 @@ export const AUTH_THROTTLE_CONFIGS = {
   changePassword: { default: { limit: 5, ttl: 60_000 } },
 
   /**
+   * POST /auth/password/set — 5 requests per minute per IP.
+   *
+   * Each call spends a scrypt derivation, and the account has no password to guess, so the
+   * ceiling only bounds the cost; it matches `changePassword`.
+   */
+  setPassword: { default: { limit: 5, ttl: 60_000 } },
+
+  /**
    * POST /auth/password/verify-otp — 3 requests per 5 minutes per IP.
    * More restrictive than the internal 5-attempt-per-OTP application limit,
    * providing an earlier IP-level block before the app-level lockout triggers.
