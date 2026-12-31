@@ -240,6 +240,26 @@ export interface PurgeAuthEventsAcrossTenantsInput {
 export interface PurgeAuthEventsResult {
   /** How many events were deleted. */
   deleted: number
-  /** `true` when fewer than `limit` went, so no event older than `before` remains in the scope. */
+  /**
+   * `true` when fewer than `limit` went, so no event older than `before` remains in the scope. This follows from the port's
+   * rule that `purge` deletes as many as `limit` allows; a store that stops short of it breaks the reading.
+   */
   isComplete: boolean
+}
+
+/**
+ * The parameters of an export of one tenant's events: those of {@link ListAuthEventsInput} without a page, since an export
+ * owns its paging, and a signal that ends it.
+ */
+export interface ExportAuthEventsInput extends Omit<ListAuthEventsInput, 'cursor' | 'limit'> {
+  /** Ends the export when aborted: the iterator then throws the signal's reason, and the audit trail records it as failed. */
+  signal?: AbortSignal
+}
+
+/** What an export returns once it has yielded its last row. */
+export interface AuthEventsExportResult {
+  /** How many rows were yielded. */
+  rows: number
+  /** Whether more events matched than `events.maxExportRows` allowed. */
+  truncated: boolean
 }

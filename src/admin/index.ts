@@ -72,6 +72,8 @@ export type {
   CountAuthEventsByIpAcrossTenantsInput,
   CountAuthEventsByIpInput,
   CountAuthEventsInput,
+  ExportAuthEventsInput,
+  AuthEventsExportResult,
   ListAuthEventsAcrossTenantsInput,
   ListAuthEventsInput,
   PurgeAuthEventsAcrossTenantsInput,

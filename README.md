@@ -2890,7 +2890,7 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **`tenantIds` is one to 50 distinct ids of 1 to 128 characters, or absent.** Absent, or an own `undefined`, reads every tenant and the platform plane, so a host that derives the list from its own data must refuse when that list is missing. A row of the platform plane carries the empty tenant (`tenantId: ''`), so it is returned only when `tenantIds` is absent.
 - **A caller paging keeps the same `from`, `to` and `tenantIds`.** The cursor is sealed to the kind of read and the tenants it named, in any order, so a read that names other tenants, or none, restarts at the first page.
 - **The audit record names the scope, never a tenant.** `auth.events.read` carries `scope` (`tenants` or `all`) and `tenantCount`, with no tenant id and no filter value; the same `503` applies when the host has no `onAdminAction` hook.
-- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput`, `AuthEventsConfig`, `AuthEventReasonCountView`, `AuthEventReasonCounts`, `AuthEventIpCountView`, `AuthEventIpCounts`, `CountAuthEventsInput`, `CountAuthEventsAcrossTenantsInput`, `CountAuthEventsByIpInput` and `CountAuthEventsByIpAcrossTenantsInput`.
+- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `ExportAuthEventsInput`, `AuthEventsExportResult`, `PurgeAuthEventsInput`, `PurgeAuthEventsAcrossTenantsInput`, `PurgeAuthEventsResult`, `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput`, `AuthEventsConfig`, `AuthEventReasonCountView`, `AuthEventReasonCounts`, `AuthEventIpCountView`, `AuthEventIpCounts`, `CountAuthEventsInput`, `CountAuthEventsAcrossTenantsInput`, `CountAuthEventsByIpInput` and `CountAuthEventsByIpAcrossTenantsInput`.
 
 ```ts
 import { Body, Controller, Post, UseGuards } from '@nestjs/common'
@@ -2930,6 +2930,43 @@ export class PlatformAuthEventsController {
 - **Audit.** Each call is audited as `auth.events.read` through `onAdminAction` before the store is asked, with the scope, the window and `topN`, never a tenant id of a read across tenants, a filter value or an address. A host with no hook gets `503 auth.audit_unavailable`; a store that fails, is slow or answers a shape that is not a count gets `503 auth.service_unavailable`.
 - **A store must pass the conformance kit.** The order of `countByIp` and the answer for a window with no events are the store's: `runAuthEventPortConformance` from `@bymax-one/nest-auth/testing` checks them.
 - `AuthEventsConfig` also reports `maxExportRows`, the resolved `events.maxExportRows`.
+
+#### Exporting the events: `exportEvents`
+
+- **`exportEvents(params, actor)`** returns an `AsyncIterable` of `AuthEventView`, newest first, for one tenant (`tenantId`) or, for a platform actor alone, the platform plane (`tenantId: ''`). It takes the window and the filters of `listEvents` and no `limit` or `cursor`: the export pages the store itself, `events.maxLimit` rows at a time. It mounts no route.
+- **Checks happen at the call, reads at the first row.** A body that is not valid, an actor that may not export and a host with no event store are refused when `exportEvents` is called (`400`, `403`, `501`). Nothing is read and nothing is recorded until the first row is pulled.
+- **The size is bounded.** `events.maxExportRows` caps the rows. When the log holds more, the export stops at the cap and the iterator's return value says `truncated: true`; read it with `next()`, since `for await` discards it. A store that repeats a cursor, answers an empty page with a cursor, answers a malformed page, or leaves out rows without end fails the export with `503 auth.service_unavailable`, closed `failed`; a page the store does not answer within `events.timeoutMs` does the same.
+- **Every export is audited.** `auth.events.exported` is recorded `requested` before the first read (a host without an `onAdminAction` hook answers `503 auth.audit_unavailable` and no row is read) and `succeeded` or `failed` when the walk ends. The details carry the scope, the window, the names of the filters and the row count, `truncated` and `completed`, never a filter value or an address. A consumer that stops early closes `succeeded` with `completed: false`; one that abandons the iterator without closing it leaves only `requested`.
+- **An abort is never a short file.** Aborting the optional `signal` ends the export before a page, between rows and while a page is awaited: the export closes `failed` and the iterator throws the signal's `reason`, never a summary. The store receives a signal that aborts with either the caller's or the page timeout.
+- **A row never carries the address.** Each view has `ipMasked` and `ipHandle`, as in `listEvents`. A row the store returns outside the tenant or the filters is left out, counted in the audit record and logged as `AUTH_EVENTS_STORE_OUT_OF_SCOPE`.
+- **An e-mail address and a user agent are chosen by the person who signs in.** A CSV of the events must quote them as the audit export does: the `csvCell` above turns a cell that starts like a formula into text.
+
+```ts
+const walk = events.exportEvents({ tenantId, from, to, types: ['login_failed'] }, actor)
+const lines = ['at,type,reason,email,userAgent']
+let step = await walk.next()
+while (step.done !== true) {
+  const e = step.value
+  lines.push([e.at, e.type, e.reason ?? null, e.email ?? null, e.userAgent].map(csvCell).join(','))
+  step = await walk.next()
+}
+const { rows, truncated } = step.value
+```
+
+#### Purging the events: `purgeEvents` and `purgeEventsAcrossTenants`
+
+- **`purgeEvents({ tenantId, before, limit }, actor)`** deletes at most `limit` events (1 to 10,000) older than `before` from one tenant, or from the platform plane with `tenantId: ''`, for a platform actor alone. **`purgeEventsAcrossTenants({ before, limit }, actor)`** does it across every tenant and the platform plane, for a platform actor alone. `before` is an ISO-8601 instant with a `Z` offset and is not in the future. A dashboard actor and the system caller are refused with `403`.
+- **It returns `{ deleted, isComplete }`.** `isComplete` is `true` when fewer than `limit` went: the store deletes as many as `limit` allows, so none older than `before` is left in that scope. Call again until it is `true`:
+
+```ts
+let result
+do {
+  result = await events.purgeEvents({ tenantId, before, limit: 10_000 }, actor)
+} while (!result.isComplete)
+```
+
+- **After a `503` the outcome is unknown.** A store that throws, answers a malformed number or does not answer within `events.timeoutMs` leaves the audit record `failed` with `outcomeUnknown: true`, and the library never retries. Call again with the same `before`: it only deletes events older than that instant, so repeating it is safe.
+- **Every purge is audited** as `auth.events.purged`, recorded before the store is asked, with the scope, `before` and `limit`; the deleted count is recorded when it ends.
 
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 

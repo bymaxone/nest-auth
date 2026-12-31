@@ -30,6 +30,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   too long answers `503`.
   **Apply to a derived backend:** nothing is required. The main module now exports `BYMAX_AUTH_EVENT_REPOSITORY` when the host binds
   it, so the admin module reads the instance the host supplied.
+- `AuthEventsAdminService.exportEvents` walks the authentication event log of one tenant, or of the platform plane for a platform
+  actor, newest first, as an async iterable that pages the store itself up to `events.maxExportRows`. An abort of its `signal`
+  throws the signal's reason and closes the audit `failed`. `purgeEvents` and `purgeEventsAcrossTenants` delete up to `limit`
+  (1 to 10,000) events older than `before` for a platform actor and report `deleted` and `isComplete`; a store failure answers
+  `503` with the outcome unknown and is never retried. Each is audited (`auth.events.exported`, `auth.events.purged`) before the
+  store is asked. The port now states that `purge` deletes as many as `limit` allows. **Apply to a derived backend:** a store that
+  caps a purge batch under `limit` of its own must stop doing so, or a purge reports itself complete too early. The conformance kit cannot
+  check this: a batch cap of the store's own shows only past that many rows.
 - `AuthEventsAdminService` counts the authentication events: `countByReason` and `countByIp`, and `countByReasonAcrossTenants` and
   `countByIpAcrossTenants` for a platform actor. `countByIp` shows the busiest addresses as a network and a keyed handle, never the
   address, asks the store for one more than `topN` (1 to 50) and reports `isComplete`; `distinctAccounts` counts an account as its

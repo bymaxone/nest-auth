@@ -1,0 +1,482 @@
+/**
+ * @fileoverview The audited export of the authentication event log: who may export, what an export takes, how it pages and
+ * stops, what the audit trail records on each way an export ends, and a store that answers wrongly.
+ *
+ * @layer Test
+ */
+
+import { Logger } from '@nestjs/common'
+import type { AdminAuditEvent, AuthEventRecord, IAuthHooks } from '@bymax-one/nest-auth'
+
+import { brokenAuthEventAdapter } from '../testing/__tests__/broken-auth-event-store'
+import { AdminAuditRunner } from './admin-audit-runner'
+import { AuthEventsAdminService } from './auth-events-admin.service'
+import type { AuthEventView, AuthEventsExportResult } from './auth-events-admin.types'
+import {
+  KEY,
+  MEMBER,
+  OTHER,
+  PLATFORM,
+  QUERY,
+  SYSTEM,
+  record,
+  refusal
+} from './auth-events-admin.rig.spec'
+
+interface Call {
+  params: Record<string, unknown>
+  signal: AbortSignal | undefined
+}
+type Answer = ((call: Call, index: number) => unknown) | object
+
+const page = (items: AuthEventRecord[], nextCursor: string | null) => ({ items, nextCursor })
+const INPUT = { ...QUERY }
+
+function harness(
+  over: {
+    answer?: Answer
+    max?: number
+    maxLimit?: number
+    timeoutMs?: number
+    hook?: IAuthHooks | null
+    store?: unknown
+  } = {}
+) {
+  const calls: Call[] = []
+  const seen: AdminAuditEvent[] = []
+  const store = over.store ?? {
+    list: async (params: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
+      const call = { params, signal: options?.signal }
+      calls.push(call)
+      const answer = over.answer
+      return typeof answer === 'function'
+        ? await (answer as (c: Call, i: number) => unknown)(call, calls.length - 1)
+        : answer
+    }
+  }
+  const events = {
+    enabled: true,
+    storeIp: 'full',
+    maxWindowMs: 31 * 86_400_000,
+    maxLimit: over.maxLimit ?? 200,
+    defaultLimit: 50,
+    maxExportRows: over.max ?? 10_000,
+    timeoutMs: over.timeoutMs ?? 5000
+  } as never
+  const hooks: IAuthHooks =
+    over.hook === null ? {} : (over.hook ?? { onAdminAction: (e) => void seen.push(e) })
+  const service = new AuthEventsAdminService(
+    { events, hmacKey: KEY },
+    store as never,
+    new AdminAuditRunner(hooks)
+  )
+  return { service, calls, seen }
+}
+
+/** Pulls every row with `next()`, so the summary is read. */
+async function drain(
+  it: AsyncGenerator<AuthEventView, AuthEventsExportResult, undefined>
+): Promise<{ items: AuthEventView[]; result: AuthEventsExportResult }> {
+  const items: AuthEventView[] = []
+  for (;;) {
+    const step = await it.next()
+    if (step.done === true) return { items, result: step.value }
+    items.push(step.value)
+  }
+}
+
+const outcomes = (seen: AdminAuditEvent[]): string[] => seen.map((e) => e.outcome)
+
+describe('AuthEventsAdminService.exportEvents', () => {
+  describe('paging, the cap and what is recorded', () => {
+    it('walks the pages with its own cursor and returns the rows newest first, masked', async () => {
+      const pages = [page([record(1), record(2)], 'c1'), page([record(3)], null)]
+      const h = harness({ answer: (_c, i) => pages[i], maxLimit: 2 })
+      const { items, result } = await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(items.map((v) => v.id)).toEqual(['e1', 'e2', 'e3'])
+      expect(result).toEqual({ rows: 3, truncated: false })
+      expect(JSON.stringify(items)).not.toContain('198.51.100.1"')
+      expect(h.calls.map((c) => c.params.cursor)).toEqual([undefined, 'c1'])
+      expect(h.calls[0]?.params).toEqual({
+        from: QUERY.from,
+        to: QUERY.to,
+        tenantId: 't1',
+        limit: 2
+      })
+      expect(h.calls[0]?.signal).toBeInstanceOf(AbortSignal)
+      expect(outcomes(h.seen)).toEqual(['requested', 'succeeded'])
+      expect(h.seen[0]).toMatchObject({
+        action: 'auth.events.exported',
+        target: { type: 'auth_events', tenantId: 't1' },
+        details: { scope: 'tenant', from: QUERY.from, to: QUERY.to, filters: '', maxRows: 10_000 }
+      })
+      expect(h.seen[1]?.details).toMatchObject({ rows: 3, truncated: false, completed: true })
+    })
+
+    it('records the names of the filters and never their values', async () => {
+      const h = harness({ answer: page([], null) })
+      await drain(
+        h.service.exportEvents({ ...INPUT, email: 'a@example.com', userId: 'u1' }, MEMBER)
+      )
+      const details = JSON.stringify(h.seen[0]?.details)
+      expect(h.seen[0]?.details).toMatchObject({ filters: 'email,userId' })
+      expect(details).not.toContain('a@example.com')
+      expect(details).not.toContain('u1')
+    })
+
+    it('asks one row more than the cap needs, and sets truncated only when it comes', async () => {
+      const h = harness({
+        answer: page([record(1), record(2), record(3), record(4)], null),
+        max: 3
+      })
+      const { items, result } = await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(h.calls[0]?.params.limit).toBe(4)
+      expect(items).toHaveLength(3)
+      expect(result).toEqual({ rows: 3, truncated: true })
+      expect(h.seen[1]?.details).toMatchObject({ rows: 3, truncated: true, completed: true })
+    })
+
+    it('does not truncate when the log holds exactly the cap, even if the store names a cursor after it', async () => {
+      const pages = [page([record(1), record(2)], 'c1'), page([], null)]
+      const h = harness({ answer: (_c, i) => pages[i], max: 2 })
+      const { result } = await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(result).toEqual({ rows: 2, truncated: false })
+      expect(h.calls.map((c) => c.params.limit)).toEqual([3, 1])
+    })
+
+    it('asks for the page size or the room left, whichever is smaller', async () => {
+      const pages = [
+        page([record(1), record(2)], 'c1'),
+        page([record(3), record(4)], 'c2'),
+        page([record(5)], null)
+      ]
+      const h = harness({ answer: (_c, i) => pages[i], maxLimit: 2, max: 5 })
+      await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(h.calls.map((c) => c.params.limit)).toEqual([2, 2, 2])
+    })
+
+    it('leaves a row outside the scope out, counts it, and warns', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      const h = harness({ answer: page([record(1), record(2, { tenantId: 't9' })], null) })
+      const { items } = await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(items.map((v) => v.id)).toEqual(['e1'])
+      expect(h.seen[1]?.details).toMatchObject({ rows: 1, dropped: 1 })
+      expect(warn).toHaveBeenCalledWith('AUTH_EVENTS_STORE_OUT_OF_SCOPE dropped=1')
+      warn.mockRestore()
+    })
+  })
+
+  describe('how an export ends', () => {
+    it('closes succeeded with completed false when the consumer stops, and waits for the record', async () => {
+      const h = harness({ answer: page([record(1), record(2)], null) })
+      for await (const view of h.service.exportEvents(INPUT, MEMBER)) {
+        expect(view.id).toBe('e1')
+        break
+      }
+      expect(outcomes(h.seen)).toEqual(['requested', 'succeeded'])
+      expect(h.seen[1]?.details).toMatchObject({ rows: 1, completed: false })
+    })
+
+    it('records nothing until the first row is pulled, and only requested for an iterator left open', async () => {
+      const h = harness({ answer: page([record(1)], null) })
+      const it = h.service.exportEvents(INPUT, MEMBER)
+      expect(h.seen).toEqual([])
+      expect(h.calls).toEqual([])
+      await it.next()
+      expect(outcomes(h.seen)).toEqual(['requested'])
+    })
+
+    it('throws the reason of a signal aborted before the first pull, with nothing recorded or read', async () => {
+      const h = harness({ answer: page([record(1)], null) })
+      const controller = new AbortController()
+      controller.abort(new Error('stop'))
+      await expect(
+        drain(h.service.exportEvents({ ...INPUT, signal: controller.signal }, MEMBER))
+      ).rejects.toThrow('stop')
+      expect(h.seen).toEqual([])
+      expect(h.calls).toEqual([])
+    })
+
+    it('throws the reason of a signal aborted between rows, closes failed, and returns no summary', async () => {
+      const h = harness({ answer: page([record(1), record(2)], null) })
+      const controller = new AbortController()
+      const it = h.service.exportEvents({ ...INPUT, signal: controller.signal }, MEMBER)
+      expect((await it.next()).done).toBe(false)
+      controller.abort(new Error('cut'))
+      await expect(it.next()).rejects.toThrow('cut')
+      expect(outcomes(h.seen)).toEqual(['requested', 'failed'])
+      expect(h.seen[1]?.details).toMatchObject({ rows: 1, completed: false })
+    })
+
+    it('ends a page the store never answers at once, with the signal reason and a signal the store sees aborted', async () => {
+      const h = harness({ answer: () => new Promise(() => undefined) })
+      const controller = new AbortController()
+      const pending = drain(h.service.exportEvents({ ...INPUT, signal: controller.signal }, MEMBER))
+      await new Promise((r) => setTimeout(r, 10))
+      controller.abort(new Error('mid'))
+      await expect(pending).rejects.toThrow('mid')
+      expect(h.calls[0]?.signal?.aborted).toBe(true)
+      expect(outcomes(h.seen)).toEqual(['requested', 'failed'])
+    })
+
+    it('finishes succeeded when the abort lands after the last row', async () => {
+      const h = harness({ answer: page([record(1)], null) })
+      const controller = new AbortController()
+      const it = h.service.exportEvents({ ...INPUT, signal: controller.signal }, MEMBER)
+      await it.next()
+      controller.abort(new Error('late'))
+      await expect(it.next()).resolves.toEqual({ done: true, value: { rows: 1, truncated: false } })
+      expect(h.seen[1]?.details).toMatchObject({ completed: true })
+    })
+  })
+
+  describe('a store that cannot be trusted', () => {
+    const failed = (h: ReturnType<typeof harness>, rows = 0): void => {
+      expect(outcomes(h.seen)).toEqual(['requested', 'failed'])
+      expect(h.seen[1]?.details).toMatchObject({ rows, completed: false })
+    }
+
+    it('answers 503 and closes failed when the store throws', async () => {
+      const h = harness({ answer: () => Promise.reject(new Error('boom')) })
+      expect(await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).toMatchObject({
+        status: 503,
+        code: 'auth.service_unavailable'
+      })
+      failed(h)
+    })
+
+    it('answers 503 for a page that is not a page', async () => {
+      const h = harness({ answer: { items: 'x', nextCursor: null } })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).status).toBe(503)
+      failed(h)
+    })
+
+    it('gives each page its own timeoutMs', async () => {
+      const pages = [page([record(1)], 'c1')]
+      const h = harness({
+        answer: (_c, i) => pages[i] ?? new Promise(() => undefined),
+        timeoutMs: 30
+      })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).code).toBe(
+        'auth.service_unavailable'
+      )
+      failed(h, 1)
+      expect(h.calls).toHaveLength(2)
+    })
+
+    it('refuses a cursor it was already given', async () => {
+      const pages = [page([record(1)], 'c1'), page([record(2)], 'c2'), page([record(3)], 'c1')]
+      const h = harness({ answer: (_c, i) => pages[i], max: 100 })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).status).toBe(503)
+      failed(h, 2)
+    })
+
+    it('refuses a store that answers the cursor it was just sent', async () => {
+      const pages = [page([record(1)], 'c1'), page([record(2)], 'c1')]
+      const h = harness({ answer: (_c, i) => pages[i], max: 100 })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).status).toBe(503)
+    })
+
+    it('refuses an empty page that names a cursor', async () => {
+      const h = harness({ answer: page([], 'c1') })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).status).toBe(503)
+      failed(h)
+      expect(h.calls).toHaveLength(1)
+    })
+
+    it('ends a store that only ever returns rows outside the scope, after as many as the cap', async () => {
+      const h = harness({
+        answer: (_c, i) =>
+          page([record(i, { tenantId: 't9' }), record(i + 100, { tenantId: 't9' })], `c${i}`),
+        max: 3
+      })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).status).toBe(503)
+      expect(h.calls).toHaveLength(2)
+      failed(h)
+    })
+
+    it('never yields more rows than the cap from a store that ignores the limit', async () => {
+      const rows = [1, 2, 3, 4, 5].map((n) => record(n))
+      const h = harness({ answer: page(rows, null), max: 2 })
+      const { items } = await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(items).toHaveLength(2)
+    })
+  })
+
+  describe('who may export and what an export takes', () => {
+    const sync = (call: () => unknown): { status: number; code: string } => {
+      try {
+        call()
+      } catch (error) {
+        const e = error as {
+          getStatus: () => number
+          getResponse: () => { error: { code: string } }
+        }
+        return { status: e.getStatus(), code: e.getResponse().error.code }
+      }
+      throw new Error('The call did not throw.')
+    }
+
+    it('lets a dashboard actor of the tenant and a platform actor export', async () => {
+      for (const actor of [MEMBER, PLATFORM]) {
+        const h = harness({ answer: page([record(1)], null) })
+        await expect(drain(h.service.exportEvents(INPUT, actor))).resolves.toBeDefined()
+      }
+    })
+
+    it('refuses a dashboard actor of another tenant and the system caller, at the call, before anything is read', () => {
+      for (const actor of [OTHER, SYSTEM]) {
+        const h = harness({ answer: page([], null) })
+        expect(sync(() => h.service.exportEvents(INPUT, actor as never))).toEqual({
+          status: 403,
+          code: 'auth.forbidden'
+        })
+        expect(h.calls).toEqual([])
+        expect(h.seen).toEqual([])
+      }
+    })
+
+    it('reads the platform plane for a platform actor only', async () => {
+      const h = harness({ answer: page([record(1, { tenantId: '', plane: 'platform' })], null) })
+      const { items } = await drain(h.service.exportEvents({ ...INPUT, tenantId: '' }, PLATFORM))
+      expect(items).toHaveLength(1)
+      expect(h.calls[0]?.params.tenantId).toBe('')
+      expect(h.seen[0]?.target).toEqual({ type: 'auth_events', tenantId: '' })
+      for (const actor of [MEMBER, OTHER, SYSTEM]) {
+        expect(
+          sync(() => h.service.exportEvents({ ...INPUT, tenantId: '' }, actor as never)).status
+        ).toBe(403)
+      }
+    })
+
+    it('refuses a dashboard actor on the platform plane with its tenant planted on Object.prototype', () => {
+      const h = harness({ answer: page([], null) })
+      Object.assign(Object.prototype, { tenantId: MEMBER.tenantId })
+      try {
+        expect(sync(() => h.service.exportEvents({ ...INPUT, tenantId: '' }, MEMBER)).status).toBe(
+          403
+        )
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'tenantId')
+      }
+      expect(h.calls).toEqual([])
+    })
+
+    const bad: [string, Record<string, unknown>][] = [
+      ['a limit', { limit: 10 }],
+      ['a cursor', { cursor: 'x' }],
+      ['a signal that is not a signal', { signal: {} }],
+      ['an unknown key', { extra: 1 }],
+      ['a window that is empty', { to: QUERY.from }],
+      ['no tenant', { tenantId: undefined }]
+    ]
+    it.each(bad)('refuses %s with 400, at the call', (_n, extra) => {
+      const h = harness({ answer: page([], null) })
+      expect(
+        sync(() => h.service.exportEvents({ ...INPUT, ...extra } as never, MEMBER))
+      ).toMatchObject({
+        status: 400
+      })
+      expect(h.calls).toEqual([])
+      expect(h.seen).toEqual([])
+    })
+
+    it('refuses a body that is not an object', () => {
+      const h = harness()
+      expect(sync(() => h.service.exportEvents(null as never, MEMBER)).status).toBe(400)
+      expect(sync(() => h.service.exportEvents([] as never, MEMBER)).status).toBe(400)
+    })
+
+    it('sends the store its own page size and no cursor while a limit and a cursor are planted on Object.prototype', async () => {
+      const h = harness({ answer: page([record(1)], null) })
+      Object.assign(Object.prototype, { limit: 1, cursor: 'planted', signal: 'x' })
+      try {
+        await h.service.exportEvents(INPUT, MEMBER).next()
+      } catch {
+        // The runtime may refuse a polluted root; what the store was asked is the invariant.
+      } finally {
+        for (const k of ['limit', 'cursor', 'signal']) Reflect.deleteProperty(Object.prototype, k)
+      }
+      for (const call of h.calls) {
+        expect(Object.hasOwn(call.params, 'cursor')).toBe(false)
+        expect(call.params.limit).toBe(200)
+      }
+    })
+
+    it('answers feature_not_configured at the call when no repository is bound', () => {
+      const h = harness({ store: {} })
+      expect(sync(() => h.service.exportEvents(INPUT, MEMBER)).code).toBe(
+        'auth.feature_not_configured'
+      )
+    })
+
+    it('exports nothing when the host has no audit hook, or the hook fails on requested', async () => {
+      const none = harness({ answer: page([record(1)], null), hook: null })
+      expect((await refusal(drain(none.service.exportEvents(INPUT, MEMBER)))).code).toBe(
+        'auth.audit_unavailable'
+      )
+      expect(none.calls).toEqual([])
+      const throwing = harness({
+        answer: page([record(1)], null),
+        hook: {
+          onAdminAction: () => {
+            throw new Error('down')
+          }
+        }
+      })
+      expect((await refusal(drain(throwing.service.exportEvents(INPUT, MEMBER)))).code).toBe(
+        'auth.audit_failed'
+      )
+      expect(throwing.calls).toEqual([])
+    })
+  })
+
+  describe('over the reference store', () => {
+    async function over(
+      defects: Parameters<typeof brokenAuthEventAdapter>[0],
+      n: number,
+      max: number
+    ) {
+      const { repository } = brokenAuthEventAdapter(defects)
+      for (let i = 1; i <= n; i += 1) {
+        await repository.append(
+          record(i, { at: `2026-12-20T10:00:${String(i).padStart(2, '0')}.000Z` })
+        )
+      }
+      const events = {
+        enabled: true,
+        storeIp: 'full',
+        maxWindowMs: 31 * 86_400_000,
+        maxLimit: 2,
+        defaultLimit: 50,
+        maxExportRows: max,
+        timeoutMs: 5000
+      } as never
+      return new AuthEventsAdminService(
+        { events, hmacKey: KEY },
+        repository,
+        new AdminAuditRunner({ onAdminAction: () => undefined })
+      )
+    }
+
+    it('returns every row once, newest first, over several pages', async () => {
+      const service = await over([], 5, 100)
+      const { items, result } = await drain(service.exportEvents(INPUT, MEMBER))
+      expect(items.map((v) => v.id)).toEqual(['e5', 'e4', 'e3', 'e2', 'e1'])
+      expect(result).toEqual({ rows: 5, truncated: false })
+    })
+
+    it('does not truncate a log of exactly the cap, with a store that names a cursor after a full page', async () => {
+      const service = await over(['cursorWhenFull'], 4, 4)
+      const { result } = await drain(service.exportEvents(INPUT, MEMBER))
+      expect(result).toEqual({ rows: 4, truncated: false })
+    })
+
+    it('refuses a store that answers an empty page with a cursor', async () => {
+      const service = await over(['emptyPageCursor'], 0, 100)
+      expect((await refusal(drain(service.exportEvents(INPUT, MEMBER)))).code).toBe(
+        'auth.service_unavailable'
+      )
+    })
+  })
+})
