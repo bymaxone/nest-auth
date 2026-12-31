@@ -75,10 +75,38 @@ describe('maskAddress (server copy) edge groups', () => {
   // Expected: the v4-mapped branch needs the whole address, and three groups keep two.
   it.each([
     ['::ffff:c000:201:5', '::x'],
-    ['1::ffff:c000:201', '1:ffff:…:x'],
     [':', '::x'],
     ['2001:db8:1', '2001:db8:…:x']
   ])('masks %s as %s', (address, masked) => {
     expect(maskAddress(address)).toBe(masked)
+  })
+})
+
+describe('maskAddress compressed IPv6', () => {
+  // Scenario: a group written after `::`. Expected: none is shown, because its written position is not its position in the address; with fewer than two groups before `::`, the output is that group and `::x`.
+  it.each([
+    ['2001::abcd:1', '2001::x'],
+    ['2001::1:2:3', '2001::x'],
+    ['2001::1:2:3:4:5:6', '2001::x'],
+    ['1::ffff:c000:201', '1::x'],
+    ['ABCD::1:2', 'ABCD::x'],
+    ['fe80::1:2', 'fe80::x'],
+    ['1::2::3', '1::x'],
+    [':1::2:3', '1::x'],
+    ['::abcd:1', '::x'],
+    ['1::', '1::x'],
+    ['2001:db8::', '2001::x'],
+    ['2001:db8::abcd:1', '2001:db8:…:x'],
+    ['2001:db8:85a3::1', '2001:db8:…:x'],
+    ['2001:db8:85a3:1::2:3', '2001:db8:…:x'],
+    ['2001:0DB8::ABCD:1', '2001:0DB8:…:x'],
+    ['1:2:3:4:5:6::7', '1:2:…:x']
+  ])('masks %s as %s', (address, masked) => {
+    expect(maskAddress(address)).toBe(masked)
+  })
+
+  // Scenario: an address with a group after `::` and one group before it. Expected: no group written after `::` survives.
+  it('shows no group written after the `::`', () => {
+    expect(maskAddress('2001::abcd:1')).not.toContain('abcd')
   })
 })
