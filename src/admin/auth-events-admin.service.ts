@@ -346,27 +346,34 @@ export class AuthEventsAdminService {
   }
 
   /**
-   * Exports the events of one tenant, or of the platform plane (`tenantId: ''`), newest first, as an async iterable.
+   * Exports the events of one tenant, or of the platform plane (`tenantId: ''`), newest first, as an
+   * async iterable.
    *
-   * Validation, the caller check and the configuration check run when the method is called; nothing is read and nothing is
-   * recorded until the first row is pulled. Then `requested` is recorded, and a host with no audit hook exports nothing. The
-   * export pages the store itself, at most `events.maxExportRows` rows, and `truncated` is set only when one more row existed.
-   * A row the store returns outside the tenant or the filters is left out and counted in the audit trail.
+   * Validation, the caller check and the configuration check run when the method is called; nothing
+   * is read and nothing is recorded until the first row is pulled. Then `requested` is recorded, and
+   * a host with no audit hook exports nothing. The export pages the store itself, at most
+   * `events.maxExportRows` rows, and `truncated` is set only when one more row existed. A row the
+   * store returns outside the tenant or the filters is left out and counted in the audit trail.
    *
-   * A consumer that stops the iteration closes the audit `succeeded` with `completed: false`; one that abandons the iterator
-   * without ending it leaves `requested` alone. Aborting `signal` closes it `failed` and the iterator throws the signal's
-   * reason: it never returns a summary for an export it cut short, so a cut file is never taken for a whole one. An abort that lands after the last row of the last page has nothing left to stop: the export finishes `succeeded` with `completed: true`. The iterator returns
-   * `{ rows, truncated }`, which `for await` discards: read it with `next()`.
+   * A consumer that stops the iteration closes the audit `succeeded` with `completed: false`; one
+   * that abandons the iterator without ending it leaves `requested` alone. Aborting `signal` closes
+   * it `failed` and the iterator throws the signal's reason: it never returns a summary for an
+   * export it cut short, so a cut file is never taken for a whole one. An abort that lands after the
+   * last row of the last page has nothing left to stop: the export finishes `succeeded` with
+   * `completed: true`. The iterator returns `{ rows, truncated }`, which `for await` discards: read
+   * it with `next()`.
    *
-   * @param params - The tenant (`''` for the platform plane), the window, the filters and the signal. A `limit` or a
-   *   `cursor` is refused.
-   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor; the platform plane (`''`) takes a
-   *   platform actor alone.
+   * @param params - The tenant (`''` for the platform plane), the window, the filters and the
+   *   signal. A `limit` or a `cursor` is refused.
+   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor; the
+   *   platform plane (`''`) takes a platform actor alone.
    * @returns The views, newest first.
-   * @throws {@link AuthException} At the call: `auth.validation`, `auth.forbidden`, `auth.feature_not_configured`. On the
-   *   first pull: `auth.audit_unavailable` and `auth.audit_failed`. While walking: `auth.service_unavailable` when the store
-   *   throws, answers a malformed page, answers more rows than it was asked for, repeats a cursor, answers an empty page with a cursor, leaves out more rows than the
-   *   cap or does not answer a page within `timeoutMs`; the `signal`'s reason when it aborts.
+   * @throws {@link AuthException} At the call: `auth.validation`, `auth.forbidden`,
+   *   `auth.feature_not_configured`. On the first pull: `auth.audit_unavailable` and
+   *   `auth.audit_failed`. While walking: `auth.service_unavailable` when the store throws, answers
+   *   a malformed page, answers more rows than it was asked for, repeats a cursor, answers an empty
+   *   page with a cursor, leaves out more rows than the cap or does not answer a page within
+   *   `timeoutMs`; the `signal`'s reason when it aborts.
    */
   exportEvents(
     params: ExportAuthEventsInput,

@@ -85,7 +85,7 @@ async function readPage(
     scope: Extract<EventScope, { kind: 'tenant' }>
     signal?: AbortSignal | undefined
   },
-  ask: { limit: number; cursor: string | undefined; sent: Set<string>; dropped: number }
+  ask: { limit: number; cursor: string | undefined; sent: Set<string>; tally: { dropped: number } }
 ): Promise<ReturnType<typeof projectPage>> {
   const { query, scope, signal } = ctx
   const { limit, cursor, sent } = ask
@@ -106,7 +106,8 @@ async function readPage(
   const page = projectPage(answer, { ...query, limit }, scope, deps.hmacKey)
   if (page.items.length + page.dropped > limit) throw untrusted()
   if (page.dropped > 0) deps.onDropped(page.dropped)
-  if (ask.dropped + page.dropped > deps.maxRows) throw untrusted()
+  ask.tally.dropped += page.dropped
+  if (ask.tally.dropped > deps.maxRows) throw untrusted()
   if (page.next !== null) {
     if (sent.has(page.next)) throw untrusted()
     if (page.items.length === 0 && page.dropped === 0) throw untrusted()
@@ -165,7 +166,7 @@ export async function* walkEvents(
   signal?.throwIfAborted()
   const record = await openExport(deps, query, actor, target)
   let rows = 0
-  let dropped = 0
+  const tally = { dropped: 0 }
   let truncated = false
   let ended = false
   try {
@@ -173,8 +174,7 @@ export async function* walkEvents(
     let cursor: string | undefined
     while (!truncated) {
       const limit = Math.min(deps.pageSize, maxRows - rows + 1)
-      const page = await readPage(deps, { query, scope, signal }, { limit, cursor, sent, dropped })
-      dropped += page.dropped
+      const page = await readPage(deps, { query, scope, signal }, { limit, cursor, sent, tally })
       for (const view of page.items) {
         signal?.throwIfAborted()
         if (rows >= maxRows) {
@@ -190,11 +190,12 @@ export async function* walkEvents(
     ended = true
   } catch (error) {
     ended = true
-    await record.close('failed', { rows, dropped, truncated, completed: false })
+    await record.close('failed', { rows, dropped: tally.dropped, truncated, completed: false })
     throw error
   } finally {
-    if (!ended) await record.close('succeeded', { rows, dropped, truncated, completed: false })
+    if (!ended)
+      await record.close('succeeded', { rows, dropped: tally.dropped, truncated, completed: false })
   }
-  await record.close('succeeded', { rows, dropped, truncated, completed: true })
+  await record.close('succeeded', { rows, dropped: tally.dropped, truncated, completed: true })
   return { rows, truncated }
 }

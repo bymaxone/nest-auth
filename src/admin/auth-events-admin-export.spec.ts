@@ -295,6 +295,26 @@ describe('AuthEventsAdminService.exportEvents', () => {
       failed(h)
     })
 
+    it('counts the rows of the page that crossed the drop cap in the failed record', async () => {
+      const h = harness({
+        answer: (_c, i) =>
+          page([record(i, { tenantId: 't9' }), record(i + 100, { tenantId: 't9' })], `c${i}`),
+        max: 3
+      })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).status).toBe(503)
+      expect(h.seen[1]?.details).toMatchObject({ rows: 0, dropped: 4, completed: false })
+    })
+
+    it('counts the row a page left out in the failed record when the page repeats a cursor', async () => {
+      const pages = [
+        page([record(1)], 'c1'),
+        page([record(2), record(3, { tenantId: 't9' })], 'c1')
+      ]
+      const h = harness({ answer: (_c, i) => pages[i], max: 100 })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).status).toBe(503)
+      expect(h.seen[1]?.details).toMatchObject({ rows: 1, dropped: 1, completed: false })
+    })
+
     it('refuses a page with more rows than it was asked for, before yielding any row of it or logging a drop', async () => {
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
       const pages = [
