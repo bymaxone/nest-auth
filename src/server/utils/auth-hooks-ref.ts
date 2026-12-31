@@ -8,7 +8,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common'
-import type { OnApplicationBootstrap } from '@nestjs/common'
+import type { OnApplicationBootstrap, OnModuleInit } from '@nestjs/common'
 import { ModuleRef } from '@nestjs/core'
 
 import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
@@ -32,10 +32,16 @@ const UNKNOWN_ELEMENT = 'UnknownElementException'
  * depends on one is refused at bootstrap, because a singleton service cannot hold one per request.
  */
 @Injectable()
-export class AuthHooksRef implements OnApplicationBootstrap {
+export class AuthHooksRef implements OnModuleInit, OnApplicationBootstrap {
+  private built = false
   private settled: { hooks: IAuthHooks | null } | null = null
 
   constructor(@Inject(ModuleRef) private readonly moduleRef: ModuleRef) {}
+
+  /** Notes that every provider is built, so a binding that answers nothing now means no hooks. */
+  onModuleInit(): void {
+    this.built = true
+  }
 
   /**
    * Fixes the hooks for the life of the application.
@@ -43,21 +49,23 @@ export class AuthHooksRef implements OnApplicationBootstrap {
    * @throws {Error} When the `BYMAX_AUTH_HOOKS` provider is not a singleton.
    */
   onApplicationBootstrap(): void {
-    this.settled = { hooks: this.lookup(true) }
+    this.built = true
+    this.settled = { hooks: this.lookup() }
   }
 
   /**
    * The host's hooks.
    *
-   * Before the application has bootstrapped, a binding that answers nothing is a provider still being
-   * built, so the read throws rather than report that no hooks exist. A class provider that is still
-   * being built answers an instance that is not yet complete, and that cannot be told apart.
+   * While the providers are still being built, a binding that answers nothing is a provider not yet
+   * ready, so the read throws rather than report that no hooks exist; once they are built the same
+   * answer means the host bound no hooks. A class provider that is still being built answers an
+   * instance that is not yet complete, and that cannot be told apart.
    *
    * @returns The hooks instance, or `null` when no provider binds the token.
-   * @throws {Error} When the provider is not a singleton, or is bound but not ready yet.
+   * @throws {Error} When the provider is not a singleton, or is bound but still being built.
    */
   get(): IAuthHooks | null {
-    return this.settled === null ? this.lookup(false) : this.settled.hooks
+    return this.settled === null ? this.lookup() : this.settled.hooks
   }
 
   /**
@@ -72,7 +80,7 @@ export class AuthHooksRef implements OnApplicationBootstrap {
     return hooks
   }
 
-  private lookup(bootstrapped: boolean): IAuthHooks | null {
+  private lookup(): IAuthHooks | null {
     let hooks: IAuthHooks | null | undefined
     try {
       hooks = this.moduleRef.get<IAuthHooks | null | undefined>(BYMAX_AUTH_HOOKS, { strict: true })
@@ -86,10 +94,10 @@ export class AuthHooksRef implements OnApplicationBootstrap {
       )
     }
     if (hooks === null || hooks === undefined) {
-      if (!bootstrapped) {
+      if (!this.built) {
         throw new Error(
-          '[BymaxAuthModule] BYMAX_AUTH_HOOKS is not ready: the hooks are not available until the ' +
-            'application has bootstrapped, so a provider factory must not call a library service.'
+          '[BymaxAuthModule] BYMAX_AUTH_HOOKS is not ready: the hooks are not available while the ' +
+            'providers are still being built, so a provider factory must not call a library service.'
         )
       }
       return null

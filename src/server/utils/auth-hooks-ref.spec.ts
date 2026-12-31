@@ -85,12 +85,14 @@ describe('AuthHooksRef', () => {
     expect(thrownBy(() => ref.get())).toHaveProperty('cause', cause)
   })
 
-  // Scenario: before bootstrap the binding answers nothing, as a provider still being built does.
-  // Expected: the read throws that the hooks are not ready; after bootstrap the same answer is null.
-  it('refuses a bound token that answers nothing before bootstrap, and answers null after', () => {
+  // Scenario: the binding answers nothing, as a provider still being built does, then the providers
+  // are built. Expected: the read throws that the hooks are not ready, then answers null.
+  it('refuses a bound token that answers nothing until the providers are built', () => {
     const ref = refOver(jest.fn().mockReturnValue(undefined))
 
     expect(() => ref.get()).toThrow(/BYMAX_AUTH_HOOKS is not ready/)
+    ref.onModuleInit()
+    expect(ref.get()).toBeNull()
     expect(() => ref.onApplicationBootstrap()).not.toThrow()
     expect(ref.get()).toBeNull()
   })

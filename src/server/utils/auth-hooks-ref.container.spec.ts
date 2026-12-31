@@ -6,11 +6,16 @@
  * @layer Test
  */
 
-import { Injectable } from '@nestjs/common'
+import { Injectable, Module } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
-import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
+import {
+  BYMAX_AUTH_HOOKS,
+  BYMAX_AUTH_REDIS_CLIENT,
+  BYMAX_AUTH_USER_REPOSITORY
+} from '../bymax-auth.constants'
+import { BymaxAuthModule } from '../bymax-auth.module'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { AuthHooksRef } from './auth-hooks-ref'
 
@@ -47,6 +52,28 @@ describe('AuthHooksRef in a real container', () => {
     await moduleRef.init()
 
     expect(seen).toBe(hooks)
+    await moduleRef.close()
+  })
+
+  // Scenario: the host binds hooks as null on purpose (hooks off by configuration) and a service of
+  // its own reads them in onModuleInit. Expected: the read answers null and does not throw.
+  it('answers null to a read in onModuleInit when the host binds null on purpose', async () => {
+    let seen: IAuthHooks | null | undefined
+
+    @Injectable()
+    class Reader implements OnModuleInit {
+      constructor(private readonly ref: AuthHooksRef) {}
+      onModuleInit(): void {
+        seen = this.ref.get()
+      }
+    }
+
+    const moduleRef = await Test.createTestingModule({
+      providers: [AuthHooksRef, Reader, { provide: BYMAX_AUTH_HOOKS, useFactory: () => null }]
+    }).compile()
+    await moduleRef.init()
+
+    expect(seen).toBeNull()
     await moduleRef.close()
   })
 
@@ -90,6 +117,53 @@ describe('AuthHooksRef in a real container', () => {
       expect.objectContaining({ message: expect.stringMatching(/BYMAX_AUTH_HOOKS is not ready/) })
     )
     expect(moduleRef.get(AuthHooksRef).get()).toBe(hooks)
+    await moduleRef.close()
+  })
+
+  // Scenario: the real auth module binds hooks as null on purpose, and a module of the host reads
+  // them in its own onModuleInit. Expected: the read answers null and the application starts.
+  it('answers null to a host module reading in onModuleInit beside the auth module', async () => {
+    let seen: IAuthHooks | null | undefined
+
+    @Injectable()
+    class Seeder implements OnModuleInit {
+      constructor(private readonly ref: AuthHooksRef) {}
+      onModuleInit(): void {
+        seen = this.ref.get()
+      }
+    }
+
+    @Module({
+      imports: [
+        BymaxAuthModule.registerAsync({
+          useFactory: () =>
+            ({
+              jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+              roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
+              rateLimit: { clientIpSource: 'peer' }
+            }) as never,
+          extraProviders: [
+            {
+              provide: BYMAX_AUTH_REDIS_CLIENT,
+              useValue: {
+                get: jest.fn(),
+                set: jest.fn(),
+                ping: jest.fn().mockResolvedValue('PONG')
+              }
+            },
+            { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+            { provide: BYMAX_AUTH_HOOKS, useFactory: () => null }
+          ] as never
+        })
+      ],
+      providers: [Seeder]
+    })
+    class Host {}
+
+    const moduleRef = await Test.createTestingModule({ imports: [Host] }).compile()
+    await moduleRef.init()
+
+    expect(seen).toBeNull()
     await moduleRef.close()
   })
 })
