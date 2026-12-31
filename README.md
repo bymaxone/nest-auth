@@ -1006,8 +1006,9 @@ available the script still refreshes under the lock and only loses the skip.
   after it gets none; the same holds with a window below 3 seconds or without `localStorage`. Two
   cases are known to remain, and both make three presentations of one cookie: the holder is closed,
   the next holder is slow, and an extra presentation follows; or the holder's request and the extra
-  presentation are both refused and the holder's tab is closed, so the next holder presents once
-  more. The extra presentation also uses the one more presentation the window allows.
+  presentation both fail (a refusal or a network error), and the plain request that follows
+  presents the cookie a third time: the holder's own, or the next holder's when that tab was
+  closed. The extra presentation also uses the one more presentation the window allows.
 - A refresh that never answers keeps the holder on the blank page with no deadline: the script's
   request has no timeout of its own, so the browser's or the server's decides. The tabs queued
   behind it leave after the extra presentation succeeds, and otherwise stay until it is decided.
