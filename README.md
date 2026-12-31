@@ -932,7 +932,8 @@ ends the session. Turn the option on to order them:
 ```typescript
 export const GET = createSilentRefreshHandler({
   // ...the options above
-  serializeTabRefresh: true
+  // The `jwt.refreshGraceWindowSeconds` the NestJS server runs with (0 to 300; default 30).
+  serializeTabRefresh: { graceWindowSeconds: 30 }
 })
 ```
 
@@ -942,7 +943,7 @@ static script from the same route (`GET /api/auth/silent-refresh?script=refresh-
 no route to mount), which takes the Web Lock the client takes, refreshes through the client refresh
 route (`POST /api/auth/client-refresh`) while it holds the lock, and then goes to the destination.
 Each restored tab waits for the lock and then sends the cookie the previous one received. A tab
-that finds another tab's successful refresh, made after this page started,
+that finds another tab's successful refresh, made after this script started,
 skips its own; a success time from before this page started never causes a skip. One recorded
 after it, by a tab that then logged out, can: the destination answers for the missing session as
 usual. The skip record is kept per refresh endpoint. Any other request, including every `fetch`, an
@@ -963,13 +964,25 @@ While it waits the page is blank, apart from its title, "Restoring your session"
   to `'self'`, and a nonce or hash does not help when the host's policy is stacked on it. Without
   it the page cannot run its script and leaves by the fallback below.
 
-**Bounds and fallbacks.** The script waits for the lock without a bound and presents nothing while
-it waits: a waiter that gave up and presented the cookie again would present one the holder's
-refresh has already consumed. For the same reason the refresh request is never aborted. When the
+**The extra presentation.** The server accepts one more presentation of a consumed token inside its
+grace window, so a holder whose request is still undecided (its answer was lost, or the server is
+slow) must not leave the queue behind it until the window has run out. While the holder's request
+is undecided, one waiting tab presents the same cookie once more, from a third of the window
+(at least 1.5 seconds, at most 10) after the holder started, until the later of the window minus 2
+seconds and two thirds of the window; a tab that arrives after the first moment and inside the
+span presents at once. A success leaves every tab, the holder included. A refusal leaves nobody
+presenting for that attempt, and no tab presents while that request is in flight: a tab granted the
+lock, and a tab on its way to the plain handler, first wait for it. A window below 3 seconds, a
+value that is not an integer, and a browser with no usable `localStorage` get no extra
+presentation; the tabs then queue without a bound.
+
+**Bounds and fallbacks.** The script waits for the lock without a bound: a waiter that gave up and
+presented the cookie again would present one the holder's refresh has already consumed. For the
+same reason the refresh request is never aborted. When the
 refresh is refused, redirected or fails with a network error, the tab goes to the plain handler
 (`?plain=1`) once and keeps the lock until it has navigated, or for 60 seconds when its document is
-never replaced (a destination that answers `204`), so no other tab refreshes while that request is
-still being decided. The page also carries a 60-second `<meta http-equiv="refresh">` to that same
+never replaced (a destination that answers `204`), so a waiting tab does not present a cookie that
+request was still deciding about. The page also carries a 60-second `<meta http-equiv="refresh">` to that same
 handler, and a `<noscript>` one that fires at once. The script cancels the 60-second one as its
 first act, with `window.stop()`, `document.open()` and `document.close()` (neither of the first two
 cancels it in every engine alone), so the 60 seconds apply only when the script does not run: with
@@ -985,9 +998,18 @@ available the script still refreshes under the lock and only loses the skip.
 - It orders the tabs that take the lock, and the lock is the client's: a tab with the page open is
   ordered against a restored one only if its client uses the same refresh URL. A live client tab
   may hold the lock for up to its own timeout (30 seconds by default), and the page waits for it.
-- A refresh that never answers keeps the holder and the tabs queued behind it on the blank page,
-  with no deadline: the script's request has no timeout of its own, so the browser's or the
-  server's decides, as a redirect that hangs would with the option off.
+- The extra presentation can cost a session the plain lock would have kept: when the server holds
+  the first request longer than the grace window before it rotates the token, the extra one
+  is read first and the held one is then a replay. It cannot happen in the last 2 seconds of the
+  window, with a window below 3 seconds, or without `localStorage`, where there is no extra
+  presentation. One case is known to remain: the holder is closed, the next holder is slow, and an
+  extra presentation follows, which makes three presentations of one cookie. The extra presentation
+  also uses the one more presentation the window allows.
+- A refresh that never answers keeps the holder on the blank page with no deadline: the script's
+  request has no timeout of its own, so the browser's or the server's decides. The tabs queued
+  behind it leave after the extra presentation succeeds, and otherwise stay until it is decided.
+- A host rate limit on `silent-refresh` counts the page, the script and the plain request of one
+  navigation separately.
 - A script request that connects and never answers keeps the browser's load event from firing, and
   the page's deadline does not run until it does; `async` does not change that (Chrome 158). The
   browser's own network timeout then decides when the page gives up. A script that is blocked by

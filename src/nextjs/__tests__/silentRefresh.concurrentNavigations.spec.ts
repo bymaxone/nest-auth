@@ -56,7 +56,7 @@ describe('createSilentRefreshHandler — navigations that present one cookie tog
       apiBase: 'https://api.example.com',
       loginPath: '/login',
       cookieNames: { access: 'access_token', refresh: 'refresh_token', hasSession: 'has_session' },
-      serializeTabRefresh: true
+      serializeTabRefresh: { graceWindowSeconds: 30 }
     })
     const navigate = (): ReturnType<typeof handler> =>
       handler(

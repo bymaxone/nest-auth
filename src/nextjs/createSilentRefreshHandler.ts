@@ -28,9 +28,10 @@
  *   - **Legacy runtime support.** `getSetCookieHeaders` transparently
  *     falls back to parsing a single comma-joined `Set-Cookie`
  *     header on Node < 18.14.
- *   - **CDN cache poisoning.** Every response sets
+ *   - **CDN cache poisoning.** Every redirect, and the page and the
+ *     script served with `serializeTabRefresh`, set
  *     `Cache-Control: no-store, no-cache` so intermediate caches
- *     cannot replay a stale redirect.
+ *     cannot replay a stale answer.
  *   - **Empty refresh response.** A 2xx response with no `Set-Cookie`
  *     header is treated as a failure; otherwise the proxy would
  *     redirect back into an identical refresh attempt, producing a
@@ -38,9 +39,12 @@
  *
  * Consumer obligations documented in the factory JSDoc below:
  *
- *   - **Rate limiting.** The handler makes one upstream `POST` per
- *     inbound `GET`. Apply route-level rate limiting in the consumer
- *     app to prevent DoS amplification.
+ *   - **Rate limiting.** A redirect makes one upstream `POST` per
+ *     inbound `GET`; a page served with `serializeTabRefresh` makes
+ *     none itself. Apply route-level rate limiting in the consumer
+ *     app to prevent DoS amplification. With the option on, a limit
+ *     on this route counts the page, the script and the plain request
+ *     of one navigation separately.
  *   - **Host-header trust.** No longer an obligation for this
  *     handler's redirects: the `Location` it emits is relative, so
  *     the browser resolves it against the URL it actually requested
@@ -157,18 +161,28 @@ export interface SilentRefreshHandlerConfig {
    * send each of them here with no page script running, so nothing orders their refreshes: the server
    * accepts one more presentation of a consumed token inside its grace window, and the third and
    * later ones are read as a replay. With the page, the tabs queue on one lock and each sends the
-   * cookie the previous one received; a waiting tab presents nothing.
+   * cookie the previous one received. While the tab that holds the lock is still undecided, one
+   * waiting tab presents the same cookie once more inside the grace window, so a lost answer does
+   * not leave the queue behind it until the window has run out.
    *
    * Requires the host's `Content-Security-Policy` to allow scripts from `'self'` (the script is
    * served by this same route, as `?script=refresh-lock`) and the client refresh route to be
    * mounted at {@link clientRefreshPath}, and `connect-src` to allow `'self'`, because the page
    * calls `fetch`. A request that is not a document navigation, a browser without Web Locks, a
    * blocked script and a refresh that is refused or fails all end at the plain redirect, once. The
-   * page's 60-second deadline applies only when the script does not run. A refresh that never
-   * answers keeps the tab and the tabs queued behind it on the page, as a hung redirect would with
-   * the option off; see the README.
+   * page's 60-second deadline applies only when the script does not run. The extra presentation
+   * can lose a session the plain lock would have kept, when the server holds the first request
+   * longer than the grace window before rotating it; see the README.
    */
-  readonly serializeTabRefresh?: boolean
+  readonly serializeTabRefresh?: {
+    /**
+     * The `jwt.refreshGraceWindowSeconds` the NestJS server runs with (integer, 0 to 300; the
+     * server's default is 30), required: construction throws for anything else. The page uses it
+     * to decide when one waiting tab may present the cookie a second time, inside the window;
+     * below 3 seconds, or with no usable `localStorage`, it never does.
+     */
+    readonly graceWindowSeconds: number
+  }
 
   /**
    * Path of the client refresh route, the endpoint whose lock the client takes. Only read when
@@ -250,8 +264,7 @@ export function createSilentRefreshHandler(
     assertSafeCookieDomain(config.cookieDomain, 'createSilentRefreshHandler', 'cookieDomain')
   }
   const refreshUrl = buildRefreshUrl(config.apiBase, config.refreshPath)
-  const lockedPage =
-    config.serializeTabRefresh === true ? makeLockedPage(config.clientRefreshPath) : undefined
+  const lockedPage = makeLockedPage(config.clientRefreshPath, config.serializeTabRefresh)
 
   return async function silentRefreshHandler(request: NextRequest): Promise<NextResponse> {
     // Refused before anything else, because every exit from this handler that is not a success
@@ -363,6 +376,9 @@ export function resolveSafeDestination(
   }
 
   if (resolved.origin !== origin) return loginPath
+  // A dot segment can leave a path that starts with `//` (`/.//evil.example` normalises to
+  // `//evil.example`), which a browser reads as a protocol-relative URL.
+  if (resolved.pathname.startsWith('//')) return loginPath
   // Return the relative form — `pathname + search + hash`. The handler now emits it through
   // `redirectToPath` and never rebuilds an absolute URL, so this is the shape the `Location`
   // carries verbatim; keeping the origin out of the returned value also means a caller that

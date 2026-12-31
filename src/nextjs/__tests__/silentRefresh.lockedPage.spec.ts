@@ -3,13 +3,12 @@
  * served script does when it runs. The script is executed (as served, and minified), not read.
  */
 
-import vm from 'node:vm'
-
 import { transformSync } from 'esbuild'
 
 import { refreshLockName } from '../../client/refreshLock'
 import { createSilentRefreshHandler } from '..'
-import { LOCK_SCRIPT, PAGE_DEADLINE_SECONDS, PAGE_TITLE } from '../internal/refreshLockPage'
+import { LOCK_SCRIPT, PAGE_TITLE } from '../internal/refreshLockPage'
+import { DEADLINE_MS, ENGINES, Origin } from './_lockHarness'
 import { makeMockRequest } from './_testHelpers'
 
 const BASE = {
@@ -35,17 +34,17 @@ function call(
 }
 
 describe('locked page — what the route answers', () => {
-  const on = createSilentRefreshHandler({ ...BASE, serializeTabRefresh: true })
+  const on = createSilentRefreshHandler({
+    ...BASE,
+    serializeTabRefresh: { graceWindowSeconds: 30 }
+  })
   const off = createSilentRefreshHandler({ ...BASE })
 
   it('answers every request with the plain redirect when the option is off', async () => {
-    const withOption = createSilentRefreshHandler({ ...BASE, serializeTabRefresh: false })
-    for (const handler of [off, withOption]) {
-      const res = await call(handler, '?redirect=/dashboard&script=refresh-lock&plain=1')
-      expect(res.status).toBe(307)
-      expect(res.headers.get('content-type')).toBeNull()
-      expect(res.headers.get('location')).toMatch(/^\/login\?reason=expired$/)
-    }
+    const res = await call(off, '?redirect=/dashboard&script=refresh-lock&plain=1')
+    expect(res.status).toBe(307)
+    expect(res.headers.get('content-type')).toBeNull()
+    expect(res.headers.get('location')).toMatch(/^\/login\?reason=expired$/)
   })
 
   it('serves an HTML page only for a document navigation', async () => {
@@ -56,6 +55,7 @@ describe('locked page — what the route answers', () => {
     const html = await res.text()
     expect(html).toContain('data-destination="/dashboard"')
     expect(html).toContain('data-endpoint="/api/auth/client-refresh"')
+    expect(html).toContain('data-grace="30"')
     expect(html).toContain('<script async src="?script=refresh-lock"')
   })
 
@@ -136,7 +136,11 @@ describe('locked page — what the route answers', () => {
   it('rejects an unsafe clientRefreshPath when the handler is built', () => {
     for (const clientRefreshPath of ['//evil', 'api/x', '/a\\b']) {
       expect(() =>
-        createSilentRefreshHandler({ ...BASE, serializeTabRefresh: true, clientRefreshPath })
+        createSilentRefreshHandler({
+          ...BASE,
+          serializeTabRefresh: { graceWindowSeconds: 30 },
+          clientRefreshPath
+        })
       ).toThrow(/clientRefreshPath/)
     }
   })
@@ -149,267 +153,6 @@ describe('locked page — what the route answers', () => {
 // ---------------------------------------------------------------------------------------------
 // Executing the script
 // ---------------------------------------------------------------------------------------------
-
-interface Tab {
-  readonly replaced: string[]
-  readonly requested: string[]
-  /** The title the document shows. */
-  title(): string
-  run(): void
-}
-
-type Engine = 'chromium' | 'firefox' | 'webkit'
-
-/**
- * Whether the calls the script made cancel a pending `<meta http-equiv=refresh>`, as measured with
- * a stand-in page with the same markup: Chromium 148 cancels on `window.stop()` only, Firefox 150.0.2
- * on either call, and WebKit 26.4 (Playwright build) on `document.open()` only.
- */
-function cancelsDeadline(engine: Engine, calls: readonly string[]): boolean {
-  if (engine === 'chromium') return calls.includes('stop')
-  if (engine === 'firefox') return calls.includes('stop') || calls.includes('open')
-  return calls.includes('open')
-}
-
-const ENGINES: readonly Engine[] = ['chromium', 'firefox', 'webkit']
-const DEADLINE_MS = PAGE_DEADLINE_SECONDS * 1000
-
-/**
- * The page's location. Locks are released when the document unloads: `navigationMs` after the
- * script asks to leave. A replaced document runs nothing more.
- */
-function fakeLocation(
-  hash: string,
-  replaced: string[],
-  navigationMs: number
-): {
-  location: { origin: string; pathname: string; hash: string; replace: (url: string) => void }
-  unloaded: Promise<void>
-} {
-  let unload!: () => void
-  let navigated = false
-  const unloaded = new Promise<void>((resolve) => (unload = resolve))
-  const location = {
-    origin: 'https://app.example.com',
-    pathname: '/api/auth/silent-refresh',
-    hash,
-    replace: (url: string): void => {
-      if (navigated) return
-      navigated = true
-      replaced.push(url)
-      globalThis.setTimeout(unload, navigationMs)
-    }
-  }
-  return { location, unloaded }
-}
-
-/**
- * The page's `<meta http-equiv=refresh>`: it leaves for the plain route when its time is up,
- * cutting off whatever is in flight. `called` clears the timer once the engine would cancel it.
- */
-function pageDeadline(engine: Engine): {
-  arm: (navigate: () => void) => void
-  called: (name: string) => void
-} {
-  let timer: ReturnType<typeof globalThis.setTimeout> | undefined
-  const calls: string[] = []
-  return {
-    arm: (navigate) => {
-      timer = globalThis.setTimeout(navigate, DEADLINE_MS)
-    },
-    called: (name) => {
-      calls.push(name)
-      if (cancelsDeadline(engine, calls) && timer !== undefined) {
-        globalThis.clearTimeout(timer)
-        timer = undefined
-      }
-    }
-  }
-}
-
-/**
- * The document of a page the script runs in. `open()` empties it: the title, the running
- * script's element and the base URL, so the script must have read the last two before then.
- */
-function fakeDocument(
-  attrs: Record<string, string>,
-  baseURI: string | undefined,
-  called: (name: string) => void
-): { document: Record<string, unknown>; title: () => string } {
-  let title = PAGE_TITLE
-  const document: Record<string, unknown> = {
-    currentScript: { getAttribute: (n: string) => attrs[n] ?? null },
-    baseURI: baseURI ?? 'https://app.example.com/api/auth/silent-refresh?redirect=/x',
-    open: (): void => {
-      called('open')
-      title = ''
-      document['currentScript'] = null
-      document['baseURI'] = undefined
-    },
-    close: (): void => called('close')
-  }
-  Object.defineProperty(document, 'title', {
-    get: () => title,
-    set: (v: string): void => {
-      title = v
-    }
-  })
-  return { document, title: () => title }
-}
-
-/** One origin: the Web Locks and the localStorage every tab of it shares. */
-class Origin {
-  readonly storage = new Map<string, string>()
-  storageThrows = false
-  private readonly held = new Map<string, Promise<void>>()
-  refreshStatus = 200
-  refreshes = 0
-  refreshDelay = 0
-  /** A middleware that redirects the refresh route to a login page that answers 200. */
-  redirectsToLogin = false
-  redirectModes: unknown[] = []
-  /** The `signal` each refresh request was given: none, when the request cannot be aborted. */
-  fetchSignals: unknown[] = []
-  /** Refresh requests cut off in flight because their document went away. */
-  aborted = 0
-
-  /** A lock held by something else (a live client tab) until the test lets it go. */
-  hold(name: string): () => void {
-    let release!: () => void
-    const mine = new Promise<void>((resolve) => (release = resolve))
-    this.held.set(
-      name,
-      (this.held.get(name) ?? Promise.resolve()).then(() => mine)
-    )
-    return release
-  }
-
-  readonly locks = {
-    request: async (name: string, callback: () => Promise<unknown>): Promise<unknown> => {
-      const previous = this.held.get(name) ?? Promise.resolve()
-      let release!: () => void
-      const mine = new Promise<void>((resolve) => (release = resolve))
-      this.held.set(
-        name,
-        previous.then(() => mine)
-      )
-      await previous
-      try {
-        return await callback()
-      } finally {
-        release()
-      }
-    }
-  }
-
-  readonly names: string[] = []
-
-  /** The Web Locks a tab sees: its lock is released when its document unloads. */
-  private locksApi(unloaded: Promise<void>): {
-    request(name: string, cb: () => Promise<unknown>): Promise<unknown>
-  } {
-    return {
-      request: (name, cb) => {
-        this.names.push(name)
-        return this.locks.request(name, () => Promise.race([cb(), unloaded]))
-      }
-    }
-  }
-
-  private localStorageApi(): {
-    getItem(key: string): string | null
-    setItem(key: string, value: string): void
-  } {
-    return {
-      getItem: (k: string) => {
-        if (this.storageThrows) throw new Error('denied')
-        return this.storage.get(k) ?? null
-      },
-      setItem: (k: string, v: string) => {
-        if (this.storageThrows) throw new Error('denied')
-        this.storage.set(k, v)
-      }
-    }
-  }
-
-  /** A refresh request: cut off when the document that sent it goes away before it answers. */
-  private fetchApi(
-    requested: string[],
-    unloaded: Promise<void>
-  ): (url: string, init: { signal?: AbortSignal; redirect?: unknown }) => Promise<{ ok: boolean }> {
-    return async (url: string, init: { signal?: AbortSignal; redirect?: unknown }) => {
-      requested.push(url)
-      this.refreshes += 1
-      this.redirectModes.push(init.redirect)
-      this.fetchSignals.push(init.signal)
-      let answered = false
-      await new Promise<void>((resolve, reject) => {
-        globalThis.setTimeout(() => {
-          answered = true
-          resolve()
-        }, this.refreshDelay)
-        void unloaded.then(() => {
-          if (answered) return
-          this.aborted += 1
-          reject(new TypeError('navigated away'))
-        })
-      })
-      if (this.redirectsToLogin) {
-        if (init.redirect === 'error') throw new TypeError('redirect')
-        return { ok: true }
-      }
-      return { ok: this.refreshStatus >= 200 && this.refreshStatus < 300 }
-    }
-  }
-
-  tab(options: {
-    baseURI?: string | undefined
-    endpoint?: string
-    destination?: string
-    script?: string
-    navigationMs?: number
-    hash?: string
-    engine?: Engine
-  }): Tab {
-    const replaced: string[] = []
-    const requested: string[] = []
-    const attrs: Record<string, string> = {
-      'data-destination': options.destination ?? '/dashboard',
-      'data-endpoint': options.endpoint ?? '/api/auth/client-refresh'
-    }
-    const nav = fakeLocation(options.hash ?? '', replaced, options.navigationMs ?? 0)
-    const location = nav.location
-    const unloaded = nav.unloaded
-    const deadline = pageDeadline(options.engine ?? 'chromium')
-    const called = deadline.called
-    const fake = fakeDocument(attrs, options.baseURI, called)
-    const document = fake.document
-    const context = vm.createContext({
-      document,
-      window: { stop: (): void => called('stop') },
-      navigator: { locks: this.locksApi(unloaded) },
-      location,
-      localStorage: this.localStorageApi(),
-      fetch: this.fetchApi(requested, unloaded),
-      URL,
-      Number,
-      Date,
-      encodeURIComponent,
-      setTimeout: (...args: Parameters<typeof setTimeout>) => globalThis.setTimeout(...args),
-      clearTimeout: (...args: Parameters<typeof clearTimeout>) => globalThis.clearTimeout(...args)
-    })
-    const plainTarget = `${location.pathname}?plain=1&redirect=${encodeURIComponent(options.destination ?? '/dashboard')}`
-    return {
-      replaced,
-      requested,
-      title: () => fake.title(),
-      run: () => {
-        deadline.arm(() => location.replace(plainTarget))
-        vm.runInContext(options.script ?? LOCK_SCRIPT, context)
-      }
-    }
-  }
-}
 
 /** The skip record of the default refresh endpoint: the key follows the lock name. */
 const SKIP_KEY = '@bymax-one/nest-auth:refreshed:https://app.example.com/api/auth/client-refresh'
@@ -433,7 +176,11 @@ describe.each([
       undefined
     ],
     ['an endpoint with a query', '/rpc?op=refresh', undefined],
-    ['a page with a base href', '/api/auth/client-refresh', 'https://app.example.com/sub/dir/page']
+    [
+      'a page whose base href is another origin',
+      '/api/auth/client-refresh',
+      'https://cdn.example.com/sub/dir/page'
+    ]
   ])('requests the lock the client names for %s', async (_name, endpoint, baseURI) => {
     const origin = new Origin()
     // The script takes a same-origin path only, so the absolute form is given to it as the path
@@ -694,7 +441,10 @@ describe('the served script — bounds', () => {
 
   it('sets the title again after the document is reopened', async () => {
     const html = await (
-      await call(createSilentRefreshHandler({ ...BASE, serializeTabRefresh: true }), '?redirect=/d')
+      await call(
+        createSilentRefreshHandler({ ...BASE, serializeTabRefresh: { graceWindowSeconds: 30 } }),
+        '?redirect=/d'
+      )
     ).text()
     const pageTitle = /<title>(.*?)<\/title>/.exec(html)?.[1]
     expect(pageTitle).toBe(PAGE_TITLE)
@@ -785,7 +535,10 @@ describe('the served script — bounds', () => {
 
   it('sets the page deadline to a minute for a script that never runs, and loads the script async', async () => {
     const html = await (
-      await call(createSilentRefreshHandler({ ...BASE, serializeTabRefresh: true }), '?redirect=/d')
+      await call(
+        createSilentRefreshHandler({ ...BASE, serializeTabRefresh: { graceWindowSeconds: 30 } }),
+        '?redirect=/d'
+      )
     ).text()
     const seconds = Number(
       /http-equiv="refresh" content="(\d+);url=/.exec(

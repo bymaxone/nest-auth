@@ -1,0 +1,332 @@
+/**
+ * @fileoverview The browser the served refresh-lock script runs against: tabs of one origin that
+ * share Web Locks and localStorage (with `storage` events to the other tabs), a refresh endpoint
+ * the test scripts, and the page deadline of each engine. Test support only.
+ */
+
+import vm from 'node:vm'
+
+import { LOCK_SCRIPT, PAGE_DEADLINE_SECONDS, PAGE_TITLE } from '../internal/refreshLockPage'
+
+export interface Tab {
+  readonly replaced: string[]
+  readonly requested: string[]
+  /** The title the document shows. */
+  title(): string
+  run(): void
+  /** The user closes the tab: its locks go, its timers and listeners stop, its requests are cut. */
+  close(): void
+}
+
+export type Engine = 'chromium' | 'firefox' | 'webkit'
+
+/**
+ * Whether the calls the script made cancel a pending `<meta http-equiv=refresh>`, as measured with
+ * a stand-in page with the same markup: Chromium 148 cancels on `window.stop()` only, Firefox 150.0.2
+ * on either call, and WebKit 26.4 (Playwright build) on `document.open()` only.
+ */
+function cancelsDeadline(engine: Engine, calls: readonly string[]): boolean {
+  if (engine === 'chromium') return calls.includes('stop')
+  if (engine === 'firefox') return calls.includes('stop') || calls.includes('open')
+  return calls.includes('open')
+}
+
+export const ENGINES: readonly Engine[] = ['chromium', 'firefox', 'webkit']
+export const DEADLINE_MS = PAGE_DEADLINE_SECONDS * 1000
+
+/**
+ * The page's location. Locks are released when the document unloads: `navigationMs` after the
+ * script asks to leave. A replaced document runs nothing more.
+ */
+function fakeLocation(
+  hash: string,
+  replaced: string[],
+  navigationMs: number
+): {
+  location: { origin: string; pathname: string; hash: string; replace: (url: string) => void }
+  unloaded: Promise<void>
+  unload: () => void
+} {
+  let unload!: () => void
+  let navigated = false
+  const unloaded = new Promise<void>((resolve) => (unload = resolve))
+  const location = {
+    origin: 'https://app.example.com',
+    pathname: '/api/auth/silent-refresh',
+    hash,
+    replace: (url: string): void => {
+      if (navigated) return
+      navigated = true
+      replaced.push(url)
+      globalThis.setTimeout(unload, navigationMs)
+    }
+  }
+  return { location, unloaded, unload }
+}
+
+/**
+ * The page's `<meta http-equiv=refresh>`: it leaves for the plain route when its time is up,
+ * cutting off whatever is in flight. `called` clears the timer once the engine would cancel it.
+ */
+function pageDeadline(engine: Engine): {
+  arm: (navigate: () => void) => void
+  called: (name: string) => void
+} {
+  let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+  const calls: string[] = []
+  return {
+    arm: (navigate): void => {
+      timer = globalThis.setTimeout(navigate, DEADLINE_MS)
+    },
+    called: (name): void => {
+      calls.push(name)
+      if (cancelsDeadline(engine, calls) && timer !== undefined) {
+        globalThis.clearTimeout(timer)
+        timer = undefined
+      }
+    }
+  }
+}
+
+/**
+ * The document of a page the script runs in. `open()` empties it: the title, the running
+ * script's element and the base URL, so the script must have read the last two before then.
+ */
+function fakeDocument(
+  attrs: Record<string, string>,
+  baseURI: string | undefined,
+  called: (name: string) => void
+): { document: Record<string, unknown>; title: () => string } {
+  let title = PAGE_TITLE
+  const document: Record<string, unknown> = {
+    currentScript: { getAttribute: (n: string) => attrs[n] ?? null },
+    baseURI: baseURI ?? 'https://app.example.com/api/auth/silent-refresh?redirect=/x',
+    open: (): void => {
+      called('open')
+      title = ''
+      document['currentScript'] = null
+      document['baseURI'] = undefined
+    },
+    close: (): void => called('close')
+  }
+  Object.defineProperty(document, 'title', {
+    get: () => title,
+    set: (v: string): void => {
+      title = v
+    }
+  })
+  return { document, title: () => title }
+}
+
+/** One origin: the Web Locks and the localStorage every tab of it shares. */
+export class Origin {
+  readonly storage = new Map<string, string>()
+  storageThrows = false
+  private readonly held = new Map<string, Promise<void>>()
+  refreshStatus = 200
+  refreshes = 0
+  refreshDelay = 0
+  /** A middleware that redirects the refresh route to a login page that answers 200. */
+  redirectsToLogin = false
+  redirectModes: unknown[] = []
+  /** The `signal` each refresh request was given: none, when the request cannot be aborted. */
+  fetchSignals: unknown[] = []
+  /** Refresh requests cut off in flight because their document went away. */
+  aborted = 0
+  /**
+   * What the next refresh requests do, in order, then the defaults above. `delay` is how long the
+   * answer takes (`Infinity`: it never comes) and `status` its HTTP status.
+   */
+  script: Array<{ delay: number; status: number }> = []
+  /** The time of each refresh request, in the order sent, with the tab that sent it. */
+  readonly sent: Array<{ at: number; tab: number }> = []
+  private readonly listeners = new Map<number, (event: { key: string | null }) => void>()
+  private readonly busy = new Map<string, number>()
+  private tabs = 0
+  /** How long a lock request that finds the lock free waits before it is granted. */
+  grantDelay = 0
+
+  readonly locks = {
+    request: async (
+      name: string,
+      options: { ifAvailable?: boolean },
+      callback: (lock: object | null) => Promise<unknown> | unknown
+    ): Promise<unknown> => {
+      if (options.ifAvailable === true && (this.busy.get(name) ?? 0) > 0) return callback(null)
+      this.busy.set(name, (this.busy.get(name) ?? 0) + 1)
+      if (options.ifAvailable === true && this.grantDelay > 0) {
+        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, this.grantDelay))
+      }
+      const previous = this.held.get(name) ?? Promise.resolve()
+      let release!: () => void
+      const mine = new Promise<void>((resolve) => (release = resolve))
+      this.held.set(
+        name,
+        previous.then(() => mine)
+      )
+      await previous
+      try {
+        return await callback({})
+      } finally {
+        this.busy.set(name, (this.busy.get(name) ?? 1) - 1)
+        release()
+      }
+    }
+  }
+
+  /** Takes a lock the way a tab that never closes would; the returned function releases it. */
+  hold(name: string): () => void {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    void this.locks.request(name, {}, () => gate)
+    return release
+  }
+
+  readonly names: string[] = []
+
+  /** The Web Locks a tab sees: its lock is released when its document unloads. */
+  private locksApi(unloaded: Promise<void>): {
+    request(name: string, a: unknown, b?: unknown): Promise<unknown>
+  } {
+    return {
+      request: (name, a, b): Promise<unknown> => {
+        this.names.push(name)
+        const options = typeof a === 'function' ? {} : (a as { ifAvailable?: boolean })
+        const cb = (typeof a === 'function' ? a : b) as (lock: object | null) => unknown
+        return this.locks.request(name, options, (lock) =>
+          lock === null ? cb(null) : Promise.race([cb(lock), unloaded])
+        )
+      }
+    }
+  }
+
+  private localStorageApi(tab: number): {
+    getItem(key: string): string | null
+    setItem(key: string, value: string): void
+    removeItem(key: string): void
+  } {
+    const announce = (key: string): void => {
+      for (const [id, listener] of this.listeners) {
+        if (id !== tab) queueMicrotask(() => listener({ key }))
+      }
+    }
+    return {
+      getItem: (k: string): string | null => {
+        if (this.storageThrows) throw new Error('denied')
+        return this.storage.get(k) ?? null
+      },
+      setItem: (k: string, v: string): void => {
+        if (this.storageThrows) throw new Error('denied')
+        this.storage.set(k, v)
+        announce(k)
+      },
+      removeItem: (k: string): void => {
+        if (this.storageThrows) throw new Error('denied')
+        this.storage.delete(k)
+        announce(k)
+      }
+    }
+  }
+
+  /** A refresh request: cut off when the document that sent it goes away before it answers. */
+  private fetchApi(
+    requested: string[],
+    unloaded: Promise<void>,
+    tab: number
+  ): (url: string, init: { signal?: AbortSignal; redirect?: unknown }) => Promise<{ ok: boolean }> {
+    return async (url: string, init: { signal?: AbortSignal; redirect?: unknown }) => {
+      requested.push(url)
+      this.refreshes += 1
+      this.redirectModes.push(init.redirect)
+      this.fetchSignals.push(init.signal)
+      this.sent.push({ at: Date.now(), tab })
+      const step = this.script.shift() ?? { delay: this.refreshDelay, status: this.refreshStatus }
+      let answered = false
+      await new Promise<void>((resolve) => {
+        if (step.delay !== Infinity) {
+          globalThis.setTimeout(() => {
+            answered = true
+            resolve()
+          }, step.delay)
+        }
+        // A document that went away runs nothing more: its request never settles for it.
+        void unloaded.then(() => {
+          if (answered) return
+          this.aborted += 1
+        })
+      })
+      if (this.redirectsToLogin) {
+        if (init.redirect === 'error') throw new TypeError('redirect')
+        return { ok: true }
+      }
+      return { ok: step.status >= 200 && step.status < 300 }
+    }
+  }
+
+  tab(options: {
+    baseURI?: string | undefined
+    endpoint?: string
+    destination?: string
+    script?: string
+    navigationMs?: number
+    hash?: string
+    engine?: Engine
+    /** The server's grace window the page was told; 0 (no extra presentation) by default. */
+    grace?: number
+  }): Tab {
+    const id = (this.tabs += 1)
+    const replaced: string[] = []
+    const requested: string[] = []
+    const attrs: Record<string, string> = {
+      'data-destination': options.destination ?? '/dashboard',
+      'data-endpoint': options.endpoint ?? '/api/auth/client-refresh',
+      'data-grace': String(options.grace ?? 0)
+    }
+    const nav = fakeLocation(options.hash ?? '', replaced, options.navigationMs ?? 0)
+    const location = nav.location
+    const unloaded = nav.unloaded
+    const deadline = pageDeadline(options.engine ?? 'chromium')
+    const called = deadline.called
+    const fake = fakeDocument(attrs, options.baseURI, called)
+    const document = fake.document
+    const closed = { value: false }
+    const context = vm.createContext({
+      document,
+      window: { stop: (): void => called('stop') },
+      navigator: { locks: this.locksApi(unloaded) },
+      location,
+      localStorage: this.localStorageApi(id),
+      fetch: this.fetchApi(requested, unloaded, id),
+      addEventListener: (type: string, listener: (event: { key: string | null }) => void): void => {
+        if (type === 'storage') {
+          this.listeners.set(id, (event) => {
+            if (!closed.value) listener(event)
+          })
+        }
+      },
+      URL,
+      Number,
+      Date,
+      encodeURIComponent,
+      setTimeout: (fn: () => void, ms?: number) =>
+        globalThis.setTimeout(() => {
+          if (!closed.value) fn()
+        }, ms),
+      clearTimeout: (...args: Parameters<typeof clearTimeout>) => globalThis.clearTimeout(...args)
+    })
+    const plainTarget = `${location.pathname}?plain=1&redirect=${encodeURIComponent(options.destination ?? '/dashboard')}`
+    return {
+      replaced,
+      requested,
+      title: () => fake.title(),
+      close: (): void => {
+        closed.value = true
+        nav.unload()
+      },
+      run: (): void => {
+        deadline.arm(() => location.replace(plainTarget))
+        vm.runInContext(options.script ?? LOCK_SCRIPT, context)
+      }
+    }
+  }
+}
