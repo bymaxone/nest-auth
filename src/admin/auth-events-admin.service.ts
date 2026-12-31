@@ -1,6 +1,7 @@
 /**
  * @fileoverview The read side of the authentication event log for an operator console: the events of one tenant or, for a
- * platform actor, of several, newest first, through the host's event repository.
+ * platform actor, of several, newest first, and the counts of them by reason and by address, through the host's event
+ * repository.
  *
  * It registers no controller and no guard. Every read takes the caller as an actor from the host's own verified token, is
  * audited through `onAdminAction` before the store is asked, and returns no address: the view carries the network of the
@@ -119,9 +120,9 @@ type Projector<View extends AuthEventView> = (
 /**
  * Reads the authentication event log for an operator console.
  *
- * A dashboard actor reads only their own tenant and a platform actor reads any; the system caller is refused. Each page is
- * its own read and its own `onAdminAction` pair (`auth.events.read`), so a host with no `onAdminAction` hook gets
- * `503 auth.audit_unavailable` and the store is not asked. The e-mail address is returned in full, so the host's controller
+ * A dashboard actor reads only their own tenant and a platform actor reads any; the system caller is refused. Each page of
+ * a list and each count is its own read and its own `onAdminAction` pair (`auth.events.read`), so a host with no
+ * `onAdminAction` hook gets `503 auth.audit_unavailable` and the store is not asked. The e-mail address is returned in full, so the host's controller
  * must not log what these methods return.
  */
 @Injectable()
@@ -221,10 +222,12 @@ export class AuthEventsAdminService {
   /**
    * Counts the events of one tenant by type and reason.
    *
-   * @param params - The tenant, the window and, optionally, the types.
-   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor.
+   * @param params - The tenant (`''` for the platform plane), the window and, optionally, the types.
+   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor; the platform plane (`''`) takes a
+   *   platform actor alone.
    * @returns One row for each type and reason that has events.
-   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEvents}.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEvents}, except that `tenantId: ''` is the platform
+   *   plane and answers `403 auth.forbidden` to a dashboard actor and to the system caller.
    */
   async countByReason(
     params: CountAuthEventsInput,
@@ -258,10 +261,13 @@ export class AuthEventsAdminService {
    * Counts the events of one tenant by address, the busiest first. The address is never returned: each row carries its
    * network and a handle. `isComplete` is `false` when the store held more addresses than `topN`.
    *
-   * @param params - The tenant, the window, the types (default `login_failed` and `lockout`) and `topN` (1 to 50, default 10).
-   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor.
+   * @param params - The tenant (`''` for the platform plane), the window, the types (default `login_failed` and `lockout`)
+   *   and `topN` (1 to 50, default 10).
+   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor; the platform plane (`''`) takes a
+   *   platform actor alone.
    * @returns The busiest addresses.
-   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEvents}.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEvents}, except that `tenantId: ''` is the platform
+   *   plane and answers `403 auth.forbidden` to a dashboard actor and to the system caller.
    */
   async countByIp(
     params: CountAuthEventsByIpInput,

@@ -1,7 +1,7 @@
 /**
- * @fileoverview The count by address over a store that breaks the `topN` rule: the service asks for one address more than
- * it shows, cuts the answer itself and says whether the list is complete, so a store that returns too many or too few
- * addresses still gives the caller a list of the right length.
+ * @fileoverview The count by address over a store that breaks the `topN` rule by returning more addresses than it was asked
+ * for: the service asks for one address more than it shows, cuts the answer itself and says whether the list is complete,
+ * so the caller still gets a list of the right length.
  *
  * @layer Test
  */

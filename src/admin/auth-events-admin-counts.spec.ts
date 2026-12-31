@@ -150,40 +150,33 @@ describe('AuthEventsAdminService counts', () => {
   })
 
   describe('bounds', () => {
-    const bad: [string, () => Promise<unknown>][] = [
-      ['an empty window', () => rig().service.countByReason({ ...QUERY, to: QUERY.from }, MEMBER)],
-      ['topN 0', () => rig().service.countByIp({ ...QUERY, topN: 0 }, MEMBER)],
-      ['topN 51', () => rig().service.countByIp({ ...QUERY, topN: 51 }, MEMBER)],
-      [
-        'an unknown type',
-        () => rig().service.countByReason({ ...QUERY, types: ['x' as never] }, MEMBER)
-      ],
-      [
-        'an unknown key',
-        () => rig().service.countByReason({ ...QUERY, limit: 5 } as never, MEMBER)
-      ],
-      ['no tenant', () => rig().service.countByReason({ ...WINDOW } as never, MEMBER)],
-      [
-        'a null tenant',
-        () => rig().service.countByIp({ ...QUERY, tenantId: null } as never, PLATFORM)
-      ],
+    type Service = ReturnType<typeof rig>['service']
+    const bad: [string, (service: Service) => Promise<unknown>][] = [
+      ['an empty window', (s) => s.countByReason({ ...QUERY, to: QUERY.from }, MEMBER)],
+      ['topN 0', (s) => s.countByIp({ ...QUERY, topN: 0 }, MEMBER)],
+      ['topN 51', (s) => s.countByIp({ ...QUERY, topN: 51 }, MEMBER)],
+      ['an unknown type', (s) => s.countByReason({ ...QUERY, types: ['x' as never] }, MEMBER)],
+      ['an unknown key', (s) => s.countByReason({ ...QUERY, limit: 5 } as never, MEMBER)],
+      ['no tenant', (s) => s.countByReason({ ...WINDOW } as never, MEMBER)],
+      ['a null tenant', (s) => s.countByIp({ ...QUERY, tenantId: null } as never, PLATFORM)],
       [
         'a tenant that is not text',
-        () => rig().service.countByReason({ ...QUERY, tenantId: 7 } as never, PLATFORM)
+        (s) => s.countByReason({ ...QUERY, tenantId: 7 } as never, PLATFORM)
       ]
     ]
 
-    it.each(bad)('refuses %s with 400 before the store or the audit hook', async (_name, call) => {
-      expect((await refusal(call())).code).toBe('auth.validation')
-    })
-
-    it('asks neither the store nor the audit hook for a refused bound', async () => {
-      const r = rig()
-      await refusal(r.service.countByIp({ ...QUERY, topN: 51 }, MEMBER))
-      await refusal(r.service.countByReason({ ...WINDOW } as never, PLATFORM))
-      expect(r.counted).toEqual([])
-      expect(r.seen).toEqual([])
-    })
+    it.each(bad)(
+      'refuses %s with 400 and asks neither the store nor the audit hook',
+      async (_name, call) => {
+        const r = rig()
+        expect(await refusal(call(r.service))).toMatchObject({
+          status: 400,
+          code: 'auth.validation'
+        })
+        expect(r.counted).toEqual([])
+        expect(r.seen).toEqual([])
+      }
+    )
   })
 
   describe('who may count', () => {
@@ -210,6 +203,43 @@ describe('AuthEventsAdminService counts', () => {
         expect((await refusal(r.service.countByIpAcrossTenants(WINDOW, actor))).status).toBe(403)
       }
       expect(r.counted).toEqual([])
+    })
+
+    it.each([
+      ['a dashboard actor', MEMBER],
+      ['the system caller', SYSTEM]
+    ])(
+      'refuses %s on the platform plane before the store and the audit hook',
+      async (_n, actor) => {
+        for (const call of [
+          (r: ReturnType<typeof rig>) => r.service.countByReason({ ...QUERY, tenantId: '' }, actor),
+          (r: ReturnType<typeof rig>) => r.service.countByIp({ ...QUERY, tenantId: '' }, actor)
+        ]) {
+          const r = rig()
+          expect(await refusal(call(r))).toMatchObject({ status: 403, code: 'auth.forbidden' })
+          expect(r.counted).toEqual([])
+          expect(r.seen).toEqual([])
+        }
+      }
+    )
+
+    it('lets a platform actor count the platform plane by address, and audits it as the plane', async () => {
+      const r = rig()
+      await r.service.countByIp({ ...QUERY, tenantId: '', topN: 2 }, PLATFORM)
+      expect(r.counted).toEqual([
+        {
+          from: QUERY.from,
+          to: QUERY.to,
+          tenantId: '',
+          types: ['login_failed', 'lockout'],
+          topN: 3
+        }
+      ])
+      expect(r.seen[0]).toMatchObject({
+        action: 'auth.events.read',
+        target: { type: 'auth_events', tenantId: '' },
+        details: { scope: 'tenant', tenantCount: 1 }
+      })
     })
 
     it('lets a platform actor count any tenant', async () => {

@@ -118,7 +118,10 @@ export interface ListAuthEventsAcrossTenantsInput extends Omit<ListAuthEventsInp
  * The parameters of a count of one tenant's events. The window is bound as in {@link ListAuthEventsInput}.
  */
 export interface CountAuthEventsInput {
-  /** The tenant to count. A dashboard actor may count only their own. */
+  /**
+   * The tenant to count. A dashboard actor may count only their own. `''` is the platform plane, which no tenant owns, and
+   * only a platform actor may count it.
+   */
   tenantId: string
   /** The first instant, inclusive: an ISO-8601 string with a `Z` offset. */
   from: string
