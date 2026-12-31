@@ -3233,7 +3233,7 @@ it here to keep its session.
 
 **Create a password for an account that has none.** An account that signed up through a provider
 holds no password. `POST /password/set` gives it one: the caller holds a live session whose sign-in
-is recent (the same `dashboard` re-authentication the other sensitive routes ask for), and the
+is recent, and the
 route answers `204`. The account view of every sign-in, refresh and `GET /me` carries
 `hasPassword`, so a client knows which form to show. An account that already has a password
 answers `409 auth.password_already_set` before the re-authentication is asked, and the stored hash
