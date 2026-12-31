@@ -14,6 +14,7 @@ import {
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { underDeadline } from '../utils/request-deadline'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const redis = {
   get: jest.fn().mockResolvedValue(null),
@@ -50,7 +51,7 @@ describe('SessionService.createSession under a request deadline', () => {
         { provide: AuthRedisService, useValue: redis },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: GUARDED_USER_REPOSITORY, useValue: { findById: jest.fn() } },
-        { provide: BYMAX_AUTH_HOOKS, useValue: hooks }
+        hooksRefProvider(hooks)
       ]
     }).compile()
     service = module.get(SessionService)
@@ -118,7 +119,7 @@ describe('SessionService.createSession under a request deadline', () => {
           useValue: { ...options, sessions: { ...options.sessions, maxSessionsResolver: resolver } }
         },
         { provide: GUARDED_USER_REPOSITORY, useValue: { findById: jest.fn(async () => ({})) } },
-        { provide: BYMAX_AUTH_HOOKS, useValue: hooks }
+        hooksRefProvider(hooks)
       ]
     }).compile()
     redis.smembers.mockResolvedValueOnce(['rt:a', 'rt:b', 'rt:c'])

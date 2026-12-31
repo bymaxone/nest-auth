@@ -38,6 +38,7 @@ import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TenantGateService } from './tenant-gate.service'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const REQUEST = {
   ip: '1.2.3.4',
@@ -118,7 +119,7 @@ async function buildService(
       },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmail },
-      { provide: BYMAX_AUTH_HOOKS, useValue: null },
+      hooksRefProvider(null),
       { provide: OtpService, useValue: mockOtp },
       { provide: PasswordService, useValue: mockPasswords },
       { provide: AuthRedisService, useValue: mockRedis },

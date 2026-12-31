@@ -35,6 +35,7 @@ import {
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
 import type { TenantGateService } from '../services/tenant-gate.service'
 import { ApiKeyGuard } from './api-key.guard'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 type Mode = 'observe' | 'enforce'
 
@@ -83,11 +84,11 @@ function build(
     new Reflector(),
     verifier,
     options,
-    {
+    hooksRefOf({
       onApiKeyRequest: (event) => {
         events.push(event)
       }
-    },
+    }),
     gate
   )
   return { guard, events }

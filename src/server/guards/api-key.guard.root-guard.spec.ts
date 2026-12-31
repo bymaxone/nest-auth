@@ -23,6 +23,7 @@ import {
 } from '../services/__tests__/api-key-fixtures'
 import { assertRootIsStandard, isRefusal } from '../utils/object-prototype-guard'
 import { ApiKeyGuard } from './api-key.guard'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 // The test's own copies: the windows below replace built-ins, so nothing inside one may call a live one.
 const define = Object.defineProperty
@@ -88,7 +89,7 @@ describe('ApiKeyGuard while a built-in is replaced', () => {
       options,
       lastUsed as never
     )
-    return new ApiKeyGuard(new Reflector(), verifier, options, hooks)
+    return new ApiKeyGuard(new Reflector(), verifier, options, hooksRefOf(hooks))
   }
   const repository = (): MemoryApiKeyRepository => new MemoryApiKeyRepository([makeRow()])
   const audit: IAuthHooks = { onApiKeyRequest: async (): Promise<void> => undefined }
@@ -247,7 +248,7 @@ describe('ApiKeyGuard while a built-in is replaced', () => {
       new Reflector(),
       verifier as never,
       makeOptions({ auditMode: 'required' }),
-      hooks
+      hooksRefOf(hooks)
     )
     let result: number | true | undefined
     try {
@@ -285,7 +286,7 @@ describe('ApiKeyGuard while a built-in is replaced', () => {
       new Reflector(),
       verifier as never,
       makeOptions({ auditMode: 'required' }),
-      hooks
+      hooksRefOf(hooks)
     )
     let thrown: unknown
     try {

@@ -19,6 +19,7 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const FAMILY = '0f8fad5b-d9cb-469f-a165-70867728950e'
 const OWNER = { userId: 'user-1', tenantId: 'tenant-1' as string | undefined }
@@ -107,7 +108,7 @@ const DASHBOARD: Plane = {
       options as never,
       {} as never,
       null,
-      null as never,
+      hooksRefOf(null),
       {} as never,
       TOKENS as never,
       {} as never,
@@ -142,7 +143,7 @@ const PLATFORM: Plane = {
       {} as never,
       redis as never,
       options as never,
-      (hooks ?? null) as never,
+      hooksRefOf(hooks ?? null),
       events
     )
     return () => service.logout('access', 'raw-refresh')

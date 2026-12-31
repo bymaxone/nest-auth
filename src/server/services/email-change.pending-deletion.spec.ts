@@ -21,6 +21,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { BruteForceService } from './brute-force.service'
 import { EmailChangeService } from './email-change.service'
 import { PasswordService } from './password.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const PASSWORD_HASH = 'scrypt:salt:hash'
 const USER = {
@@ -56,6 +57,7 @@ describe('EmailChangeService.confirmChange for an account pending deletion', () 
     redis.eval.mockResolvedValue(1)
     const module = await Test.createTestingModule({
       providers: [
+        hooksRefProvider(null),
         EmailChangeService,
         {
           provide: BYMAX_AUTH_OPTIONS,

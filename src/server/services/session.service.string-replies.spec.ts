@@ -13,6 +13,7 @@ import {
 } from '../bymax-auth.constants'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 describe('SessionService.revokeSession over string replies', () => {
   // Scenario: the client answers the script's `1` as a string. Expected: the revocation is
@@ -32,7 +33,7 @@ describe('SessionService.revokeSession over string replies', () => {
           useValue: { hmacKey: 'test-hmac-key', sessions: {}, jwt: {} }
         },
         { provide: GUARDED_USER_REPOSITORY, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: null }
+        hooksRefProvider(null)
       ]
     }).compile()
     const service = module.get(SessionService)

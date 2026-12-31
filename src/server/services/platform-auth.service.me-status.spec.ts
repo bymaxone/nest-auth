@@ -32,6 +32,7 @@ const ENROLLED = { ...ADMIN, mfaEnabled: true, mfaSecret: 'enc', mfaRecoveryCode
 
 const repo = { findById: jest.fn() }
 const options = { platform: { mfa: 'optional' as 'optional' | 'required' } }
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 describe('PlatformAuthService.getMeStatus', () => {
   let service: PlatformAuthService
@@ -46,7 +47,8 @@ describe('PlatformAuthService.getMeStatus', () => {
         { provide: PasswordService, useValue: {} },
         { provide: TokenManagerService, useValue: {} },
         { provide: BruteForceService, useValue: {} },
-        { provide: AuthRedisService, useValue: {} }
+        { provide: AuthRedisService, useValue: {} },
+        hooksRefProvider(null)
       ]
     }).compile()
     service = module.get(PlatformAuthService)

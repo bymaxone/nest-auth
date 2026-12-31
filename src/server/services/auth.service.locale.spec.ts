@@ -22,6 +22,7 @@ import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 jest.mock('../utils/sleep', () => ({ sleep: jest.fn().mockResolvedValue(undefined) }))
 
@@ -90,7 +91,7 @@ describe('AuthService verification mail language', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: OPTIONS },
         { provide: GUARDED_USER_REPOSITORY, useValue: userRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: emailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+        hooksRefProvider(hooks),
         { provide: PasswordService, useValue: passwordService },
         { provide: TokenManagerService, useValue: tokenManager },
         { provide: BruteForceService, useValue: {} },

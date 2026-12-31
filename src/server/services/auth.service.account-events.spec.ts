@@ -18,6 +18,7 @@ import { resolveEvents } from '../config/events-options'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const USER = {
   id: 'user-1',
@@ -92,7 +93,7 @@ function build(options: {
     RESOLVED,
     userRepo as never,
     null,
-    (options.hooks ?? null) as never,
+    hooksRefOf(options.hooks ?? null),
     {} as never,
     {} as never,
     bruteForce as never,

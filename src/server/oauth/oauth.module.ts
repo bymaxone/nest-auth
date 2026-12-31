@@ -29,12 +29,15 @@
 import { Module, type DynamicModule, type Provider } from '@nestjs/common'
 
 import {
+  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { OAuthProviderPlugin } from '../interfaces/oauth-provider.interface'
+import { AuthHooksRef, type HooksSource } from '../utils/auth-hooks-ref'
 import { guardedViewProvider } from '../utils/host-read'
 import { USER_REPOSITORY_CONTRACT } from '../utils/repository-contracts'
 import { GoogleOAuthPlugin } from './google/google-oauth.plugin'
@@ -123,6 +126,24 @@ export function buildOAuthIdTokenVerifiers(options: ResolvedOptions): OAuthIdTok
   })
 }
 
+/**
+ * The hooks reference of a standalone assembly: it answers with whatever the host bound to
+ * `BYMAX_AUTH_HOOKS`, or with no hooks when nothing is bound. `BymaxAuthModule` does not use it; it
+ * registers the lazy {@link AuthHooksRef} instead.
+ *
+ * @returns The factory provider for {@link AuthHooksRef}.
+ */
+function standaloneHooksRef(): Provider {
+  return {
+    provide: AuthHooksRef,
+    inject: [{ token: BYMAX_AUTH_HOOKS, optional: true }],
+    useFactory: (hooks: IAuthHooks | null | undefined): HooksSource => {
+      const bound = hooks ?? null
+      return { get: () => bound }
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // OAuthModule
 // ---------------------------------------------------------------------------
@@ -148,10 +169,12 @@ export function buildOAuthIdTokenVerifiers(options: ResolvedOptions): OAuthIdTok
 @Module({})
 export class OAuthModule {
   /**
-   * Returns the provider array for inline inclusion in `BymaxAuthModule`.
+   * Returns the provider array for inclusion in a host module's own `providers`.
    *
-   * Includes `OAUTH_PLUGINS` (value provider), `OAuthService` and the guarded view of the host's user repository
-   * that `OAuthService` reads, built from the repository the host provides under `BYMAX_AUTH_USER_REPOSITORY`.
+   * Includes `OAUTH_PLUGINS` (value provider), `OAuthService`, the hooks reference `OAuthService` reads (it
+   * answers with the host's optional `BYMAX_AUTH_HOOKS`, or no hooks when none is bound) and the guarded view of
+   * the host's user repository that `OAuthService` reads, built from the repository the host provides under
+   * `BYMAX_AUTH_USER_REPOSITORY`.
    * All other dependencies (`AuthRedisService`, etc.) are expected to be present in the parent module's own
    * providers array.
    *
@@ -168,12 +191,13 @@ export class OAuthModule {
         BYMAX_AUTH_USER_REPOSITORY,
         GUARDED_USER_REPOSITORY,
         USER_REPOSITORY_CONTRACT
-      )
+      ),
+      standaloneHooksRef()
     ]
   }
 
   /**
-   * Returns the controller array for inline inclusion in `BymaxAuthModule`.
+   * Returns the controller array for inclusion in a host module's own `controllers`.
    *
    * @returns Controller array containing `OAuthController`.
    */

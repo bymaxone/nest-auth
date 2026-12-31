@@ -21,6 +21,7 @@ import type { WorkspaceAccessService } from './workspace-access.service'
 import type { WorkspaceEventsService } from './workspace-events.service'
 import { WorkspaceService } from './workspace.service'
 import type { OperatorWorkspaceChange } from './workspace.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const ACTOR = { plane: 'platform', id: 'p1' } as const
 const MEMBER = { userId: 'u1', role: 'owner' }
@@ -42,7 +43,7 @@ function build() {
     { countOwned: jest.fn() } as Partial<IMembershipRepository> as IMembershipRepository,
     access as Partial<WorkspaceAccessService> as WorkspaceAccessService,
     events as Partial<WorkspaceEventsService> as WorkspaceEventsService,
-    {} as IAuthHooks,
+    hooksRefOf({} as IAuthHooks),
     workspaceOptions({})
   )
   return { service, workspaces, access, events }

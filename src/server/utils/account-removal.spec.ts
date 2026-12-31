@@ -9,10 +9,11 @@
 import { Logger } from '@nestjs/common'
 
 import { BYMAX_AUTH_ACCOUNT_REMOVAL as ADMIN_TOKEN } from '../../admin/account-removal'
-import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { InvitationService } from '../services/invitation.service'
+import { AuthHooksRef } from './auth-hooks-ref'
 import { ACCOUNT_REMOVAL, BYMAX_AUTH_ACCOUNT_REMOVAL, type AccountRemoval } from './account-removal'
 import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './admin-capabilities'
 
@@ -36,7 +37,16 @@ function bind(
       useFactory: (r: unknown, e: unknown, h: unknown, i: unknown) => AccountRemoval
     }
   ).useFactory
-  return { removal: factory(redis, { settle }, hooks, invitations), settle, redis }
+  return {
+    removal: factory(
+      redis,
+      { settle },
+      hooks == null ? hooks : hooksRefOf(hooks as never),
+      invitations
+    ),
+    settle,
+    redis
+  }
 }
 
 describe('account removal', () => {
@@ -55,7 +65,7 @@ describe('account removal', () => {
     expect(provider.inject).toEqual([
       AuthRedisService,
       AuthEventsRecorder,
-      { token: BYMAX_AUTH_HOOKS, optional: true },
+      { token: AuthHooksRef, optional: true },
       { token: InvitationService, optional: true }
     ])
   })

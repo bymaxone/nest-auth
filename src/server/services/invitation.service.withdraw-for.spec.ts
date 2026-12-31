@@ -22,6 +22,7 @@ import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { WITHDRAW_INVITATION_SCRIPT } from '../redis/withdraw-invitation.script'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'invitation-withdraw-for-spec-key'
 const TOKEN_HASH = 'b'.repeat(64)
@@ -60,7 +61,7 @@ describe('InvitationService.withdrawInvitationFor', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: OPTIONS },
         { provide: GUARDED_USER_REPOSITORY, useValue: userRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: null },
+        hooksRefProvider(null),
         { provide: PasswordService, useValue: {} },
         { provide: SessionService, useValue: {} },
         { provide: TokenManagerService, useValue: {} },

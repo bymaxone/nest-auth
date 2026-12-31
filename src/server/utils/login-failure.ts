@@ -14,6 +14,7 @@ import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface
 import { logEvent } from '../observability/log-event'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import type { BruteForceService } from '../services/brute-force.service'
+import type { HooksSource } from './auth-hooks-ref'
 import { describeChannelStatus } from './describe-error'
 import { detached, pinned } from './settle'
 import { settleTogether } from './settle-writes'
@@ -22,11 +23,15 @@ import { settleTogether } from './settle-writes'
 export class LoginFailureReporter {
   constructor(
     private readonly bruteForce: BruteForceService,
-    private readonly hooks: IAuthHooks | null,
+    private readonly hooksSource: HooksSource,
     private readonly options: Pick<ResolvedOptions, 'bruteForce'>,
     private readonly logger: Logger,
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  private get hooks(): IAuthHooks | null {
+    return this.hooksSource.get()
+  }
 
   /**
    * Counts a failed credential attempt and announces it: {@link IAuthHooks.onLoginFailed} and the

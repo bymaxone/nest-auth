@@ -24,6 +24,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const STATE = 'c'.repeat(64)
 const ORIGIN = 'https://app.example.com'
@@ -105,7 +106,7 @@ async function build(
       OAuthService,
       { provide: OAUTH_PLUGINS, useValue: [plugin] },
       { provide: GUARDED_USER_REPOSITORY, useValue: users },
-      { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+      hooksRefProvider(hooks),
       { provide: AuthRedisService, useValue: redis },
       { provide: TokenManagerService, useValue: tokens },
       { provide: SessionService, useValue: sessions },

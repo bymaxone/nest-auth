@@ -12,6 +12,7 @@
 import { AuthService } from './auth.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const DUE = new Date('2027-01-01T00:00:00.000Z')
 
@@ -36,7 +37,7 @@ function build(record: object) {
     options,
     userRepo as never,
     null,
-    null,
+    hooksRefOf(null),
     {} as never,
     tokens as never,
     {} as never,

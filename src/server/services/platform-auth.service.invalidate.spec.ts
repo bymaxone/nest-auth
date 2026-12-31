@@ -13,6 +13,7 @@ import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
 import { PlatformAuthService } from './platform-auth.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const redis = { bumpUserTokenEpoch: jest.fn(), revokeSessionsAndBumpEpoch: jest.fn() }
 
@@ -23,6 +24,7 @@ describe('PlatformAuthService.invalidatePlatformAccessTokens', () => {
     jest.clearAllMocks()
     const module = await Test.createTestingModule({
       providers: [
+        hooksRefProvider(null),
         PlatformAuthService,
         { provide: BYMAX_AUTH_OPTIONS, useValue: { platform: { mfa: 'optional' } } },
         { provide: GUARDED_PLATFORM_USER_REPOSITORY, useValue: {} },

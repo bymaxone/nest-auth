@@ -16,7 +16,6 @@
  */
 
 import { createHash } from 'node:crypto'
-
 import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import type { Request, Response } from 'express'
@@ -37,6 +36,7 @@ import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { eventOf, expectEvent, serialized } from '../__tests__/log-events'
 import { COOKIE_SHADOWS } from '../utils/dependency-options'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -183,7 +183,7 @@ async function buildServiceWithPluginName(pluginName: string): Promise<OAuthServ
       OAuthService,
       { provide: OAUTH_PLUGINS, useValue: [plugin] },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-      { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+      hooksRefProvider(mockHooks),
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: TokenManagerService, useValue: mockTokenManager },
       { provide: SessionService, useValue: mockSessionService },
@@ -203,7 +203,7 @@ async function buildServiceWithOptions(options: object): Promise<OAuthService> {
       OAuthService,
       { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-      { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+      hooksRefProvider(mockHooks),
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: TokenManagerService, useValue: mockTokenManager },
       { provide: SessionService, useValue: mockSessionService },
@@ -237,7 +237,7 @@ describe('OAuthService', () => {
         OAuthService,
         { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+        hooksRefProvider(mockHooks),
         { provide: AuthRedisService, useValue: mockRedis },
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: SessionService, useValue: mockSessionService },
@@ -715,7 +715,7 @@ describe('OAuthService', () => {
           OAuthService,
           { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: AuthRedisService, useValue: mockRedis },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: SessionService, useValue: mockSessionService },
@@ -964,7 +964,7 @@ describe('OAuthService', () => {
           OAuthService,
           { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: AuthRedisService, useValue: mockRedis },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: SessionService, useValue: mockSessionService },
@@ -1003,7 +1003,7 @@ describe('OAuthService', () => {
           OAuthService,
           { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: AuthRedisService, useValue: mockRedis },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: SessionService, useValue: mockSessionService },
@@ -1180,7 +1180,7 @@ describe('OAuthService', () => {
           OAuthService,
           { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-          { provide: BYMAX_AUTH_HOOKS, useValue: null },
+          hooksRefProvider(null),
           { provide: AuthRedisService, useValue: mockRedis },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: SessionService, useValue: mockSessionService },

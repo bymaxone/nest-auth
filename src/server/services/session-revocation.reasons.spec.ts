@@ -14,6 +14,7 @@ import { PlatformAuthService } from './platform-auth.service'
 import { SessionService } from './session.service'
 import { sha256 } from '../crypto/secure-token'
 import type { SessionsRevokedEvent } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 let kept: string
 let other: string
@@ -56,7 +57,7 @@ afterEach(() => jest.restoreAllMocks())
 
 describe('SessionService', () => {
   const sessions = (): SessionService =>
-    build(SessionService, { hmacKey: 'k', jwt: {} }, {}, hooks, redis)
+    build(SessionService, { hmacKey: 'k', jwt: {} }, {}, hooksRefOf(hooks), redis)
   const target = (): typeof account & { sessionHash: string } => ({
     ...account,
     sessionHash: other
@@ -135,7 +136,20 @@ describe('the flows that end every session', () => {
     const tokenManager = { reissueTokens: async () => ({ session: account }) }
     const options = { blockedStatuses: ['BANNED'] }
     const repo = { findById: async () => user }
-    return build(AuthService, options, repo, null, hooks, {}, tokenManager, {}, redis, {}, {}, {})
+    return build(
+      AuthService,
+      options,
+      repo,
+      null,
+      hooksRefOf(hooks),
+      {},
+      tokenManager,
+      {},
+      redis,
+      {},
+      {},
+      {}
+    )
   }
 
   /** A PlatformAuthService whose rotation answers for administrator `a1`. */
@@ -143,7 +157,7 @@ describe('the flows that end every session', () => {
     const tokenManager = { reissuePlatformTokens: async () => ({ session: { userId: 'a1' } }) }
     const options = { blockedStatuses: ['BANNED'] }
     const repo = { findById: async () => admin }
-    return build(PlatformAuthService, repo, {}, tokenManager, {}, redis, options, hooks)
+    return build(PlatformAuthService, repo, {}, tokenManager, {}, redis, options, hooksRefOf(hooks))
   }
 
   // Scenario: the programmatic call, and a refresh for an account that is gone or blocked.
@@ -185,7 +199,7 @@ describe('the flows that end every session', () => {
       {},
       { updatePassword: async () => undefined, findById: async () => null },
       null,
-      hooks,
+      hooksRefOf(hooks),
       {},
       { hash: async () => 'hash' },
       redis,
@@ -210,8 +224,23 @@ describe('the flows that end every session', () => {
   // the dashboard plane only.
   it('names a second factor turned on and off', async () => {
     const records = { transition: async () => true }
-    const enable = build(MfaService, {}, {}, null, redis, {}, {}, {}, {}, {}, {}, {}, {}, hooks)
-    const disable = build(MfaManagementService, {}, null, redis, {}, records, {}, hooks)
+    const enable = build(
+      MfaService,
+      {},
+      {},
+      null,
+      redis,
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      hooksRefOf(hooks)
+    )
+    const disable = build(MfaManagementService, {}, null, redis, {}, records, {}, hooksRefOf(hooks))
 
     await enable['endSessionsForNewFactor']('u1', 't1', 'dashboard', '', '')
     await enable['endSessionsForNewFactor']('a1', undefined, 'platform', '', '')
@@ -250,7 +279,16 @@ describe('the flows that end every session', () => {
     'announces a removal only when the transition %s',
     async (_label, wrote, told, sweeps) => {
       const records = { transition: async () => wrote }
-      const disable = build(MfaManagementService, {}, null, redis, {}, records, {}, hooks)
+      const disable = build(
+        MfaManagementService,
+        {},
+        null,
+        redis,
+        {},
+        records,
+        {},
+        hooksRefOf(hooks)
+      )
       const announce = jest.fn()
       const record = jest.fn(() => Promise.resolve())
 
@@ -288,7 +326,7 @@ describe('PlatformAuthService logout', () => {
     }
     const tokens = { verifyPlatformIgnoringExpiry: () => ({ jti: 'j', exp: 9_999_999_999 }) }
     const options = { hmacKey: 'k', jwt: { accessExpiresIn: '15m' } }
-    return build(PlatformAuthService, {}, {}, tokens, {}, store, options, hooks)
+    return build(PlatformAuthService, {}, {}, tokens, {}, store, options, hooksRefOf(hooks))
   }
 
   // Scenario: the session is deleted and another write is refused. Expected: announced. Without a

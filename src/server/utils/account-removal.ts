@@ -9,12 +9,11 @@
 import { Logger } from '@nestjs/common'
 import type { Provider } from '@nestjs/common'
 
-import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { InvitationService } from '../services/invitation.service'
+import { AuthHooksRef, type HooksSource } from './auth-hooks-ref'
 import { revokeEverySession } from './session-revocation'
 import { checked, pinned } from './settle'
 
@@ -62,13 +61,13 @@ export const ACCOUNT_REMOVAL: Provider = {
   inject: [
     AuthRedisService,
     AuthEventsRecorder,
-    { token: BYMAX_AUTH_HOOKS, optional: true },
+    { token: AuthHooksRef, optional: true },
     { token: InvitationService, optional: true }
   ],
   useFactory: (
     redis: AuthRedisService,
     events: AuthEventsRecorder,
-    hooks: IAuthHooks | null | undefined,
+    hooksRef: HooksSource | null | undefined,
     invitations: InvitationService | null | undefined
   ): AccountRemoval => {
     const logger = new Logger('AccountRemoval')
@@ -77,7 +76,7 @@ export const ACCOUNT_REMOVAL: Provider = {
         const row = await pinned(
           revokeEverySession(
             redis,
-            hooks ?? null,
+            hooksRef?.get() ?? null,
             logger,
             { userId, tenantId, plane: 'dashboard', reason: 'account_deleted' },
             events

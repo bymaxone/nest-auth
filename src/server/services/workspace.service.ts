@@ -8,7 +8,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 
 import {
-  BYMAX_AUTH_HOOKS,
   GUARDED_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_OPTIONS,
   GUARDED_WORKSPACE_REPOSITORY
@@ -28,6 +27,7 @@ import type {
   UpdateWorkspaceStatusResult,
   WorkspaceRef
 } from '../interfaces/workspace-repository.interface'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { reportAfter } from '../utils/settle-writes'
 import { normalizeWorkspaceName } from '../utils/workspace-name'
@@ -103,13 +103,18 @@ export class WorkspaceService {
     @Inject(GUARDED_MEMBERSHIP_REPOSITORY) private readonly memberships: IMembershipRepository,
     @Inject(WorkspaceAccessService) private readonly access: WorkspaceAccessService,
     @Inject(WorkspaceEventsService) private readonly events: WorkspaceEventsService,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions
   ) {
     if (options.workspaces === undefined) {
       throw new Error('[BymaxAuthModule] WorkspaceService needs workspaces.enabled.')
     }
     this.group = options.workspaces
+  }
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks {
+    return this.hooksRef.require()
   }
 
   /**

@@ -5,7 +5,6 @@ import { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from '../../shared/constants/code-d
 import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -20,13 +19,13 @@ import type { ResetPasswordDto } from '../dto/reset-password.dto'
 import type { VerifyOtpDto } from '../dto/verify-otp.dto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import type { VerifiedOtp } from '../interfaces/verified-otp.interface'
 import { logEvent, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { answerResetRequest } from '../utils/answer-reset-request'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { classifyResetProof } from '../utils/classify-reset-proof'
 import { describeChannelStatus } from '../utils/describe-error'
@@ -119,7 +118,7 @@ export class PasswordResetService {
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER)
     @Optional()
     private readonly emailProvider: IEmailProvider | null,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(OtpService) private readonly otpService: OtpService,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
@@ -639,7 +638,7 @@ export class PasswordResetService {
   private passwordEffects(): PasswordEffects {
     return {
       redis: this.redis,
-      hooks: this.hooks,
+      hooks: this.hooksRef.get(),
       logger: this.logger,
       events: this.events,
       sessions: this.sessionService,
@@ -723,8 +722,9 @@ export class PasswordResetService {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
     if (user) {
       await pinned(this.notifyPasswordChanged(user))
-      if (this.hooks?.afterPasswordReset) {
-        const afterPasswordReset = this.hooks.afterPasswordReset.bind(this.hooks)
+      const hooks = this.hooksRef.get()
+      if (hooks?.afterPasswordReset) {
+        const afterPasswordReset = hooks.afterPasswordReset.bind(hooks)
         runDetached(
           this.logger,
           () =>

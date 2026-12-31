@@ -24,6 +24,7 @@ import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { RELEASE_INDEX_SCRIPT } from '../redis/release-index.script'
 import { WITHDRAW_INVITATION_SCRIPT } from '../redis/withdraw-invitation.script'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'invitation-release-spec-key'
 let INDEX_KEY: string
@@ -71,7 +72,7 @@ describe('InvitationService and the invitee index under a concurrent writer', ()
         { provide: BYMAX_AUTH_OPTIONS, useValue: OPTIONS },
         { provide: GUARDED_USER_REPOSITORY, useValue: userRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: null },
+        hooksRefProvider(null),
         { provide: PasswordService, useValue: { assertAcceptable: jest.fn() } },
         { provide: SessionService, useValue: {} },
         { provide: TokenManagerService, useValue: {} },

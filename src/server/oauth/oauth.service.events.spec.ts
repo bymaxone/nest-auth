@@ -23,6 +23,7 @@ import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const AUTH_USER = {
   id: 'user-1',
@@ -137,7 +138,7 @@ describe('OAuthService — the sign-in record', () => {
         { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
         { provide: OAUTH_ID_TOKEN_VERIFIERS, useValue: [mockVerifier] },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+        hooksRefProvider(mockHooks),
         { provide: AuthRedisService, useValue: mockRedis },
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: SessionService, useValue: mockSessionService },
