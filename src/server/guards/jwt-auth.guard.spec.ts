@@ -43,7 +43,8 @@ const mockRedis = {
 }
 
 const mockOptions = {
-  jwt: { algorithm: 'HS256' }
+  jwt: { algorithm: 'HS256' },
+  tenants: { mode: 'off' }
 }
 
 // ---------------------------------------------------------------------------

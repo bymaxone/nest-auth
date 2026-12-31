@@ -65,7 +65,8 @@ const mockAccountStatus = {
 
 const mockOptions = {
   jwt: { algorithm: 'HS256', issuer: 'iss', audience: 'aud', previousSecrets: [] },
-  platform: { mfa: 'optional' as 'optional' | 'required' }
+  platform: { mfa: 'optional' as 'optional' | 'required' },
+  tenants: { mode: 'off' }
 }
 
 /** Builds a verifier over the shared doubles. */

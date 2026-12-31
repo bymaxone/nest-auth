@@ -312,6 +312,11 @@ const EXPECTED_LOG_EVENTS = {
     message: 'a request resolved to a tenant the registry does not hold',
     fields: ['tenantId']
   },
+  AUTH_TENANT_HOST_UNKNOWN: {
+    level: 'log',
+    message: 'a request named a host that no tenant owns',
+    fields: []
+  },
   AUTH_TENANT_UNUSABLE: {
     level: 'log',
     message: 'a request resolved to a tenant that is suspended or pending deletion',

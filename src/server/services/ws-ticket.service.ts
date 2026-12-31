@@ -16,7 +16,7 @@
  * @layer Service
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import { BYMAX_AUTH_OPTIONS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
@@ -27,19 +27,22 @@ import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 import type { WsTicketPlane, WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
 import { WS_TICKET_TTL_SECONDS } from '../interfaces/ws-ticket.interface'
-import { logEvent, logStore } from '../observability/log-event'
+import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { readStampedEpoch } from '../utils'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
+import { logBindingOutage } from '../utils/log-binding-outage'
 import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { wsTicketPlane } from '../utils/ws-ticket-snapshot'
 import { AccountStatusService } from './account-status.service'
 import { AuthRevocationService } from './auth-revocation.service'
+import { TenantGateService } from './tenant-gate.service'
 
 /**
  * Seconds a ticket is kept short of the access token's expiry, to cover the time between reading
@@ -58,7 +61,11 @@ export class WsTicketService {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
     @Inject(AuthRevocationService) private readonly revocation: AuthRevocationService,
-    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService
+    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
+    // Asked about the tenant the ticket was minted for, on every redeem.
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   /**
@@ -272,8 +279,12 @@ export class WsTicketService {
    *   asked for, or its account is gone — deliberately
    *   indistinguishable to the caller — and the `auth.*` code of the status when the account is
    *   blocked. Under `enforceTenantBinding` also `auth.tenant_registry_unavailable` or
-   *   `auth.service_unavailable` (503) when the resolver cannot answer; the ticket is spent before
-   *   that check, so the same ticket answers `auth.token_invalid` afterwards and the client needs a new one.
+   *   `auth.service_unavailable` (503) when the resolver cannot answer. With or without the binding,
+   *   for a snapshot that names a tenant, the tenant gate adds `auth.tenant_not_found` (404) and
+   *   `auth.tenant_suspended` (403) for a tenant it refuses, `auth.tenant_registry_unavailable` or
+   *   `auth.service_unavailable` (503) when it cannot answer, and `auth.feature_not_configured`
+   *   when it is in `enforce` and none is wired. The ticket is spent before any of these checks, so
+   *   the same ticket answers `auth.token_invalid` afterwards and the client needs a new one.
    */
   async redeem(
     ticket: string,
@@ -310,11 +321,14 @@ export class WsTicketService {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
     // Before the session and account reads: a connection on another tenant's host is refused
-    // without a store round trip. A snapshot with no tenant has nothing to bind.
+    // without a store round trip, and a tenant the gate refuses is refused before them too, whether
+    // or not the binding applies; the gate reads Redis and, on a miss, the registry. A snapshot with
+    // no tenant has nothing to bind and nothing to ask the gate.
     if (snapshot.tenantId !== undefined) {
       await pinned(
         this.assertBound(snapshot.tenantId, options?.request, expectedTenantId !== undefined)
       )
+      await pinned(assertTenantUsable(this.options, this.tenantGate, snapshot.tenantId))
     }
     await pinned(this.assertSessionStands(snapshot, plane))
     await pinned(this.assertAccountUsable(snapshot))
@@ -350,7 +364,12 @@ export class WsTicketService {
         // An outage is a store event, not a refusal of the binding. The ticket is already spent by
         // then, so the caller needs a new one before it tries again.
         if (isRegistryUnavailable(error) || isServiceUnavailable(error))
-          logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
+          logBindingOutage(
+            this.logger,
+            'tenant_binding_lookup',
+            this.options.tenantIdResolver,
+            error
+          )
         else logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })
         throw error
       }

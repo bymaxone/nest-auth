@@ -8,10 +8,10 @@ import { registrySlotOf, registryTenantResolver } from './registry-tenant-resolv
 
 const REQ = (hostname: string): never => ({ hostname }) as never
 
-function boundResolver(resolveHost: jest.Mock): ReturnType<typeof registryTenantResolver> {
+function boundResolver(resolveRequestHost: jest.Mock): ReturnType<typeof registryTenantResolver> {
   const resolver = registryTenantResolver({ baseDomain: 'App.Example.com.' })
   const slot = registrySlotOf(resolver)
-  if (slot !== undefined) slot.gate = { resolveHost }
+  if (slot !== undefined) slot.gate = { resolveRequestHost }
   return resolver
 }
 
@@ -61,27 +61,27 @@ describe('registryTenantResolver', () => {
     })
   })
 
-  it('answers the id of the tenant the gate finds, for a normalised host', async () => {
-    const resolveHost = jest.fn().mockResolvedValue({ id: 'acme-id' })
-    const resolver = boundResolver(resolveHost)
+  it('answers the id of the tenant the gate finds for the host it was given', async () => {
+    const resolveRequestHost = jest.fn().mockResolvedValue({ id: 'acme-id' })
+    const resolver = boundResolver(resolveRequestHost)
 
     await expect(resolver(REQ('ACME.app.example.com.'))).resolves.toBe('acme-id')
-    expect(resolveHost).toHaveBeenCalledWith('acme.app.example.com', 'app.example.com')
+    expect(resolveRequestHost).toHaveBeenCalledWith('ACME.app.example.com.', 'app.example.com')
   })
 
   it.each([
-    ['an unknown host', 'nobody.app.example.com', true],
-    ['a malformed host', 'a b', false],
-    ['an IPv4 host', '127.0.0.1', true],
-    ['an IPv6 host', '[::1]', true]
-  ])('answers tenant_not_found for %s', async (_name, host, reachesGate) => {
-    const resolveHost = jest.fn().mockResolvedValue(null)
-    const resolver = boundResolver(resolveHost)
+    ['an unknown host', 'nobody.app.example.com'],
+    ['a malformed host', 'a b'],
+    ['an IPv4 host', '127.0.0.1'],
+    ['an IPv6 host', '[::1]']
+  ])('answers tenant_not_found for %s when the gate finds no tenant', async (_name, host) => {
+    const resolveRequestHost = jest.fn().mockResolvedValue(null)
+    const resolver = boundResolver(resolveRequestHost)
 
     await expect(resolver(REQ(host))).rejects.toMatchObject({
       response: { error: { code: 'auth.tenant_not_found' } }
     })
-    expect(resolveHost).toHaveBeenCalledTimes(reachesGate ? 1 : 0)
+    expect(resolveRequestHost).toHaveBeenCalledTimes(1)
   })
 
   it('lets a registry outage through as it is', async () => {

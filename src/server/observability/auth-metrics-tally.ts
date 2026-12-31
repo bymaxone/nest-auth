@@ -34,8 +34,9 @@ export type RefreshOutcome = (typeof REFRESH_OUTCOMES)[number]
  * Why a tenant lookup was, or in observe mode would be, refused. The three `*_observed` reasons
  * count what observe mode lets through; `not_found`, `suspended` and `pending_deletion` count what
  * enforce mode refuses; `registry_unavailable` counts a lookup the registry could not answer in either.
- * They count what `assertUsable` checks: a refusal that `registryTenantResolver` raises earlier, for an
- * unknown host or a registry outage while resolving it, is not counted here.
+ * They count what `assertUsable` checks and what `registryTenantResolver` refuses itself: an unknown host
+ * counts as `not_found` and a registry outage while resolving it as `registry_unavailable`, in either mode.
+ * A lookup is counted once, because the resolver refuses before `assertUsable` is reached.
  */
 export const TENANT_REFUSAL_REASONS = [
   'unregistered_observed',

@@ -1962,7 +1962,8 @@
         "scope_insufficient",
         "route_undeclared",
         "store_error",
-        "tenant_mismatch"
+        "tenant_mismatch",
+        "tenant_unusable"
       ],
       "fields": [
         "outcome",

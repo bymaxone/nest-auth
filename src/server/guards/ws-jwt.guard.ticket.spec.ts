@@ -24,7 +24,7 @@ const HANDLER_AND_CLASS = {
 
 const mockVerifier = { verifyAccessToken: jest.fn() }
 const mockWsTickets = { redeem: jest.fn() }
-const mockOptions = { jwt: { algorithm: 'HS256' } }
+const mockOptions = { jwt: { algorithm: 'HS256' }, tenants: { mode: 'off' } }
 
 describe('WsJwtGuard upgrade ticket', () => {
   let guard: WsJwtGuard

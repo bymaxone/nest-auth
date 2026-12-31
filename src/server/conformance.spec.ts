@@ -147,7 +147,7 @@ const contract = JSON.parse(contractSource) as WireContract
  * unavailable in the Stryker sandbox, and a check that skipped itself there would pass on the
  * broken state in the place the mutation gate runs.
  */
-const CONTRACT_SHA256 = 'a66b713978b0113a5d0ff324570a14542a0146c008a7833e17256bddb1e8e5a5'
+const CONTRACT_SHA256 = '1de5a379d838b628883dc6ca1433171582dd9985b864b77431931152f005bf36'
 
 /** Minimal options accepted by resolveOptions; only the derivation is under test here. */
 const MINIMAL_OPTIONS = {
@@ -466,18 +466,9 @@ describe('cross-implementation conformance', () => {
         'forbidden'
       ])
       expect(contract.apiKeys.auditEvent.outcome).toEqual(['allowed', 'denied'])
-      expect(contract.apiKeys.auditEvent.reason).toEqual([
-        'missing',
-        'malformed',
-        'unknown',
-        'wrong_secret',
-        'revoked',
-        'expired',
-        'scope_insufficient',
-        'route_undeclared',
-        'store_error',
-        'tenant_mismatch'
-      ])
+      expect(contract.apiKeys.auditEvent.reason.join(' ')).toBe(
+        'missing malformed unknown wrong_secret revoked expired scope_insufficient route_undeclared store_error tenant_mismatch tenant_unusable'
+      )
       expect(contract.apiKeys.auditEvent.fields).toEqual([
         'outcome',
         'reason',
