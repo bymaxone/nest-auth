@@ -41,17 +41,14 @@ overrides:
   'esbuild@>=0.27.3 <0.28.1': '>=0.28.1'
   # GHSA-g3hv-75wg-m249 (medium) `minimatch` denial of service through globparts amplification, fixed
   # in 11.0.1. Dev tooling only. The callers written for minimatch 10 (Stryker, typescript-estree,
-  # glob 13) take 11. `glob` 10 does NOT: on minimatch 11 it returns no matches and says nothing,
-  # measured on a fresh directory (3 files with minimatch 9, 0 with 11). So every parent that still
-  # pulls glob 10 moves off it instead: test-exclude 7 (jest coverage, through babel-plugin-istanbul)
-  # to the 8 line, which uses glob 13, and archiver-utils (archiver 7, from testcontainers) to glob
-  # 13 directly, because it only calls `glob.sync`, which glob 13 keeps. archiver itself stays on 7:
-  # archiver 8 is ESM-only, and Jest's CommonJS runtime refuses to load it ("Must use import to load
-  # ES Module"), which breaks `require('testcontainers')`. Remove each entry once its parent releases
-  # that itself: delete the entry, reinstall, and read `pnpm why minimatch` and `pnpm why glob`; keep
-  # it while a parent still resolves the old line. The minimatch selector stops at 10 on purpose:
-  # forcing 11 onto 7 to 9 is what breaks glob 10, so a new parent that pulls those is moved off
-  # them, as here.
+  # test-exclude 8) take 11. `glob` 10 does NOT: on minimatch 11 it returns no matches and says
+  # nothing, measured on a fresh directory (3 files with minimatch 9, 0 with 11). So a parent that
+  # pulls glob 10 is moved off it instead: test-exclude 7 (jest coverage, through
+  # babel-plugin-istanbul 8, which still asks for ^7.0.1) goes to the 8 line, which uses glob 13.
+  # Remove the test-exclude entry once babel-plugin-istanbul asks for test-exclude 8 itself: delete
+  # the entry, reinstall, and read `pnpm why test-exclude`; keep it while a parent still resolves 7.
+  # The minimatch selector stops at 10 on purpose: forcing 11 onto 7 to 9 is what breaks glob 10, so
+  # a new parent that pulls those is moved off them, as here.
   #
   # GHSA-cf2h-pxjq-68xw (high, quadratic compile time, 11.0.0 to 11.0.6), GHSA-c859-jr93-m5j4 and
   # GHSA-hqmv-qgp3-jx75 (medium, up to 11.0.7), GHSA-3924-r96c-gp9w (low, 11.0.6 to 11.0.9) and
@@ -59,13 +56,14 @@ overrides:
   # floor at 11.0.25. Stryker asks for ~10.2.4, so this entry is what lands it on 11.
   'minimatch@>=10.0.0 <11.0.25': '^11.0.25'
   'test-exclude@^7': '^8'
-  # GHSA-3g3m-2fjr-6pw4 `glob` >=9.0.0 <14.0.2, fixed in 14.0.2. Reached only through test, coverage
-  # and mutation tooling (testcontainers' archiver-utils and test-exclude). Both callers use only
-  # `glob.sync`/the callback API that glob 14 keeps; the old 10 line is moved to the same floor so no
-  # copy resolves under it. Drop both entries once the parents' own ranges are at or above the floor:
-  # delete the entry, reinstall, and read `pnpm why glob`.
-  'glob@10': '^14.0.2'
-  'glob@13': '^14.0.2'
+  # GHSA-hp5p-9wvv-f553, GHSA-c2rc-mfgr-7g6v and GHSA-ph72-6qx5-m2gq (the last is fixed only in 15.0.5)
+  # put the `glob` floor at 15.0.5. Reached only through test and coverage tooling: @jest/reporters,
+  # jest-config, jest-runtime and test-exclude 8 all ask for ^13.0.6. They call `glob.sync` and the
+  # promise form `glob()`, which glob 15 keeps. No parent asks for glob 10 today; that entry keeps a
+  # new one from resolving below the floor. Drop both entries once the parents' own ranges are at
+  # or above the floor: delete the entry, reinstall, and read `pnpm why glob`.
+  'glob@10': '^15.0.5'
+  'glob@13': '^15.0.5'
   'postcss@<8.5.10': '>=8.5.10'
   # Floor the PACKAGE, never a window of it. A selector like `qs@>=6.11.1 <=6.15.1` protects only
   # against the advisory it was written for: once the resolved version leaves that window the
@@ -97,10 +95,11 @@ overrides:
   # GHSA-8r5x-fm3f-whwj (9.8), GHSA-p8wg-vrv2-v86f (9.2), GHSA-xw65-4hp5-5hc7 (4.7). Pulled by `ts-jest`.
   # Remove once ts-jest requires >=4.7.10.
   'handlebars@4': '^4.7.10'
-  # GHSA-2883-xcg3-v3hh (7.5), both majors. Pulled by `@istanbuljs/load-nyc-config` (3.x) and
-  # `@eslint/eslintrc` (4.x). Remove once they require the fixed versions.
-  'js-yaml@3': '^3.15.2'
-  'js-yaml@4': '^4.3.2'
+  # GHSA-2883-xcg3-v3hh (7.5) and GHSA-2xrw-5p2q-h55j, both majors, fixed in 3.15.3 and 4.3.3. Pulled by
+  # `@istanbuljs/load-nyc-config` (3.x) and `@eslint/eslintrc` (4.x). Remove once they require the
+  # fixed versions.
+  'js-yaml@3': '^3.15.3'
+  'js-yaml@4': '^4.3.3'
   # GHSA-r3ph-w7gj-g6xm (5.3): fixed in 5.4.1. Pulled by `@nestjs/swagger` (dev only). Remove once it
   # requires >=5.4.1.
   'js-yaml@5': '^5.4.1'
@@ -114,12 +113,11 @@ overrides:
   # GHSA-mrhx-c7xc-m3w5 (8.2). Pulled by `mutation-server-protocol` (Stryker). Remove once it requires >=4.6.6.
   'zod@4': '^4.6.6'
   'tmp@<0.2.6': '>=0.2.6'
-  # GHSA-37g9-w4hg-h9qr (high) — memory exhaustion through unbounded automatic pong replies, fixed in
-  # 8.23.0. Reached only through dev dependencies (@nestjs/graphql, @nestjs/platform-ws, socket.io, socket.io-client).
-  # Scoped to major 8. Pinned to the fixed release because a resolved
-  # version must have been published for at least seven days; widen to '>=8.23.0 <9' when the newest
-  # 8.x release meets that.
-  'ws@>=8.0.0 <8.23.0': '8.23.0'
+  # GHSA-37g9-w4hg-h9qr (high, memory exhaustion through unbounded automatic pong replies), fixed in
+  # 8.23.0, GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr, fixed in 8.23.2. Reached only through dev
+  # dependencies (@nestjs/graphql, @nestjs/platform-ws, socket.io, socket.io-client). The selector
+  # covers every 8.x below the floor and leaves 9 alone. Remove once those parents require >=8.23.2.
+  'ws@>=8.0.0 <8.23.2': '^8.23.2'
   # GHSA-7mx3-vvmw-hjmv and GHSA-c4qx-w738-7hr3: @nestjs/graphql (dev only) pins @graphql-tools/utils
   # 12.0.0 exactly. Remove once it asks for 12.0.2 or later.
   '@graphql-tools/utils@12': '^12.0.2'
