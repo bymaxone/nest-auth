@@ -407,10 +407,10 @@ const BUDGETS = [
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 45_712 },
   // 30 B above the measured 6,552 B, which holds the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes, and the pending-deletion error code, and the cancel route of a scheduled deletion.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_582 },
-  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,907 B, which holds the refresh lock that serializes the pages of one origin. It also holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together, the account client with the scheduled deletion's date and its cancellation. A consumer pays only
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,938 B, which holds the refresh lock that serializes the pages of one origin. It also holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together, the account client with the scheduled deletion's date and its cancellation. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_937 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_968 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,884 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
@@ -449,12 +449,12 @@ const SURFACES = [
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
     brotli: 5_308
   },
-  // 30 B above the measured 5,322 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
+  // 30 B above the measured 5,358 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 5_352
+    brotli: 5_388
   },
   // 30 B above the measured 1,382 B: the enrolment flag the session carries.
   {
@@ -495,12 +495,12 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_834
   },
-  // 30 B above the measured 3,900 B. The line includes the shared error reader that reads the flat envelope and the fetch wrapper's refresh lock.
+  // 30 B above the measured 3,956 B. The line includes the shared error reader that reads the flat envelope and the fetch wrapper's refresh lock.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_930
+    brotli: 3_986
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom; both carry the fetch wrapper's refresh lock (mfa 3,821 B).

@@ -21,8 +21,21 @@ afterEach(() => {
 })
 
 describe('refreshLockName', () => {
-  it('drops the query and the fragment, so one route has one name', () => {
-    expect(refreshLockName('https://api.test/auth/refresh?a=1#x')).toBe(NAME)
+  it('drops the fragment and keeps the query, which can select the route', () => {
+    expect(refreshLockName('https://api.test/auth/refresh#x')).toBe(NAME)
+    expect(refreshLockName('https://api.test/rpc?op=refresh')).not.toBe(
+      refreshLockName('https://api.test/rpc?op=me')
+    )
+  })
+
+  it('resolves a relative endpoint against the document base, whatever the page path', () => {
+    uninstallPage()
+    installPage(locks, 'https://app.test/a/x', 'https://app.test/')
+    const first = refreshLockName('auth/refresh')
+    uninstallPage()
+    installPage(locks, 'https://app.test/b/y', 'https://app.test/')
+    expect(refreshLockName('auth/refresh')).toBe(first)
+    expect(first).toBe('@bymax-one/nest-auth:refresh:https://app.test/auth/refresh')
   })
 
   it('resolves a relative endpoint against the page', () => {
@@ -41,8 +54,9 @@ describe('refreshLockName', () => {
     expect(refreshLockName('http://')).toBeUndefined()
   })
 
-  it('answers nothing for a relative endpoint when there is no page location', () => {
+  it('answers nothing for a relative endpoint when there is no page base', () => {
     Reflect.deleteProperty(globalThis, 'location')
+    Reflect.deleteProperty(globalThis, 'document')
 
     expect(refreshLockName('/auth/refresh')).toBeUndefined()
     expect(refreshLockName('https://api.test/auth/refresh')).toBe(NAME)

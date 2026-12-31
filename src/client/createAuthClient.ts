@@ -31,6 +31,9 @@ import { type AuthFetch, type AuthFetchConfig, createAuthFetch } from './createA
 import { dashboardCalls, type DashboardCalls } from './dashboardCalls'
 import { underRefreshLock } from './refreshLock'
 
+/** The request timeout when the configuration gives none, and the wait for the refresh lock. */
+const DEFAULT_TIMEOUT_MS = 30_000
+
 /**
  * Configuration accepted by {@link createAuthClient}.
  *
@@ -509,7 +512,7 @@ function sessionOf(result: AuthResult | MfaChallengeResult): AuthResult {
 export function createAuthClient(config: AuthClientConfig): AuthClient {
   const transport = resolveTransport(config)
   const client = clientOver(transport)
-  const timeout = config.timeout ?? 30_000
+  const timeout = config.timeout ?? DEFAULT_TIMEOUT_MS
   // An explicit refresh presents the same cookie as the automatic one, so it takes the same lock
   // of its own URL: the pages of an origin refresh one at a time. The wait is bounded like a
   // request, `0` waits without a bound, and a wait that runs out is a refresh that could not be
@@ -519,7 +522,7 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
     refresh: () =>
       underRefreshLock(
         transport.url(AUTH_DASHBOARD_ROUTES.refresh),
-        isTimerDelay(timeout) ? timeout : 0,
+        isTimerDelay(timeout) ? timeout : DEFAULT_TIMEOUT_MS,
         client.refresh,
         () => {
           throw new AuthClientError('Refresh failed: unreachable', 0)

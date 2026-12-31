@@ -34,17 +34,19 @@ function lockManager(): LockManagerLike | undefined {
 /**
  * The name of the lock for a refresh endpoint.
  *
- * The endpoint is resolved the way `fetch` resolves it, against the page location, and its query
- * and fragment are dropped, so two spellings of one route share a lock and two apps on one origin
- * with different routes do not wait for each other.
+ * The endpoint is resolved the way `fetch` resolves it: against the base URL of the document in a
+ * page (a `<base href>` moves it away from the page location), against the location elsewhere.
+ * The fragment is dropped, since it is never sent. The query stays, because it can select the
+ * route (`/rpc?op=refresh`), so the lock and the route match use one key.
  *
  * @param endpoint - The refresh URL as it is sent: absolute, or relative to the page.
  * @returns The lock name, or `undefined` when the endpoint cannot be resolved to a URL.
  */
 export function refreshLockName(endpoint: string): string | undefined {
   try {
-    const url = new URL(endpoint, globalThis.location?.href)
-    return `@bymax-one/nest-auth:refresh:${url.origin}${url.pathname}`
+    const base = (globalThis.document as { baseURI?: string } | undefined)?.baseURI
+    const url = new URL(endpoint, base ?? globalThis.location?.href)
+    return `@bymax-one/nest-auth:refresh:${url.origin}${url.pathname}${url.search}`
   } catch {
     return undefined
   }

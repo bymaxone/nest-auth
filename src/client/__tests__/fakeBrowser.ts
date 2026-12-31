@@ -1,6 +1,8 @@
 /**
  * A browser of several pages for the refresh specs: one cookie jar, one Web Locks manager and one
- * backend that rotates refresh tokens the way the server's rotation does.
+ * backend that rotates refresh tokens like the server's rotation, with one difference: the server
+ * answers a grace presentation with a new session of the same family, and this backend answers
+ * with the live successor itself.
  *
  * Each `createAuthFetch` or `createAuthClient` a spec builds is one page; the pages share the jar,
  * the lock manager and the backend, and nothing else.
@@ -70,8 +72,8 @@ class Backend {
       this.log.rotations++
       return { status: 200, next }
     }
-    const recovered = this.live !== null ? this.grace.get(sent) : undefined
-    if (recovered !== undefined) {
+    const recovered = this.grace.get(sent)
+    if (recovered !== undefined && recovered === this.live) {
       this.grace.delete(sent)
       this.log.graces++
       return { status: 200, next: recovered }
@@ -215,11 +217,15 @@ function define(name: keyof Saved, value: unknown): void {
  *
  * @returns The lock manager installed, if any.
  */
-export function installPage(locks: FakeLocks | undefined, href = 'https://app.test/dash'): void {
+export function installPage(
+  locks: FakeLocks | undefined,
+  href = 'https://app.test/dash',
+  baseURI = href
+): void {
   for (const name of ['document', 'navigator', 'location'] as const) {
     saved[name] = Object.getOwnPropertyDescriptor(globalThis, name)
   }
-  define('document', {})
+  define('document', { baseURI })
   define('navigator', locks === undefined ? {} : { locks })
   define('location', { href })
 }

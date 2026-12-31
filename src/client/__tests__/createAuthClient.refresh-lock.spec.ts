@@ -85,22 +85,22 @@ describe('createAuthClient refresh', () => {
     expect(server.log.refreshes).toBe(1)
   })
 
-  it('waits without a bound when the timeout is not a timer delay', async () => {
-    jest.useFakeTimers()
-    const release = locks.hold(LOCK)
-    const client = createAuthClient({ baseUrl: API, authFetch: createAuthFetch({}), timeout: -1 })
-    let settled = false
-    const pending = client.refresh().then(() => {
-      settled = true
-    })
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+    'waits the default 30 s, not forever, when the timeout is %p',
+    async (timeout) => {
+      jest.useFakeTimers()
+      locks.hold(LOCK)
+      const client = createAuthClient({ baseUrl: API, authFetch: createAuthFetch({}), timeout })
 
-    await jest.advanceTimersByTimeAsync(60 * 60 * 1_000)
-    expect(settled).toBe(false)
-    release()
-    await jest.advanceTimersByTimeAsync(50)
+      const failure = client.refresh().catch((err: unknown) => err)
+      await jest.advanceTimersByTimeAsync(29_999)
+      expect(server.log.refreshes).toBe(0)
+      await jest.advanceTimersByTimeAsync(1)
 
-    await pending
-  })
+      expect(await failure).toMatchObject({ message: 'Refresh failed: unreachable', status: 0 })
+      expect(server.log.refreshes).toBe(0)
+    }
+  )
 
   it('rejects with the 401 and sends one refresh when the server refuses the lock holder itself', async () => {
     jar.refresh = 'unknown'
