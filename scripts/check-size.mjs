@@ -414,9 +414,9 @@ const BUDGETS = [
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,884 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
-  // 23 B above the measured 10,507 B, which holds the proxy, the route handlers, and the page and the static script
+  // 30 B above the measured 11,240 B, which holds the proxy, the route handlers, and the page and the static script
   // with which the silent-refresh route orders a restored tab behind the refresh lock.
-  { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 10_530 }
+  { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 11_270 }
 ]
 
 /**

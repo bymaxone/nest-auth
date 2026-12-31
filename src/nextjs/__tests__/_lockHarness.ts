@@ -9,7 +9,10 @@ import vm from 'node:vm'
 import { LOCK_SCRIPT, PAGE_DEADLINE_SECONDS, PAGE_TITLE } from '../internal/refreshLockPage'
 
 export interface Tab {
+  /** The URL of the first `location.replace`: the navigation that unloads the document. */
   readonly replaced: string[]
+  /** Every `location.replace` call the script made, including the ones after the first. */
+  readonly replaceCalls: string[]
   readonly requested: string[]
   /** The title the document shows. */
   title(): string
@@ -41,6 +44,7 @@ export const DEADLINE_MS = PAGE_DEADLINE_SECONDS * 1000
 function fakeLocation(
   hash: string,
   replaced: string[],
+  replaceCalls: string[],
   navigationMs: number
 ): {
   location: { origin: string; pathname: string; hash: string; replace: (url: string) => void }
@@ -55,6 +59,7 @@ function fakeLocation(
     pathname: '/api/auth/silent-refresh',
     hash,
     replace: (url: string): void => {
+      replaceCalls.push(url)
       if (navigated) return
       navigated = true
       replaced.push(url)
@@ -118,10 +123,29 @@ function fakeDocument(
   return { document, title: () => title }
 }
 
+/** The `data-*` attributes the locked page puts on the script element of a tab. */
+function tabAttributes(options: {
+  destination?: string
+  endpoint?: string
+  grace?: number
+}): Record<string, string> {
+  return {
+    'data-destination': options.destination ?? '/dashboard',
+    'data-endpoint': options.endpoint ?? '/api/auth/client-refresh',
+    'data-grace': String(options.grace ?? 0)
+  }
+}
+
 /** One origin: the Web Locks and the localStorage every tab of it shares. */
 export class Origin {
   readonly storage = new Map<string, string>()
   storageThrows = false
+  /** Writes of the keys this accepts throw, as a full quota does; reads still work. */
+  failWrite: (key: string) => boolean = () => false
+  /** Lock requests this accepts reject, as a browser that refuses the request does. */
+  rejectLock: (name: string, tab: number) => boolean = () => false
+  /** The names of the rejected lock requests the script handled with `.catch`. */
+  readonly caught: string[] = []
   private readonly held = new Map<string, Promise<void>>()
   refreshStatus = 200
   refreshes = 0
@@ -129,6 +153,8 @@ export class Origin {
   /** A middleware that redirects the refresh route to a login page that answers 200. */
   redirectsToLogin = false
   redirectModes: unknown[] = []
+  /** The options of each refresh request, as the script passed them. */
+  readonly inits: Array<{ method?: unknown; credentials?: unknown; redirect?: unknown }> = []
   /** The `signal` each refresh request was given: none, when the request cannot be aborted. */
   fetchSignals: unknown[] = []
   /** Refresh requests cut off in flight because their document went away. */
@@ -150,13 +176,11 @@ export class Origin {
     request: async (
       name: string,
       options: { ifAvailable?: boolean },
-      callback: (lock: object | null) => Promise<unknown> | unknown
+      callback: (lock: object | null) => Promise<unknown> | unknown,
+      gone?: Promise<void>
     ): Promise<unknown> => {
       if (options.ifAvailable === true && (this.busy.get(name) ?? 0) > 0) return callback(null)
       this.busy.set(name, (this.busy.get(name) ?? 0) + 1)
-      if (options.ifAvailable === true && this.grantDelay > 0) {
-        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, this.grantDelay))
-      }
       const previous = this.held.get(name) ?? Promise.resolve()
       let release!: () => void
       const mine = new Promise<void>((resolve) => (release = resolve))
@@ -164,7 +188,23 @@ export class Origin {
         name,
         previous.then(() => mine)
       )
-      await previous
+      if (options.ifAvailable === true && this.grantDelay > 0) {
+        // A request that finds the lock free takes its place in the queue at once and is granted
+        // after the delay; a request made meanwhile waits behind it.
+        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, this.grantDelay))
+      }
+      if (gone !== undefined) {
+        // A document that goes away while its request is still queued never gets the lock.
+        const left = await Promise.race([previous.then(() => false), gone.then(() => true)])
+        if (left) {
+          this.busy.set(name, (this.busy.get(name) ?? 1) - 1)
+          release()
+          // The document is gone: nothing it was waiting for ever reaches it.
+          return new Promise<never>(() => undefined)
+        }
+      } else {
+        await previous
+      }
       try {
         return await callback({})
       } finally {
@@ -185,19 +225,40 @@ export class Origin {
   readonly names: string[] = []
 
   /** The Web Locks a tab sees: its lock is released when its document unloads. */
-  private locksApi(unloaded: Promise<void>): {
+  private locksApi(
+    unloaded: Promise<void>,
+    tab: number
+  ): {
     request(name: string, a: unknown, b?: unknown): Promise<unknown>
   } {
     return {
       request: (name, a, b): Promise<unknown> => {
         this.names.push(name)
+        if (this.rejectLock(name, tab)) return this.rejection(name)
         const options = typeof a === 'function' ? {} : (a as { ifAvailable?: boolean })
         const cb = (typeof a === 'function' ? a : b) as (lock: object | null) => unknown
-        return this.locks.request(name, options, (lock) =>
-          lock === null ? cb(null) : Promise.race([cb(lock), unloaded])
+        return this.locks.request(
+          name,
+          options,
+          (lock) => (lock === null ? cb(null) : Promise.race([cb(lock), unloaded])),
+          unloaded
         )
       }
     }
+  }
+
+  /** A rejected lock request that notes whether the script chained a `.catch` on it. */
+  private rejection(name: string): Promise<unknown> {
+    const rejected = Promise.reject(new Error('lock'))
+    const silence = rejected.catch.bind(rejected)
+    const chain = rejected.then.bind(rejected)
+    void silence(() => undefined)
+    return Object.assign(rejected, {
+      catch: (onRejected: (reason: unknown) => unknown): Promise<unknown> => {
+        this.caught.push(name)
+        return chain(undefined, onRejected)
+      }
+    })
   }
 
   private localStorageApi(tab: number): {
@@ -216,7 +277,7 @@ export class Origin {
         return this.storage.get(k) ?? null
       },
       setItem: (k: string, v: string): void => {
-        if (this.storageThrows) throw new Error('denied')
+        if (this.storageThrows || this.failWrite(k)) throw new Error('denied')
         this.storage.set(k, v)
         announce(k)
       },
@@ -228,16 +289,52 @@ export class Origin {
     }
   }
 
+  /** The storage listener and the timers of one tab, silent once its document is closed. */
+  private pageGlobals(
+    id: number,
+    closed: { value: boolean }
+  ): {
+    addEventListener: (type: string, listener: (event: { key: string | null }) => void) => void
+    setTimeout: (fn: () => void, ms?: number) => unknown
+    clearTimeout: (...args: Parameters<typeof clearTimeout>) => void
+  } {
+    return {
+      addEventListener: (type, listener): void => {
+        if (type === 'storage') {
+          this.listeners.set(id, (event) => {
+            if (!closed.value) listener(event)
+          })
+        }
+      },
+      setTimeout: (fn, ms) =>
+        globalThis.setTimeout(() => {
+          if (!closed.value) fn()
+        }, ms),
+      clearTimeout: (...args) => globalThis.clearTimeout(...args)
+    }
+  }
+
   /** A refresh request: cut off when the document that sent it goes away before it answers. */
   private fetchApi(
     requested: string[],
     unloaded: Promise<void>,
     tab: number
-  ): (url: string, init: { signal?: AbortSignal; redirect?: unknown }) => Promise<{ ok: boolean }> {
-    return async (url: string, init: { signal?: AbortSignal; redirect?: unknown }) => {
+  ): (
+    url: string,
+    init: { signal?: AbortSignal; redirect?: unknown; method?: unknown; credentials?: unknown }
+  ) => Promise<{ ok: boolean }> {
+    return async (
+      url: string,
+      init: { signal?: AbortSignal; redirect?: unknown; method?: unknown; credentials?: unknown }
+    ) => {
       requested.push(url)
       this.refreshes += 1
       this.redirectModes.push(init.redirect)
+      this.inits.push({
+        method: init.method,
+        credentials: init.credentials,
+        redirect: init.redirect
+      })
       this.fetchSignals.push(init.signal)
       this.sent.push({ at: Date.now(), tab })
       const step = this.script.shift() ?? { delay: this.refreshDelay, status: this.refreshStatus }
@@ -276,47 +373,30 @@ export class Origin {
   }): Tab {
     const id = (this.tabs += 1)
     const replaced: string[] = []
+    const replaceCalls: string[] = []
     const requested: string[] = []
-    const attrs: Record<string, string> = {
-      'data-destination': options.destination ?? '/dashboard',
-      'data-endpoint': options.endpoint ?? '/api/auth/client-refresh',
-      'data-grace': String(options.grace ?? 0)
-    }
-    const nav = fakeLocation(options.hash ?? '', replaced, options.navigationMs ?? 0)
-    const location = nav.location
-    const unloaded = nav.unloaded
+    const nav = fakeLocation(options.hash ?? '', replaced, replaceCalls, options.navigationMs ?? 0)
+    const { location, unloaded } = nav
     const deadline = pageDeadline(options.engine ?? 'chromium')
-    const called = deadline.called
-    const fake = fakeDocument(attrs, options.baseURI, called)
-    const document = fake.document
+    const fake = fakeDocument(tabAttributes(options), options.baseURI, deadline.called)
     const closed = { value: false }
     const context = vm.createContext({
-      document,
-      window: { stop: (): void => called('stop') },
-      navigator: { locks: this.locksApi(unloaded) },
+      document: fake.document,
+      window: { stop: (): void => deadline.called('stop') },
+      navigator: { locks: this.locksApi(unloaded, id) },
       location,
       localStorage: this.localStorageApi(id),
       fetch: this.fetchApi(requested, unloaded, id),
-      addEventListener: (type: string, listener: (event: { key: string | null }) => void): void => {
-        if (type === 'storage') {
-          this.listeners.set(id, (event) => {
-            if (!closed.value) listener(event)
-          })
-        }
-      },
       URL,
       Number,
       Date,
       encodeURIComponent,
-      setTimeout: (fn: () => void, ms?: number) =>
-        globalThis.setTimeout(() => {
-          if (!closed.value) fn()
-        }, ms),
-      clearTimeout: (...args: Parameters<typeof clearTimeout>) => globalThis.clearTimeout(...args)
+      ...this.pageGlobals(id, closed)
     })
     const plainTarget = `${location.pathname}?plain=1&redirect=${encodeURIComponent(options.destination ?? '/dashboard')}`
     return {
       replaced,
+      replaceCalls,
       requested,
       title: () => fake.title(),
       close: (): void => {

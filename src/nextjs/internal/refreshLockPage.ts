@@ -66,9 +66,6 @@ const STORAGE_KEY_PREFIX = '@bymax-one/nest-auth:refreshed:'
 const STARTED_KEY_PREFIX = '@bymax-one/nest-auth:started:'
 const HEDGED_KEY_PREFIX = '@bymax-one/nest-auth:hedged:'
 
-/** Smallest server grace window, in seconds, for which the script makes the extra presentation. */
-export const HEDGE_MIN_GRACE_SECONDS = 3
-
 /** Largest value the server accepts for `jwt.refreshGraceWindowSeconds`. */
 export const GRACE_MAX_SECONDS = 300
 
@@ -93,12 +90,14 @@ export const GRACE_MAX_SECONDS = 300
  * (1.5 s at least, 10 s at most) after the start until the later of the window minus 2 s and two
  * thirds of the window; a tab that arrives later inside that span presents at once, and the span
  * is checked again once the lock is granted. A success leaves every tab, the holder included. A
- * refusal leaves nobody presenting for that attempt. No tab presents while that request is in
+ * refusal leaves nobody presenting for that attempt. No page presents while that request is in
  * flight: a tab granted the main lock, and a tab sent to the plain route, first wait on the lock of
- * the last recorded attempt. A grace window below 3 s, one that is not an integer, and a page
- * without `localStorage` get no extra presentation. A refresh that is refused or fails (a network
- * error, or a redirect, which the `redirect` option turns into a failure) removes the attempt's
- * record, sends the tab to the plain route and keeps the lock until the document unloads, or for
+ * the last recorded attempt. A grace window below 3 s, which makes the latest moment fall before
+ * the earliest, and a page without `localStorage` get no extra presentation. A refresh that is
+ * refused or fails (a network error, or a redirect, which the `redirect` option turns into a
+ * failure) marks the attempt as spent, waits for any extra presentation of it to end, removes the
+ * attempt's record and then either leaves for the destination, when that presentation succeeded,
+ * or sends the tab to the plain route. It keeps the lock until the document unloads, or for
  * {@link HOLD_MAX_MS} when it does not, so the next tab does not present a cookie that this request
  * was still deciding about.
  *
@@ -160,7 +159,6 @@ export const LOCK_SCRIPT = `(function () {
   var key = ${JSON.stringify(STORAGE_KEY_PREFIX)} + tail;
   var startKey = ${JSON.stringify(STARTED_KEY_PREFIX)} + tail;
   var hedgedKey = ${JSON.stringify(HEDGED_KEY_PREFIX)} + tail;
-  var armed = grace % 1 === 0 && grace >= ${HEDGE_MIN_GRACE_SECONDS} && grace <= ${GRACE_MAX_SECONDS};
   var first = Math.max(1.5, Math.min(10, grace / 3)) * 1000;
   var last = Math.max(grace - 2, grace * 2 / 3) * 1000;
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -172,11 +170,10 @@ export const LOCK_SCRIPT = `(function () {
   function started() {
     var p = (read(startKey) || '').split(' ');
     var t = Number(p[1]);
-    return p[0] && t <= Date.now() ? { id: p[0], t: t } : null;
+    return p[0] ? { id: p[0], t: t } : null;
   }
-  function retire(id) {
-    var r = started();
-    if (r && r.id === id) { try { localStorage.removeItem(startKey); } catch (e) {} }
+  function retire() {
+    try { localStorage.removeItem(startKey); } catch (e) {}
   }
   function present() {
     return fetch(endpoint, {
@@ -195,9 +192,9 @@ export const LOCK_SCRIPT = `(function () {
   }
   function hedge(r) {
     navigator.locks.request(name + ':hedge:' + r.id, { ifAvailable: true }, function (lock) {
-      var cur = started();
-      if (!lock || left || holding || !cur || cur.id !== r.id || read(hedgedKey) === r.id) return;
-      if (succeeded() || Date.now() - cur.t > last || !write(hedgedKey, r.id)) return;
+      var cur = started() || {};
+      if (!lock || holding || cur.id !== r.id || read(hedgedKey) === r.id) return;
+      if (!(Date.now() - cur.t <= last) || !write(hedgedKey, r.id)) return;
       return present().then(function (res) { if (res.ok) succeed(); }, noop);
     }).catch(noop);
   }
@@ -206,14 +203,18 @@ export const LOCK_SCRIPT = `(function () {
     if (left) return;
     if (succeeded()) return done();
     var r = started();
-    if (!armed || holding || !r) return;
+    if (holding || !r) return;
     var age = Date.now() - r.t;
+    if (age < 0) return;
     if (age < first) timer = setTimeout(tick, first - age);
-    else if (age <= last) hedge(r);
+    else hedge(r);
   }
   function fail(id) {
-    retire(id);
-    return barrier(id).then(function () { return succeeded() ? done() : stay(); });
+    write(hedgedKey, id);
+    return barrier(id).then(function () {
+      retire();
+      return succeeded() ? done() : stay();
+    });
   }
   function attempt() {
     if (succeeded()) return done();
@@ -221,7 +222,7 @@ export const LOCK_SCRIPT = `(function () {
     write(startKey, id + ' ' + Date.now());
     return present().then(function (res) {
       if (!res.ok) return fail(id);
-      retire(id);
+      retire();
       return succeed();
     }, function () { return fail(id); });
   }
@@ -231,7 +232,7 @@ export const LOCK_SCRIPT = `(function () {
     return barrier(prior && prior.id).then(attempt);
   }).catch(plain);
   addEventListener('storage', function (e) {
-    if (e.key === null || e.key === key || e.key === startKey) tick();
+    if (e.key === key || e.key === startKey) tick();
   });
   tick();
 })();

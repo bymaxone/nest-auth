@@ -168,9 +168,10 @@ export interface SilentRefreshHandlerConfig {
    * Requires the host's `Content-Security-Policy` to allow scripts from `'self'` (the script is
    * served by this same route, as `?script=refresh-lock`) and the client refresh route to be
    * mounted at {@link clientRefreshPath}, and `connect-src` to allow `'self'`, because the page
-   * calls `fetch`. A request that is not a document navigation, a browser without Web Locks, a
-   * blocked script and a refresh that is refused or fails all end at the plain redirect, once. The
-   * page's 60-second deadline applies only when the script does not run. The extra presentation
+   * calls `fetch`. A request that is not a document navigation, a browser without Web Locks and a
+   * blocked script end at the plain redirect. So does a refresh that is refused or fails, once,
+   * unless the extra presentation of another tab succeeds first: the tab then goes to the
+   * destination. The page's 60-second deadline applies only when the script does not run. The extra presentation
    * can lose a session the plain lock would have kept, when the server holds the first request
    * longer than the grace window before rotating it; see the README.
    */

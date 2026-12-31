@@ -971,9 +971,11 @@ is undecided, one waiting tab presents the same cookie once more, from a third o
 (at least 1.5 seconds, at most 10) after the holder started, until the later of the window minus 2
 seconds and two thirds of the window; a tab that arrives after the first moment and inside the
 span presents at once. A success leaves every tab, the holder included. A refusal leaves nobody
-presenting for that attempt, and no tab presents while that request is in flight: a tab granted the
-lock, and a tab on its way to the plain handler, first wait for it. A window below 3 seconds and a browser with no usable `localStorage` get no extra
-presentation; the tabs then queue without a bound.
+presenting for that attempt, and no page presents while that request is in flight: a tab granted the
+lock, and a tab on its way to the plain handler, first wait for it, and a tab whose own request
+was refused keeps the attempt on record until that wait is over. A window below 3 seconds and a
+browser with no usable `localStorage` get no extra presentation; the tabs then queue without a
+bound.
 
 **Bounds and fallbacks.** The script waits for the lock without a bound: a waiter that gave up and
 presented the cookie again would present one the holder's refresh has already consumed. For the
@@ -1007,6 +1009,10 @@ available the script still refreshes under the lock and only loses the skip.
 - A refresh that never answers keeps the holder on the blank page with no deadline: the script's
   request has no timeout of its own, so the browser's or the server's decides. The tabs queued
   behind it leave after the extra presentation succeeds, and otherwise stay until it is decided.
+  The same holds when the holder was refused and the extra presentation never answers: every tab
+  waits for it (600 seconds in the test harness, with no answer at all).
+- When the holder's request and the extra presentation are both refused and the holder's tab is
+  closed, the next holder presents once more, which makes three presentations of one cookie.
 - A host rate limit on `silent-refresh` counts the page, the script and the plain request of one
   navigation separately.
 - A script request that connects and never answers keeps the browser's load event from firing, and

@@ -52,6 +52,8 @@ describe('locked page — what the route answers', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(res.headers.get('cache-control')).toBe('no-store, no-cache')
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer')
     const html = await res.text()
     expect(html).toContain('data-destination="/dashboard"')
     expect(html).toContain('data-endpoint="/api/auth/client-refresh"')
@@ -101,6 +103,7 @@ describe('locked page — what the route answers', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('text/javascript; charset=utf-8')
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(res.headers.get('cache-control')).toBe('no-cache')
     expect(await res.text()).toBe(LOCK_SCRIPT)
   })
 
@@ -300,7 +303,9 @@ describe.each([
     tab.run()
     await settle()
     expect(origin.redirectModes).toEqual(['error'])
-    expect(origin.storage.size).toBe(0)
+    expect([...origin.storage.keys()]).toEqual([
+      '@bymax-one/nest-auth:hedged:https://app.example.com/api/auth/client-refresh'
+    ])
     expect(tab.replaced).toEqual(['/api/auth/silent-refresh?plain=1&redirect=%2Fdashboard'])
   })
 
