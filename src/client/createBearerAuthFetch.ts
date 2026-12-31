@@ -50,7 +50,7 @@ import {
   sessionOf,
   writeCountOf
 } from './tokenStore'
-import { markTransientFailure } from './transientRefresh'
+import { drain, markTransientFailure } from './transientRefresh'
 
 /** Configuration of {@link createBearerAuthFetch}. */
 export interface BearerAuthFetchConfig {
@@ -300,24 +300,6 @@ async function send(
     return await fetch(target, attempt.init)
   } finally {
     attempt.cleanup()
-  }
-}
-
-/**
- * Releases a response body nobody will read, so the connection goes back to the pool.
- *
- * A body that is already locked or errored refuses the cancel; that refusal is expected and has
- * nothing to report, so it is swallowed here rather than left as an unhandled rejection.
- *
- * Not part of the public API.
- *
- * @param response - The response whose body is dropped.
- */
-export async function drain(response: Response): Promise<void> {
-  try {
-    await response.body?.cancel()
-  } catch {
-    // Locked or errored: nothing left to release.
   }
 }
 

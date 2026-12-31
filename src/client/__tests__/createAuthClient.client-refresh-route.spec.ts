@@ -50,23 +50,29 @@ afterEach(() => jest.restoreAllMocks())
 
 describe('createAuthClient through the real client-refresh handler', () => {
   it.each([
-    ['a 503', new Response(null, { status: 503 })],
-    ['a 429', new Response(null, { status: 429, headers: { 'retry-after': '3' } })],
-    ['a failed request', new TypeError('fetch failed')]
-  ] as const)('keeps the session when the API answers %s', async (_label, upstream) => {
+    ['a 503', new Response(null, { status: 503 }), 503],
+    ['a 429', new Response(null, { status: 429, headers: { 'retry-after': '3' } }), 429],
+    ['a failed request', new TypeError('fetch failed'), 502],
+    [
+      'a status above 599',
+      { ok: false, status: 999, type: 'basic', headers: new Headers() } as unknown as Response,
+      502
+    ]
+  ] as const)('keeps the session when the API answers %s', async (_label, upstream, status) => {
     const { client, expired, seen } = build(upstream)
 
-    await expect(client.getMe()).rejects.toMatchObject({ name: 'AuthClientError' })
-    const error = await client.getMe().catch((e: unknown) => e)
-    expect((error as { status: number }).status).not.toBe(401)
+    await expect(client.getMe()).rejects.toMatchObject({ name: 'AuthClientError', status })
+
     expect(expired).not.toHaveBeenCalled()
-    expect(seen.filter((u) => u === `${API}/auth/refresh`).length).toBeGreaterThan(0)
+    expect(seen.filter((u) => u === `${API}/auth/refresh`)).toHaveLength(1)
   })
 
   it('ends the session when the API refuses the refresh credential', async () => {
-    const { client, expired } = build(new Response(null, { status: 401 }))
+    const { client, expired, seen } = build(new Response(null, { status: 401 }))
 
     await expect(client.getMe()).rejects.toMatchObject({ status: 401 })
+
     expect(expired).toHaveBeenCalledTimes(1)
+    expect(seen.filter((u) => u === `${API}/auth/refresh`)).toHaveLength(1)
   })
 })

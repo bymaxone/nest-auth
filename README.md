@@ -904,9 +904,9 @@ export const POST = createClientRefreshHandler({ apiBase: process.env.API_BASE_U
 ```
 
 The refresh route answers `200` with the new cookies, or an empty body with one of these statuses: `401` when
-the upstream refused the refresh credential (any `4xx`, an opaque redirect, or a `2xx` that set no cookie);
+the upstream refused the refresh credential (any other `4xx`, an opaque redirect, or a `2xx` that set no cookie);
 the upstream `429` or `5xx` as it came, with its `Retry-After` when it sent one, and `502` when the upstream
-did not answer. Only `401` ends the session in the browser; the other answers leave the user signed in so the
+did not answer or answered a status above `599`. Only `401` ends the session in the browser; the other answers leave the user signed in so the
 next check can refresh again.
 
 ```typescript

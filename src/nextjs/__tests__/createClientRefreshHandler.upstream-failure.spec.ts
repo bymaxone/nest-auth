@@ -63,6 +63,27 @@ describe('createClientRefreshHandler — an upstream that did not decide the ses
     expect(response.headers.has('retry-after')).toBe(false)
   })
 
+  // `fetch` hands back a status above 599, but `new Response` refuses to carry one, so the upstream
+  // is a stand-in with the shape the handler reads.
+  it.each([600, 999])(
+    'answers 502 for an upstream status of %i instead of throwing',
+    async (status) => {
+      const stub = {
+        ok: false,
+        status,
+        type: 'basic',
+        headers: new Headers({ 'retry-after': '5' })
+      } as unknown as Response
+
+      const response = await answerFor(stub)
+
+      expect(response.status).toBe(502)
+      expect(await response.text()).toBe('')
+      expect(response.headers.get('cache-control')).toBe('no-store, no-cache')
+      expect(response.headers.has('retry-after')).toBe(false)
+    }
+  )
+
   it('answers 502, empty and not storable, when the request to the upstream fails', async () => {
     const response = await answerFor(new TypeError('fetch failed'))
 

@@ -64,12 +64,21 @@ export function failedRotationError(failure: RefreshFailure): AuthClientError {
   return new AuthClientError(`Refresh failed: ${failure.reason}`, statusOf(failure))
 }
 
-/** Releases the body of a response nobody will read; a body already locked or errored refuses. */
-async function release(response: Response): Promise<void> {
+/**
+ * Releases a response body nobody will read, so the connection goes back to the pool.
+ *
+ * A body that is already locked or errored refuses the cancel; that refusal is expected and has
+ * nothing to report, so it is swallowed here rather than left as an unhandled rejection.
+ *
+ * Not part of the public API.
+ *
+ * @param response - The response whose body is dropped.
+ */
+export async function drain(response: Response): Promise<void> {
   try {
     await response.body?.cancel()
   } catch {
-    // Nothing to release: the body is already locked or errored.
+    // Locked or errored: nothing left to release.
   }
 }
 
@@ -82,6 +91,6 @@ async function release(response: Response): Promise<void> {
 export function throwIfTransient(response: Response): void {
   const failure = transientFailureOf(response)
   if (failure === undefined) return
-  void release(response)
+  void drain(response)
   throw failedRotationError(failure)
 }

@@ -55,6 +55,7 @@ import { isCrossSiteRequest } from './helpers/routeHandlerUtils'
 const BAD_GATEWAY_STATUS = 502
 const TOO_MANY_REQUESTS_STATUS = 429
 const SERVER_ERROR_STATUS = 500
+const MAX_HTTP_STATUS = 599
 
 /**
  * Configuration contract for {@link createClientRefreshHandler}.
@@ -95,7 +96,8 @@ export type ClientRefreshHandler = (request: NextRequest) => Promise<Response>
  *      deployments.
  *   4. Passes an upstream `429` or `5xx` on with its status and an empty
  *      body, keeping the upstream `Retry-After` when it sent one, and
- *      answers `502` when the request to the upstream fails. None of
+ *      answers `502` when the request to the upstream fails or its
+ *      status is above `599`, which a `Response` cannot carry. None of
  *      these decided anything about the session, so the client keeps it.
  *   5. Returns `401` with an empty body for every other failure (a
  *      `4xx` from the upstream, a 2xx upstream that failed to emit
@@ -173,6 +175,9 @@ export function createClientRefreshHandler(
  */
 function failureOf(upstream: Response): Response | null {
   if (upstream.type === 'opaqueredirect') return buildUnauthorisedResponse()
+  // `fetch` accepts a status above 599 and `Response` refuses to carry one, so it is passed on as
+  // the gateway's own failure.
+  if (upstream.status > MAX_HTTP_STATUS) return buildUndecidedResponse(BAD_GATEWAY_STATUS)
   if (upstream.status === TOO_MANY_REQUESTS_STATUS || upstream.status >= SERVER_ERROR_STATUS) {
     return buildUndecidedResponse(upstream.status, upstream.headers.get('retry-after'))
   }
