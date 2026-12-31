@@ -191,4 +191,27 @@ describe.each([
       expect(origin.sent.map((s) => s.tab)).toEqual([1, 2])
     }
   )
+
+  it.each([
+    ['refused', { delay: 400, status: 401 }],
+    ['failing', { delay: 400, status: 200, fails: true }]
+  ])(
+    'leaves when its %s extra presentation ends after a success while the holder keeps the lock',
+    async (_kind, step) => {
+      const origin = new Origin()
+      origin.script = [NEVER, step]
+      const holder = origin.tab({ script, grace: 3 })
+      const hedger = origin.tab({ script, grace: 3 })
+      holder.run()
+      hedger.run()
+      await elapse(1_700)
+      expect(origin.sent.map((s) => s.tab)).toEqual([1, 2])
+      origin.writeAnnounced(DONE, `x ${Date.now()}`)
+      await elapse(100)
+      expect(hedger.replaced).toEqual([])
+      await elapse(200)
+      expect(hedger.replaced).toEqual(['/dashboard'])
+      expect(origin.sent.map((s) => s.tab)).toEqual([1, 2])
+    }
+  )
 })
