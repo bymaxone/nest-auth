@@ -2,8 +2,8 @@
  * @fileoverview The two Next.js refresh routes agree on which upstream answers leave the session
  * alone: wherever the client route reports that the upstream did not decide (429, 5xx, a throw, a
  * status above 599) the silent-refresh route keeps the cookies, and wherever the client route
- * refuses it clears them. A status the client route learns to pass on fails here until the
- * silent-refresh route follows. A 403 is not in the table: which 403 codes end the session is a
+ * refuses it clears them. A status in either table below that the client route answers
+ * differently fails here until the silent-refresh route follows. A 403 is not in the table: which 403 codes end the session is a
  * separate question, answered by the code and not by the status.
  * @layer nextjs
  */
@@ -34,10 +34,12 @@ const UNDECIDED: ReadonlyArray<readonly [string, Arrange]> = [
 ]
 
 const REFUSED: ReadonlyArray<readonly [string, Arrange]> = [
-  ...[400, 401, 404, 409, 410, 422, 428, 430, 499].map((status): readonly [string, Arrange] => [
-    `a ${status}`,
-    (spy) => spy.mockResolvedValue(upstream(status))
-  ]),
+  ...[400, 401, 404, 408, 409, 410, 422, 425, 428, 430, 499].map(
+    (status): readonly [string, Arrange] => [
+      `a ${status}`,
+      (spy) => spy.mockResolvedValue(upstream(status))
+    ]
+  ),
   ['an opaque redirect', (spy) => spy.mockResolvedValue(upstream(302, true))],
   ['a 2xx without cookies', (spy) => spy.mockResolvedValue(upstream(200))]
 ]

@@ -115,9 +115,9 @@ export interface SilentRefreshHandlerConfig {
   readonly refreshPath?: string
 
   /**
-   * Cookie names the handler clears on refresh failure. These must
+   * Cookie names the handler clears when the upstream refuses the refresh. These must
    * match the upstream NestJS auth module's configuration. On
-   * failure the handler clears:
+   * a refusal the handler clears:
    *   - `access` at path `/`
    *   - `refresh` at `refreshCookiePath` (default `/api/auth`; see the field's note — it
    *     must match the scope the upstream module planted the cookie with)

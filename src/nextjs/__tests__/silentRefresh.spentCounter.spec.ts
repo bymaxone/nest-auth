@@ -21,21 +21,31 @@ describe('createAuthProxy — a protected URL left with the refresh counter at t
     )
   }
 
-  it.each([
-    ['no access cookie', false],
-    ['an expired access token', true]
-  ])('goes to the login page and keeps the cookies with %s', async (_label, withExpiredToken) => {
-    const { proxy } = createAuthProxy(DEFAULT_PROXY_CONFIG)
-    const cookies: Record<string, string> = { has_session: '1' }
-    if (withExpiredToken) cookies['access_token'] = await expiredAccessToken()
-    const request = makeMockRequest({ url: 'https://app.example.com/dashboard?_r=2', cookies })
+  const COUNTERS = ['2', String(Number.MAX_SAFE_INTEGER)]
+  const CASES = COUNTERS.flatMap((counter) => [
+    [`no access cookie, counter ${counter}`, false, counter] as const,
+    [`an expired access token, counter ${counter}`, true, counter] as const
+  ])
 
-    const response = await proxy(request as never)
+  it.each(CASES)(
+    'goes to the login page and keeps the cookies with %s',
+    async (_label, withExpiredToken, counter) => {
+      const { proxy } = createAuthProxy(DEFAULT_PROXY_CONFIG)
+      const cookies: Record<string, string> = { has_session: '1' }
+      if (withExpiredToken) cookies['access_token'] = await expiredAccessToken()
+      const request = makeMockRequest({
+        url: `https://app.example.com/dashboard?_r=${counter}`,
+        cookies
+      })
 
-    const location = new URL(response.headers.get('location') ?? '', 'https://app.example.com')
-    expect(location.pathname).toBe('/auth/login')
-    expect(location.searchParams.get('reason')).toBe('expired')
-    expect(response.headers.getSetCookie()).toEqual([])
-    expect(fetchSpy).not.toHaveBeenCalled()
-  })
+      const response = await proxy(request as never)
+
+      const location = new URL(response.headers.get('location') ?? '', 'https://app.example.com')
+      expect(location.pathname).toBe('/auth/login')
+      expect(location.pathname).not.toBe('/api/auth/silent-refresh')
+      expect(location.searchParams.get('reason')).toBe('expired')
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect(fetchSpy).not.toHaveBeenCalled()
+    }
+  )
 })

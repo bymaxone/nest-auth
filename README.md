@@ -934,8 +934,12 @@ redirected to with the counter set to its largest value, which the proxy reads a
 send the browser back to the route; a destination without the counter goes to
 `loginPath?reason=expired`; every cookie stays in all of these.
 A refusal (any other `4xx`, an opaque redirect, a `2xx` that set no cookie) still clears the three
-cookies. One outage costs one upstream request per navigation, and two when `serializeTabRefresh` is
-on and the navigation is a document one (the page's refresh, then the plain request). A URL left
+cookies. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
+document navigation it usually costs two: the page's refresh, then the plain request. It costs one
+when the page's script does not run or the browser has no `navigator.locks`, and a tab that waits
+behind another can add a presentation of its own. If the server rotated the token and then answered
+`5xx`, the cookie that was kept is already consumed, so a refresh made after the grace window is
+reported as token reuse and ends the session. A URL left
 with the counter spent is not refreshed when it is reloaded (a public page renders, a protected one
 goes to the login page); the next navigation to a clean URL tries once.
 
@@ -1031,8 +1035,8 @@ cancels it in every engine alone), so the 60 seconds apply only when the script 
 scripting off or a script blocked by the host's policy the browser reaches the plain redirect, and a
 user in the blocked-script case sees the blank page for 60 seconds. A browser without
 `navigator.locks` goes to the plain handler at once. The plain
-handler refreshes with whichever cookie the browser holds and signs the user out if that fails, so
-a `429` from the refresh limit on the plain handler signs the user out. If `localStorage` is not
+handler refreshes with whichever cookie the browser holds. A refusal signs the user out there; a
+`429`, a `5xx` or no answer keeps the cookies and takes the spent-counter or the login exit. If `localStorage` is not
 available the script still refreshes under the lock and only loses the skip.
 
 **What it does not cover.**

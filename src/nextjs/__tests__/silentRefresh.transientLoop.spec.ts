@@ -152,6 +152,16 @@ describe('a transient refresh failure ends the redirect chain', () => {
     })
   })
 
+  it('settles from a start URL that carries a duplicated counter', async () => {
+    fetchSpy.mockResolvedValue(upstream(503))
+
+    const settled = await browser()(`/about?_r=0&_r=${SPENT}`)
+
+    expect(settled.outcome).toBe('rendered')
+    expect(settled.finalUrl.pathname).toBe('/about')
+    expect(fetchSpy.mock.calls.length).toBeLessThanOrEqual(1)
+  })
+
   it('does not refresh again when a public URL left with a spent counter is reloaded', async () => {
     fetchSpy.mockResolvedValue(upstream(503))
     const navigate = browser()
