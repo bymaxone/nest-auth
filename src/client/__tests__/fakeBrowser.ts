@@ -198,7 +198,7 @@ export class FakeLocks {
   }
 }
 
-/** The globals a browsing context has and Node does not. */
+/** The globals the page install replaces. */
 type PageGlobal = 'document' | 'navigator' | 'location'
 
 /** Each global's descriptor as it was before the install; a map, so no key is a computed access. */

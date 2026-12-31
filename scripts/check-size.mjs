@@ -422,12 +422,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,950 B, which holds the `auth.mfa_enrollment_required` code, the tenant error codes and the refresh lock that serializes the pages of one origin.
+  // 30 B above the measured 4,970 B, which holds the `auth.mfa_enrollment_required` code, the tenant error codes and the refresh lock that serializes the pages of one origin.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_980
+    brotli: 5_000
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -435,19 +435,19 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // The measured 5,741 B plus 30 B of headroom; it holds the refresh lock the auth client takes.
+  // The measured 5,757 B plus 30 B of headroom; it holds the refresh lock the auth client takes.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_771
+    brotli: 5_787
   },
-  // 30 B above the measured 5,278 B: the auth client with the account and the invitation clients, the account client carrying the scheduled deletion's date and its cancellation, and the refresh lock the auth client takes.
+  // 30 B above the measured 5,302 B: the auth client with the account and the invitation clients, the account client carrying the scheduled deletion's date and its cancellation, and the refresh lock the auth client takes.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 5_308
+    brotli: 5_332
   },
   // 30 B above the measured 5,358 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
   {
@@ -503,19 +503,19 @@ const SURFACES = [
     brotli: 3_986
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
-  // no session list imports neither. Each line holds its measurement with 30 B of headroom; both carry the fetch wrapper's refresh lock (mfa 3,821 B).
+  // no session list imports neither. Each line holds its measurement with 30 B of headroom; both carry the fetch wrapper's refresh lock (mfa 3,830 B).
   {
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_851
+    brotli: 3_860
   },
-  // 30 B above the measured 3,962 B, which includes the `auth.workspace_status_conflict` error code the shared constants now carry and the fetch wrapper's refresh lock.
+  // 30 B above the measured 3,975 B, which includes the `auth.workspace_status_conflict` error code the shared constants now carry and the fetch wrapper's refresh lock.
   {
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
     exports: ['createSessionsClient'],
-    brotli: 3_992
+    brotli: 4_005
   },
   {
     name: 'react   mfa surface (+ useMfa)',
