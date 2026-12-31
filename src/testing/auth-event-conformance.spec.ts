@@ -97,6 +97,7 @@ describe('runAuthEventPortConformance', () => {
       'count-reason.scope',
       'count-reason.plane-is-not-a-group',
       'count-ip.scope',
+      'count-ip.same-id-on-two-planes',
       'purge.platform-scope'
     ]
 

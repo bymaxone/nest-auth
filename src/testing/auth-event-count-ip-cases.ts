@@ -154,7 +154,7 @@ const userCases: AuthEventKitCase[] = [
       topN: 100
     })
     expectIps(
-      rows.filter((row) => row.ip === ip),
+      rows,
       [`${ip}|3|2`],
       'one id in two tenants is two accounts, and its repeated events count once'
     )
@@ -170,7 +170,7 @@ const userCases: AuthEventKitCase[] = [
     }
     const rows = await kit.repository.countByIp({ ...spot.window, tenantId: '', topN: 100 })
     expectIps(
-      rows.filter((row) => row.ip === ip),
+      rows,
       [`${ip}|3|2`],
       'one id on the dashboard plane and on the platform plane is two accounts'
     )
