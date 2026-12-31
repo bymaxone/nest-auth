@@ -123,7 +123,7 @@ export async function underRefreshLock<T>(
   const timer = waitMs > 0 ? setTimeout(() => controller.abort(), waitMs) : undefined
   // Created before the request, so an abort between the grant and the callback is not missed.
   const aborted = new Promise<void>((resolve) =>
-    controller.signal.addEventListener('abort', () => resolve(), { once: true })
+    controller.signal.addEventListener('abort', () => resolve())
   )
   let granted = false
   try {

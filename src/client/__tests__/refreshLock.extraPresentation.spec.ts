@@ -149,6 +149,8 @@ describe('underRefreshLock with an extra presentation in flight', () => {
       })
       await expect(underRefreshLock(ENDPOINT, 10_000, run, () => 'expired')).resolves.toBe('sent')
       expect(locks.underMain).toEqual([true])
+      // The first name is the hold the test placed; no request for an extra lock follows it.
+      expect(locks.requested).toEqual([hedgeOf('a'), NAME])
     }
   )
 
