@@ -20,6 +20,9 @@ const config: Config = {
     '<rootDir>/refresh-concurrency.e2e-spec.ts',
     '<rootDir>/refresh-reuse-detection.e2e-spec.ts',
     '<rootDir>/identifier-key-rotation.e2e-spec.ts',
+    // A refused use of a token inside its grace window leaves the pointer for the retry: the
+    // rotation script consumes it, and the reuse reaction reads the marker it leaves.
+    '<rootDir>/tenant-gate-record-bound.e2e-spec.ts',
     // Session index, eviction and the live-session checks: SET members, `sd:` records, the
     // grace-pointer reads.
     '<rootDir>/session-eviction.e2e-spec.ts',

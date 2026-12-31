@@ -13,6 +13,7 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import type { Response as SuperResponse } from 'supertest'
@@ -34,7 +35,7 @@ import type {
   ITenantRegistry
 } from '../../src/server/interfaces/tenant-registry.interface'
 import type { BootstrappedTestApp, MockEmailProvider } from './setup'
-import { bootstrapTestApp, createMockEmailProvider } from './setup'
+import { JWT_SECRET, bootstrapTestApp, createMockEmailProvider } from './setup'
 import { memoryRepositories } from './workspace-memory-repositories'
 
 const TENANT = 'tenant-1'
@@ -116,6 +117,24 @@ interface Scenario {
 const post = (app: INestApplication, path: string): request.Test =>
   request(app.getHttpServer()).post(path)
 
+/** Fails with the response body, so a setup step that went wrong names its cause. */
+function expectStatus(res: SuperResponse, status: number, step: string): void {
+  if (res.status !== status) {
+    throw new Error(`${step}: expected ${status}, got ${res.status} ${JSON.stringify(res.body)}`)
+  }
+}
+
+/** Signs in and returns the access token, failing with the body when the sign-in is refused. */
+async function signIn(harness: Harness, email: string): Promise<string> {
+  const res = await post(harness.app, '/login').send({
+    email,
+    password: PASSWORD,
+    tenantId: TENANT
+  })
+  expectStatus(res, 200, `login ${email}`)
+  return (res.body as { accessToken: string }).accessToken
+}
+
 async function register(harness: Harness, email: string): Promise<{ id: string; refresh: string }> {
   const res = await post(harness.app, '/register').send({
     email,
@@ -123,6 +142,7 @@ async function register(harness: Harness, email: string): Promise<{ id: string; 
     name: 'Record Bound',
     tenantId: TENANT
   })
+  expectStatus(res, 201, `register ${email}`)
   const body = res.body as { refreshToken: string; user: { id: string } }
   return { id: body.user.id, refresh: body.refreshToken }
 }
@@ -142,25 +162,21 @@ async function arrangeRefresh(harness: Harness): Promise<Armed> {
 async function arrangeMfa(harness: Harness): Promise<Armed> {
   const { app } = harness
   const { id } = await register(harness, 'mfa@example.com')
-  const login = await post(app, '/login').send({
-    email: 'mfa@example.com',
-    password: PASSWORD,
-    tenantId: TENANT
-  })
-  const access = (login.body as { accessToken: string }).accessToken
+  const accessToken = await signIn(harness, 'mfa@example.com')
   const setup = await post(app, '/mfa/setup')
-    .set('Authorization', `Bearer ${access}`)
+    .set('Authorization', `Bearer ${accessToken}`)
     .send({ password: PASSWORD })
   const secret = (setup.body as { secret: string }).secret
   const step = Math.floor(Date.now() / 1000 / 30)
   await post(app, '/mfa/verify-enable')
-    .set('Authorization', `Bearer ${access}`)
+    .set('Authorization', `Bearer ${accessToken}`)
     .send({ code: generateHotp(secret, step) })
   const second = await post(app, '/login').send({
     email: 'mfa@example.com',
     password: PASSWORD,
     tenantId: TENANT
   })
+  expectStatus(second, 200, 'login mfa@example.com with a second factor')
   const tempToken = (second.body as { mfaTempToken: string }).mfaTempToken
   expect(id).not.toBe('')
   const code = generateHotp(secret, step + 1)
@@ -180,12 +196,8 @@ async function loginAdmin(harness: Harness): Promise<string> {
     if (user.email === 'admin@example.com')
       harness.boot.repo.users.set(user.id, { ...user, role: 'ADMIN' })
   }
-  const login = await post(harness.app, '/login').send({
-    email: 'admin@example.com',
-    password: PASSWORD,
-    tenantId: TENANT
-  })
-  return (login.body as { accessToken: string }).accessToken
+  const accessToken = await signIn(harness, 'admin@example.com')
+  return accessToken
 }
 
 /** Replaces the mailer's invitation send with one that keeps the raw token it was given. */
@@ -219,24 +231,11 @@ async function arrangeInvitation(harness: Harness): Promise<Armed> {
 }
 
 async function arrangeEmailChange(harness: Harness): Promise<Armed> {
-  const tokens: string[] = []
-  const { email } = harness.boot
-  Object.assign(email, {
-    sendEmailChangeVerification: async (_t: string, _to: string, token: string) => {
-      tokens.push(token)
-    },
-    sendEmailChangedNotification: async () => undefined
-  })
   const { refresh } = await register(harness, 'change@example.com')
   expect(refresh).not.toBe('')
-  const login = await post(harness.app, '/login').send({
-    email: 'change@example.com',
-    password: PASSWORD,
-    tenantId: TENANT
-  })
-  const access = (login.body as { accessToken: string }).accessToken
+  const accessToken = await signIn(harness, 'change@example.com')
   await post(harness.app, '/email/change')
-    .set('Authorization', `Bearer ${access}`)
+    .set('Authorization', `Bearer ${accessToken}`)
     .send({ newEmail: 'adopted@example.com', currentPassword: PASSWORD })
   const token = harness.changeTokens[0] ?? ''
   return {
@@ -253,12 +252,8 @@ interface WorkspaceHarness {
 
 async function workspaceOf(harness: Harness, email: string): Promise<WorkspaceHarness> {
   await register(harness, email)
-  const login = await post(harness.app, '/login').send({
-    email,
-    password: PASSWORD,
-    tenantId: TENANT
-  })
-  const owner = `Bearer ${(login.body as { accessToken: string }).accessToken}`
+  const accessToken = await signIn(harness, email)
+  const owner = `Bearer ${accessToken}`
   for (const user of harness.boot.repo.users.values()) {
     if (user.email === email) {
       await harness.boot.repo.updateEmailVerified({ id: user.id, tenantId: TENANT, verified: true })
@@ -296,17 +291,13 @@ async function arrangePreview(harness: Harness): Promise<Armed> {
 async function arrangeWorkspaceAccept(harness: Harness): Promise<Armed> {
   const token = await workspaceInvite(harness, 'joiner@example.com')
   await register(harness, 'joiner@example.com')
-  const login = await post(harness.app, '/login').send({
-    email: 'joiner@example.com',
-    password: PASSWORD,
-    tenantId: TENANT
-  })
+  const accessToken = await signIn(harness, 'joiner@example.com')
   for (const user of harness.boot.repo.users.values()) {
     if (user.email === 'joiner@example.com') {
       await harness.boot.repo.updateEmailVerified({ id: user.id, tenantId: TENANT, verified: true })
     }
   }
-  const bearer = `Bearer ${(login.body as { accessToken: string }).accessToken}`
+  const bearer = `Bearer ${accessToken}`
   return {
     send: () =>
       post(harness.app, '/workspaces/invitations/accept')
@@ -526,27 +517,156 @@ describe.each(SCENARIOS)('$route and the tenant gate', (scenario) => {
     expect(answers[2]).toEqual(answers[0])
     expect(answers[0]?.[0]).toBeGreaterThanOrEqual(400)
   })
+})
 
-  // Scenario: the credential was spent by an earlier success. Expected: no record is left, so the
-  // gate is not asked and the answer is the one `off` gives.
-  it('does not ask the gate for a credential that was already spent', async () => {
-    if (scenario.spent !== true) return
+// A success spends the credential of these routes, so a second use meets no record.
+describe.each(SCENARIOS.filter((scenario) => scenario.spent === true))(
+  '$route and a spent credential',
+  (scenario) => {
+    let harness: Harness | undefined
+
+    afterEach(async () => {
+      await harness?.app.close()
+      harness = undefined
+    })
+
+    // Scenario: the credential was spent by an earlier success. Expected: no record is left, so the
+    // gate is not asked and the answer is the one `off` gives.
+    it('does not ask the gate for a credential that was already spent', async () => {
+      const answers: Array<[number, unknown]> = []
+      for (const mode of ['off', 'enforce'] as const) {
+        const booted = await bootScenario(scenario, mode)
+        harness = booted.harness
+        booted.armed.succeeded(await booted.armed.send())
+        harness.control.state = 'suspended'
+        harness.control.lookups = 0
+
+        const again = await booted.armed.send()
+
+        expect(harness.control.lookups).toBe(0)
+        answers.push([again.status, again.body])
+        await harness.app.close()
+        harness = undefined
+      }
+      expect(answers[1]).toEqual(answers[0])
+      expect(answers[0]?.[0]).toBeGreaterThanOrEqual(400)
+    })
+  }
+)
+
+/** Collects the structured events the module logs, whatever the level they are logged at. */
+function loggedEvents(): () => string[] {
+  const events: string[] = []
+  for (const level of ['log', 'warn', 'error'] as const) {
+    jest.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
+      const event = (args[0] as { event?: unknown } | null)?.event
+      if (typeof event === 'string') events.push(event)
+    })
+  }
+  return () => events
+}
+
+const REUSE = 'AUTH_REFRESH_REUSE_DETECTED'
+
+/** The refresh scenario with a grace window short enough to wait out. */
+const SHORT_GRACE: Scenario = {
+  ...(SCENARIOS[0] as Scenario),
+  options: { jwt: { secret: JWT_SECRET, refreshGraceWindowSeconds: 1 } }
+}
+
+describe('POST /refresh, a token used again inside its grace window', () => {
+  let harness: Harness | undefined
+
+  afterEach(async () => {
+    jest.restoreAllMocks()
+    await harness?.app.close()
+    harness = undefined
+  })
+
+  /** Rotates once, so the credential `send` carries is now a grace pointer. */
+  async function rotated(
+    scenario: Scenario,
+    mode: Mode
+  ): Promise<{ booted: Awaited<ReturnType<typeof bootScenario>>; successor: string }> {
+    const booted = await bootScenario(scenario, mode)
+    harness = booted.harness
+    const first = await booted.armed.send()
+    expectStatus(first, 200, 'the first rotation')
+    return { booted, successor: (first.body as { refreshToken: string }).refreshToken }
+  }
+
+  // Scenario: the tenant is unusable when the old token is replayed inside the window. Expected:
+  // the refusal, then the same token is accepted once the tenant resumes, the successor of the
+  // first rotation still refreshes, and no replay is ever reported: the refusal consumed nothing.
+  it.each(REFUSALS)(
+    'enforce, tenant %s: answers %i %s and the retry after the tenant resumes is a grace use',
+    async (state, status, code) => {
+      const events = loggedEvents()
+      const { booted, successor } = await rotated(SCENARIOS[0] as Scenario, 'enforce')
+      booted.harness.control.state = state
+
+      const refused = await booted.armed.send()
+
+      expect(refused.status).toBe(status)
+      expect(refused.body).toMatchObject({ error: { code } })
+
+      booted.harness.control.state = 'active'
+      const retry = await booted.armed.send()
+      expect(events()).not.toContain(REUSE)
+      const next = await post(booted.harness.app, '/refresh').send({ refreshToken: successor })
+      expectStatus(next, 200, 'the successor of the first rotation')
+      booted.armed.succeeded(retry)
+    }
+  )
+
+  // Scenario: `observe` and `off` on a grace use. Expected: it proceeds; `observe` asks the
+  // registry once and `off` never.
+  it.each([
+    ['observe', 1],
+    ['off', 0]
+  ] as const)('%s: proceeds and asks the registry %i time(s)', async (mode, lookups) => {
+    const { booted } = await rotated(SCENARIOS[0] as Scenario, mode)
+    booted.harness.control.state = 'suspended'
+    booted.harness.control.lookups = 0
+
+    booted.armed.succeeded(await booted.armed.send())
+
+    expect(booted.harness.control.lookups).toBe(lookups)
+  })
+
+  // Scenario: enforce, a grace use of an active tenant. Expected: exactly one registry lookup.
+  it('enforce: a grace use asks the registry once', async () => {
+    const { booted } = await rotated(SCENARIOS[0] as Scenario, 'enforce')
+    booted.harness.control.lookups = 0
+
+    booted.armed.succeeded(await booted.armed.send())
+
+    expect(booted.harness.control.lookups).toBe(1)
+  })
+
+  // Scenario: the old token is replayed after the window, on a suspended tenant. Expected: no
+  // registry call, the family is revoked and the answer is the one `off` gives.
+  it('a replay past the window is a reuse in every mode and asks no registry', async () => {
     const answers: Array<[number, unknown]> = []
     for (const mode of ['off', 'enforce'] as const) {
-      const booted = await bootScenario(scenario, mode)
-      harness = booted.harness
-      booted.armed.succeeded(await booted.armed.send())
-      harness.control.state = 'suspended'
-      harness.control.lookups = 0
+      const events = loggedEvents()
+      const { booted, successor } = await rotated(SHORT_GRACE, mode)
+      await new Promise<void>((resolve) => setTimeout(resolve, 1400))
+      booted.harness.control.state = 'suspended'
+      booted.harness.control.lookups = 0
 
-      const again = await booted.armed.send()
+      const replay = await booted.armed.send()
 
-      expect(harness.control.lookups).toBe(0)
-      answers.push([again.status, again.body])
-      await harness.app.close()
+      expect(booted.harness.control.lookups).toBe(0)
+      expect(events()).toContain(REUSE)
+      expect(
+        (await post(booted.harness.app, '/refresh').send({ refreshToken: successor })).status
+      ).toBeGreaterThanOrEqual(400)
+      answers.push([replay.status, replay.body])
+      await booted.harness.app.close()
       harness = undefined
+      jest.restoreAllMocks()
     }
     expect(answers[1]).toEqual(answers[0])
-    expect(answers[0]?.[0]).toBeGreaterThanOrEqual(400)
   })
 })

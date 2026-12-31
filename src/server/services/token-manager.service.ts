@@ -33,7 +33,7 @@ import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily, reuseRefusal, type ReusedFamily } from '../utils/end-reused-family'
-import { admitRecovery, readGraceEpoch } from '../utils/grace-recovery'
+import { admitRecovery, readGrace } from '../utils/grace-recovery'
 import { mintJti } from '../utils/mint-jti'
 import { refusedOr } from '../utils/object-prototype-guard'
 import type { RefreshSession } from '../utils/refresh-session'
@@ -427,10 +427,13 @@ export class TokenManagerService {
     const newHash = sha256(newRawRefresh)
     const refreshTtl = this.options.jwt.refreshExpiresInDays * 86_400
     const graceTtl = this.options.jwt.refreshGraceWindowSeconds
-    const { seed, epoch } = await this.readSeedSession('dashboard', oldHash, ip, userAgent)
+    const { seed, epoch, grace } = await this.readSeedSession('dashboard', oldHash, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
     this.assertRotatableTenant(seed)
-    await this.assertTenantUsable(seed)
+    // Asked BEFORE the rotation script: on a grace use the script consumes the grace pointer, so a
+    // refusal after it would leave the retry nothing to recover from and read it as a replay.
+    if (grace !== null) this.assertRotatableTenant(grace)
+    await this.assertTenantUsable(grace ?? seed)
     const newSession = buildRefreshSession(
       seed.userId,
       seed.tenantId,
@@ -514,16 +517,16 @@ export class TokenManagerService {
   /**
    * Asks the tenant gate about the tenant a refresh session belongs to, before anything is written.
    *
-   * A record that names no user is the placeholder `readSeedSession` returns when the live key is
-   * gone; it carries no tenant and is judged later, on the recovered record. Outside `enforce` the
-   * gate refuses nothing.
+   * A record that names no user is the placeholder `readSeedSession` returns when neither the live
+   * key nor a grace pointer is there. Nothing can be rotated from it, so the gate is not asked.
+   * Outside `enforce` the gate refuses nothing.
    *
    * @param session - The refresh session about to be rotated.
    * @throws {@link AuthException} with the gate's tenant refusal in `enforce`.
    */
   private async assertTenantUsable(session: RefreshSession): Promise<void> {
     if (this.tenantGate === null || session.userId === '') return
-    await this.tenantGate.assertUsable(session.tenantId)
+    await pinned(this.tenantGate.assertUsable(session.tenantId))
   }
 
   /**
@@ -578,7 +581,7 @@ export class TokenManagerService {
     oldHash: string,
     ip: string,
     userAgent: string
-  ): Promise<{ seed: RefreshSession; epoch: number }> {
+  ): Promise<{ seed: RefreshSession; epoch: number; grace: RefreshSession | null }> {
     const live = plane === 'platform' ? 'prt' : 'rt'
     const json = await pinned(this.redis.get(`${live}:${oldHash}`))
     if (json === null) {
@@ -586,15 +589,19 @@ export class TokenManagerService {
       // to plant family bookkeeping or mint a token that clears the MFA gate.
       const seed = buildRefreshSession('', '', '', ip, userAgent, false, '')
       const token = { plane, oldHash }
-      const epoch = await pinned(
-        readGraceEpoch(this.redis, token, this.logger, (held) => this.epochOf(held, plane))
+      const { epoch, session } = await pinned(
+        readGrace(this.redis, token, this.logger, (held) => this.epochOf(held, plane))
       )
-      return checked({ seed: checked(seed), epoch })
+      return checked({ seed: checked(seed), epoch, grace: session })
     }
     const seed = parseRefreshSession(json, this.logger)
     // Read BEFORE the rotation script, which stays as rust-auth has it: a sweep that lands after
     // this read leaves the access token below the stored epoch, whatever the script does.
-    return checked({ seed: checked(seed), epoch: await pinned(this.epochOf(seed, plane)) })
+    return checked({
+      seed: checked(seed),
+      epoch: await pinned(this.epochOf(seed, plane)),
+      grace: null
+    })
   }
 
   /**
@@ -633,7 +640,6 @@ export class TokenManagerService {
     // top-level check saw was the placeholder, whose tenant is empty by construction. The record
     // that actually mints the next session is this one.
     this.assertRotatableTenant(graceSession)
-    await this.assertTenantUsable(graceSession)
     const anotherNewRefresh = generateSecureToken()
     const anotherNewHash = sha256(anotherNewRefresh)
     const anotherSession = buildRefreshSession(

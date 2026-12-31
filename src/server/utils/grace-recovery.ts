@@ -41,27 +41,37 @@ export interface PresentedToken {
   oldHash: string
 }
 
+/** What a grace pointer holds, read before the rotation script consumes it. */
+export interface GraceRead {
+  /** The stored epoch of the account the pointer names; `0` when there is no pointer. */
+  epoch: number
+  /** The session record the pointer holds, or `null` when there is no pointer. */
+  session: RefreshSession | null
+}
+
 /**
- * Reads the epoch of the account a grace pointer names, before the rotation script consumes it.
- * An account-wide revocation either removes the pointer first or advances the epoch above it.
+ * Reads the grace pointer of a presented token, before the rotation script consumes it, and the
+ * epoch of the account it names. An account-wide revocation either removes the pointer first or
+ * advances the epoch above it.
  *
  * @param redis - The store the pointer is read from.
  * @param token - The presented token.
  * @param logger - Told of a pointer that holds no session record.
  * @param epochOf - Reads the stored epoch of the account a session names.
- * @returns The stored epoch; `0`, which any advanced epoch refuses, when there is no pointer.
+ * @returns The pointer's session and the stored epoch; `0` and `null`, which any advanced epoch
+ *   refuses, when there is no pointer.
  * @throws {@link AuthException} `REFRESH_TOKEN_INVALID` when the pointer holds no session record.
  */
-export async function readGraceEpoch(
+export async function readGrace(
   redis: Pick<AuthRedisService, 'get'>,
   { plane, oldHash }: PresentedToken,
   logger: Logger,
   epochOf: (session: RefreshSession) => Promise<number>
-): Promise<number> {
+): Promise<GraceRead> {
   const pointer = plane === 'platform' ? 'prp' : 'rp'
   const held = await pinned(redis.get(`${pointer}:${oldHash}`))
-  if (held === null) return 0
+  if (held === null) return checked({ epoch: 0, session: null })
   // `{successorHash}:{json}`, as the rotation script writes it.
   const session = parseRefreshSession(held.slice(held.indexOf(':') + 1), logger)
-  return checked(await pinned(epochOf(session)))
+  return checked({ epoch: await pinned(epochOf(session)), session })
 }
