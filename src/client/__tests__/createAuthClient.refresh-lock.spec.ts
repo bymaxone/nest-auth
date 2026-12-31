@@ -1,0 +1,112 @@
+/**
+ * The explicit `refresh()` of the cookie client presents the same cookie as the automatic refresh,
+ * so it waits for the same lock of its own URL and answers a wait that ran out with an error.
+ */
+
+import { AuthClientError } from '../../shared'
+import { createAuthClient } from '../createAuthClient'
+import { createAuthFetch } from '../createAuthFetch'
+import { FakeLocks, installPage, makeServer, uninstallPage } from './fakeBrowser'
+import type { Jar } from './fakeBrowser'
+
+const API = 'https://api.test'
+const LOCK = `@bymax-one/nest-auth:refresh:${API}/auth/refresh`
+
+let jar: Jar
+let server: ReturnType<typeof makeServer>
+let locks: FakeLocks
+
+beforeEach(() => {
+  jar = { access: 'valid', refresh: 'rt0' }
+  server = makeServer(jar)
+  locks = new FakeLocks()
+  installPage(locks)
+  globalThis.fetch = jest.fn(server.fetchImpl) as unknown as typeof fetch
+})
+
+afterEach(() => {
+  uninstallPage()
+  jest.useRealTimers()
+})
+
+describe('createAuthClient refresh', () => {
+  it('keeps three pages that refresh explicitly together signed in', async () => {
+    const clients = [1, 2, 3].map(() => createAuthClient({ baseUrl: API }))
+
+    await Promise.all(clients.map((client) => client.refresh()))
+
+    expect(locks.requested).toEqual([LOCK, LOCK, LOCK])
+    expect(server.log.reuses).toBe(0)
+    expect(server.log.peak).toBe(1)
+  })
+
+  it('shares the lock with the automatic refresh when both go to one URL', async () => {
+    jar.access = 'expired'
+    const client = createAuthClient({ baseUrl: API, refreshEndpoint: `${API}/auth/refresh` })
+    const other = createAuthFetch({ baseUrl: API, refreshEndpoint: `${API}/auth/refresh` })
+
+    const [, answer] = await Promise.all([client.refresh(), other('/api/me')])
+
+    expect(answer.status).toBe(200)
+    expect(server.log.reuses).toBe(0)
+    expect(server.log.peak).toBe(1)
+  })
+
+  it('fails as an unreachable refresh, and sends none, when the wait runs out', async () => {
+    jest.useFakeTimers()
+    locks.hold(LOCK)
+    const client = createAuthClient({ baseUrl: API, timeout: 400 })
+
+    const failure = client.refresh().catch((err: unknown) => err)
+    await jest.advanceTimersByTimeAsync(400)
+    const error = await failure
+
+    expect(error).toBeInstanceOf(AuthClientError)
+    expect(error).toMatchObject({ message: 'Refresh failed: unreachable', status: 0 })
+    expect(server.log.refreshes).toBe(0)
+  })
+
+  it('waits without a bound when the timeout is 0', async () => {
+    jest.useFakeTimers()
+    const release = locks.hold(LOCK)
+    let settled = false
+    const pending = createAuthClient({ baseUrl: API, timeout: 0 })
+      .refresh()
+      .then(() => {
+        settled = true
+      })
+
+    await jest.advanceTimersByTimeAsync(60 * 60 * 1_000)
+    expect(settled).toBe(false)
+    release()
+    await jest.advanceTimersByTimeAsync(50)
+
+    await pending
+    expect(server.log.refreshes).toBe(1)
+  })
+
+  it('waits without a bound when the timeout is not a timer delay', async () => {
+    jest.useFakeTimers()
+    const release = locks.hold(LOCK)
+    const client = createAuthClient({ baseUrl: API, authFetch: createAuthFetch({}), timeout: -1 })
+    let settled = false
+    const pending = client.refresh().then(() => {
+      settled = true
+    })
+
+    await jest.advanceTimersByTimeAsync(60 * 60 * 1_000)
+    expect(settled).toBe(false)
+    release()
+    await jest.advanceTimersByTimeAsync(50)
+
+    await pending
+  })
+
+  it('passes on the refusal of the server as it did before', async () => {
+    jar.refresh = 'unknown'
+
+    await expect(createAuthClient({ baseUrl: API }).refresh()).rejects.toMatchObject({
+      status: 401
+    })
+  })
+})

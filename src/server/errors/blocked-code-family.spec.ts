@@ -83,7 +83,7 @@ describe('lists of the blocked-account codes', () => {
   it('finds the lists it is meant to hold', () => {
     expect(literals.map((literal) => `${literal.file}::${literal.owner}`).sort()).toEqual(
       [
-        'src/client/createAuthFetch.ts::TERMINAL_REFRESH_CODES',
+        'src/client/refreshOutcome.ts::TERMINAL_REFRESH_CODES',
         'src/server/oauth/oauth-central.ts::ACCOUNT_REFUSALS',
         'src/server/observability/observe-auth.ts::BLOCKED_CODES',
         'src/server/openapi/operation-errors.ts::BLOCKED',

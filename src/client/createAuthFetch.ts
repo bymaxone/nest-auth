@@ -27,6 +27,11 @@ import {
 import { readErrorCodeFrom } from '../shared/utils/error-body'
 import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 import { joinOnBase } from './joinOnBase'
+import { underRefreshLock } from './refreshLock'
+import { TERMINAL_REFRESH_CODES, type RefreshFailure, type RefreshOutcome } from './refreshOutcome'
+
+export { TERMINAL_REFRESH_CODES } from './refreshOutcome'
+export type { RefreshFailure, RefreshFailureReason, RefreshOutcome } from './refreshOutcome'
 
 /**
  * Configuration options for {@link createAuthFetch}.
@@ -490,67 +495,6 @@ export function attachTimeout(
   }
 }
 
-/**
- * The 403 codes that mean the session is over rather than this attempt being refused.
- *
- * `AuthService.refresh` revokes EVERY session for the user before rethrowing a blocked-status or
- * pending-deletion error, so once one reaches a client there is nothing left to refresh. Treating
- * them as retryable would leave a signed-out user staring at failures with no redirect.
- *
- * The other 403 a refresh can answer is `auth.untrusted_origin`, from the origin guard that covers
- * the whole controller. That one says nothing about the credential — a deployment with a wrong
- * `trustedOrigins` would sign out every user if 403 were read as expiry — which is why the code
- * decides and the status alone does not.
- */
-export const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
-  AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION,
-  AUTH_ERROR_CODES.ACCOUNT_INACTIVE,
-  AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
-  AUTH_ERROR_CODES.ACCOUNT_BANNED,
-  AUTH_ERROR_CODES.PENDING_APPROVAL
-])
-
-/**
- * Why a refresh attempt did not produce a new session.
- *
- * Three answers, not a boolean, because the caller acts differently on each and a boolean forces
- * it to guess. Measured by a consumer against a real browser round: a rate-limited refresh answers
- * `429`, the boolean made that identical to `401`, and the caller signed the user out of a session
- * whose credential was still valid.
- *
- * - `rejected` — a 401, or a 403 whose error code names a terminal account state. The server
- *   looked at the credential and refused it. The session is over, and `status` is `401` or `403`.
- * - `unavailable` — it answered, but not with a session: a 429, a 5xx, a 403 from an origin guard,
- *   a 404 from a mistyped `routePrefix`. None of those is a statement about the credential.
- * - `unreachable` — no answer at all: offline, DNS, CORS, an aborted request.
- *
- * 403 is decided by the error CODE rather than the status, because the route answers it for two
- * unrelated reasons. `TrustedOriginGuard` covers `/refresh` and answers `auth.untrusted_origin`
- * with 403 — reading that as expiry would sign out every user of a deployment with a wrong
- * `trustedOrigins`. But `refresh` also revokes every session before rethrowing a blocked-account
- * status, and there a 403 genuinely IS the end of the session. This wrapper reads the code
- * itself: it drains the refresh body, and the caller receives the original resource response, so
- * there is nothing left for it to consult.
- */
-export type RefreshFailureReason = 'rejected' | 'unavailable' | 'unreachable'
-
-/**
- * The result of one refresh attempt.
- *
- * A discriminated union rather than a boolean with a `429` carve-out. The carve-out was offered
- * and declined by the consumer who found the defect, on the grounds that it reproduces the same
- * shape for whichever status turns out to matter next — the refresh has to report WHY it failed,
- * not whether.
- */
-export interface RefreshFailure {
-  readonly ok: false
-  readonly reason: RefreshFailureReason
-  /** HTTP status the server answered with, or `null` when there was no answer. */
-  readonly status: number | null
-}
-
-export type RefreshOutcome = { readonly ok: true } | RefreshFailure
-
 /** Classifies the answer of the refresh route and releases its body. */
 async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
   const { ok, status } = response
@@ -632,6 +576,33 @@ async function performRefresh(
 }
 
 /**
+ * {@link performRefresh} under the lock that serializes the refreshes of every page of the origin.
+ *
+ * The wait for the lock is bounded by `timeoutMs` like a request and is separate from the
+ * refresh's own bound, which starts once the lock is held; `0` waits without a bound. A wait that
+ * runs out is an unreachable refresh, never a refused one, and no refresh is sent.
+ *
+ * @param endpoint - Absolute or relative URL of the refresh route.
+ * @param credentials - The `RequestCredentials` mode the wrapper was configured with.
+ * @param defaults - The default headers of the wrapper.
+ * @param timeoutMs - The bound of the wait and of the refresh, `0` for none.
+ * @returns `{ ok: true }`, or the reason it did not produce a session.
+ */
+function lockedRefresh(
+  endpoint: string,
+  credentials: RequestCredentials,
+  defaults: Headers,
+  timeoutMs: number
+): Promise<RefreshOutcome> {
+  return underRefreshLock<RefreshOutcome>(
+    endpoint,
+    timeoutMs,
+    () => performRefresh(endpoint, credentials, defaults, timeoutMs),
+    () => ({ ok: false, reason: 'unreachable', status: null })
+  )
+}
+
+/**
  * The per-request timeout a configuration asks for.
  *
  * @param timeout - The `timeout` option, `undefined` for the default.
@@ -705,7 +676,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     if (inFlightRefresh !== null) {
       return inFlightRefresh
     }
-    const run = performRefresh(refreshEndpoint, credentials, defaultHeaders, timeoutMs).finally(
+    const run = lockedRefresh(refreshEndpoint, credentials, defaultHeaders, timeoutMs).finally(
       () => (inFlightRefresh = null)
     )
     inFlightRefresh = run
