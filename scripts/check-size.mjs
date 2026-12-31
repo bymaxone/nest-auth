@@ -414,7 +414,8 @@ const BUDGETS = [
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,884 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
-  { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
+  // 30 B above the measured 9,332 B, which holds the proxy, the route handlers and the client refresh handler.
+  { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_362 }
 ]
 
 /**
@@ -510,7 +511,7 @@ const SURFACES = [
     exports: ['createMfaClient'],
     brotli: 3_895
   },
-  // 30 B above the measured 4,008 B, which includes the `auth.workspace_status_conflict` and `auth.password_already_set` error codes the shared constants now carry and the fetch wrapper's refresh lock.
+  // 30 B above the measured 4,008 B, which includes the `auth.workspace_status_conflict` and `auth.password_already_set` error codes the shared constants carry and the fetch wrapper's refresh lock.
   {
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
