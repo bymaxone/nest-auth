@@ -22,9 +22,7 @@ import { type AuthFetch, type RefreshFailure } from './createAuthFetch'
 import {
   type BearerAuthFetchConfig,
   type BearerRefreshOutcome,
-  createBearerTransport,
-  drain,
-  transientFailureOf
+  createBearerTransport
 } from './createBearerAuthFetch'
 import {
   type AuthTokens,
@@ -34,6 +32,7 @@ import {
   readTokens,
   sessionOf
 } from './tokenStore'
+import { failedRotationError, throwIfTransient } from './transientRefresh'
 
 /** Configuration of {@link createBearerAuthClient}: the same as the bearer wrapper's. */
 export type BearerAuthClientConfig = BearerAuthFetchConfig
@@ -96,22 +95,6 @@ export function refreshErrorOf(failure: RefreshFailure | null, empty: string): A
   return failedRotationError(failure)
 }
 
-/** The error of a rotation that failed without ending the session. */
-function failedRotationError(failure: RefreshFailure): AuthClientError {
-  return new AuthClientError(`Refresh failed: ${failure.reason}`, statusOf(failure))
-}
-
-/**
- * The status a failed rotation reports. A refusal keeps its own. A failure that decided nothing
- * about the session keeps the server's status only when it is a throttle or an outage: a 403 or a
- * 404 from a proxy, a wrong route prefix or a firewall would read as the session being refused.
- */
-function statusOf(failure: RefreshFailure): number {
-  const { status } = failure
-  if (status === null) return 0
-  return failure.reason === 'rejected' || status === 429 || status >= 500 ? status : 0
-}
-
 /**
  * Reads the answer to a `getMe`, naming the rotation behind a 401 this request awaited.
  *
@@ -121,10 +104,8 @@ function statusOf(failure: RefreshFailure): number {
  *   `parseJsonOrThrow` does.
  */
 export async function readMe<T>(response: Response): Promise<T> {
-  const failure = transientFailureOf(response)
-  if (failure === undefined) return parseJsonOrThrow<T>(response)
-  void drain(response)
-  throw failedRotationError(failure)
+  throwIfTransient(response)
+  return parseJsonOrThrow<T>(response)
 }
 
 /** The tenant plane's {@link refreshErrorOf}. */

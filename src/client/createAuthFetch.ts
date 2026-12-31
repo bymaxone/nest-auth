@@ -29,6 +29,7 @@ import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 import { joinOnBase } from './joinOnBase'
 import { refreshLockName, underRefreshLock } from './refreshLock'
 import { TERMINAL_REFRESH_CODES, type RefreshFailure, type RefreshOutcome } from './refreshOutcome'
+import { markTransientFailure } from './transientRefresh'
 
 export { TERMINAL_REFRESH_CODES } from './refreshOutcome'
 export type { RefreshFailure, RefreshFailureReason, RefreshOutcome } from './refreshOutcome'
@@ -785,7 +786,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     }
 
     // A stream was read by the first send, so there is nothing left to send again.
-    if (!outcome.ok || !plan.replayable) return response
+    if (!plan.replayable || !outcome.ok) return markTransientFailure(response, outcome)
 
     // Retry the original request once. We deliberately do not loop —
     // a fresh 401 after a successful refresh indicates a server-side
