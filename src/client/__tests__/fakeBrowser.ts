@@ -198,16 +198,13 @@ export class FakeLocks {
   }
 }
 
-/** The globals a browsing context has and Node does not, as they were before the install. */
-interface Saved {
-  document: PropertyDescriptor | undefined
-  navigator: PropertyDescriptor | undefined
-  location: PropertyDescriptor | undefined
-}
+/** The globals a browsing context has and Node does not. */
+type PageGlobal = 'document' | 'navigator' | 'location'
 
-const saved: Saved = { document: undefined, navigator: undefined, location: undefined }
+/** Each global's descriptor as it was before the install; a map, so no key is a computed access. */
+const saved = new Map<PageGlobal, PropertyDescriptor | undefined>()
 
-function define(name: keyof Saved, value: unknown): void {
+function define(name: PageGlobal, value: unknown): void {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
 }
 
@@ -223,7 +220,7 @@ export function installPage(
   baseURI = href
 ): void {
   for (const name of ['document', 'navigator', 'location'] as const) {
-    saved[name] = Object.getOwnPropertyDescriptor(globalThis, name)
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
   }
   define('document', { baseURI })
   define('navigator', locks === undefined ? {} : { locks })
@@ -233,7 +230,7 @@ export function installPage(
 /** Put the globals back as `installPage` found them. */
 export function uninstallPage(): void {
   for (const name of ['document', 'navigator', 'location'] as const) {
-    const before = saved[name]
+    const before = saved.get(name)
     if (before === undefined) Reflect.deleteProperty(globalThis, name)
     else Object.defineProperty(globalThis, name, before)
   }
