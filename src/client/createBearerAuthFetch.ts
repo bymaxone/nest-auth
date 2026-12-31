@@ -321,7 +321,7 @@ async function jsonOf(response: Response): Promise<unknown> {
  * Why a refresh answer that is not a 2xx produced no session, read as the cookie wrapper reads it.
  *
  * @param response - The refresh response, unconsumed.
- * @returns `rejected` for a 401 or a 403 naming a terminal account state; `unavailable` otherwise.
+ * @returns `rejected` for a 401 or a 403 whose code is in `TERMINAL_REFRESH_CODES`; `unavailable` otherwise.
  */
 async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
   const { status } = response

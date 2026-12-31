@@ -39,7 +39,7 @@ export const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
  * `429`, the boolean made that identical to `401`, and the caller signed the user out of a session
  * whose credential was still valid.
  *
- * - `rejected` — a 401, or a 403 whose error code names a terminal account state. The server
+ * - `rejected` — a 401, or a 403 whose error code is in {@link TERMINAL_REFRESH_CODES}. The server
  *   looked at the credential and refused it. The session is over, and `status` is `401` or `403`.
  * - `unavailable` — it answered, but not with a session: a 429, a 5xx, a 403 from an origin guard,
  *   a 404 from a mistyped `routePrefix`. None of those is a statement about the credential.
@@ -49,7 +49,8 @@ export const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
  * unrelated reasons. `TrustedOriginGuard` covers `/refresh` and answers `auth.untrusted_origin`
  * with 403 — reading that as expiry would sign out every user of a deployment with a wrong
  * `trustedOrigins`. But `refresh` also revokes every session before rethrowing a blocked-account
- * status, and there a 403 genuinely IS the end of the session. This wrapper reads the code
+ * status, and spends the token before it refuses an unverified email, and there a 403
+ * genuinely IS the end of the session. This wrapper reads the code
  * itself: it drains the refresh body, and the caller receives the original resource response, so
  * there is nothing left for it to consult.
  */
