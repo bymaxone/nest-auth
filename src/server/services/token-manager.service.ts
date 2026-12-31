@@ -48,6 +48,7 @@ import { checked, pinned, PinnedAll } from '../utils/settle'
 import { readStampedEpoch } from '../utils/stamped-epoch'
 import { signerOf, verifyWithRotation } from '../utils/verify-with-rotation'
 import { AuthEventsRecorder } from './auth-events.recorder'
+import { TenantGateService } from './tenant-gate.service'
 
 /** TTL in seconds for MFA temp tokens (5 minutes). */
 const MFA_TEMP_TOKEN_TTL_SECONDS = 300
@@ -85,7 +86,10 @@ export class TokenManagerService {
     @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -426,6 +430,7 @@ export class TokenManagerService {
     const { seed, epoch } = await this.readSeedSession('dashboard', oldHash, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
     this.assertRotatableTenant(seed)
+    await this.assertTenantUsable(seed)
     const newSession = buildRefreshSession(
       seed.userId,
       seed.tenantId,
@@ -504,6 +509,21 @@ export class TokenManagerService {
     if (session.tenantId === undefined || session.tenantId === '') {
       throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
     }
+  }
+
+  /**
+   * Asks the tenant gate about the tenant a refresh session belongs to, before anything is written.
+   *
+   * A record that names no user is the placeholder `readSeedSession` returns when the live key is
+   * gone; it carries no tenant and is judged later, on the recovered record. Outside `enforce` the
+   * gate refuses nothing.
+   *
+   * @param session - The refresh session about to be rotated.
+   * @throws {@link AuthException} with the gate's tenant refusal in `enforce`.
+   */
+  private async assertTenantUsable(session: RefreshSession): Promise<void> {
+    if (this.tenantGate === null || session.userId === '') return
+    await this.tenantGate.assertUsable(session.tenantId)
   }
 
   /**
@@ -613,6 +633,7 @@ export class TokenManagerService {
     // top-level check saw was the placeholder, whose tenant is empty by construction. The record
     // that actually mints the next session is this one.
     this.assertRotatableTenant(graceSession)
+    await this.assertTenantUsable(graceSession)
     const anotherNewRefresh = generateSecureToken()
     const anotherNewHash = sha256(anotherNewRefresh)
     const anotherSession = buildRefreshSession(

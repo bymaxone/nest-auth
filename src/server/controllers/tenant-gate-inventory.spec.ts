@@ -71,7 +71,7 @@ const NO_TENANT = 'Acts on the platform plane, which has no tenant.'
 /** Row of a route whose tenant the request names and `resolveTenantId` decides. */
 const decided = (site: string): Row => ({ bucket: 'A', wired: true, reason: site })
 /** Row of a route whose tenant is read from a record or token, named by the site that reads it. */
-const recorded = (site: string): Row => ({ bucket: 'B', wired: false, reason: site })
+const recorded = (site: string): Row => ({ bucket: 'B', wired: true, reason: site })
 /** Row of an exempt route. */
 const exempt = (reason: string): Row => ({ bucket: 'D', wired: false, reason })
 
@@ -156,17 +156,9 @@ const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
 
 /**
  * The routes whose tenant is read from a record or a token and that do not refuse an unusable
- * tenant. A route cannot leave this list, or join it, without this file changing.
+ * tenant. A route cannot join this list without this file changing.
  */
-const UNWIRED: readonly string[] = [
-  'POST /email/change/confirm',
-  'POST /invitations/accept',
-  'POST /mfa/challenge',
-  'POST /refresh',
-  'POST /workspaces/invitations/accept',
-  'POST /workspaces/invitations/accept-signup',
-  'POST /workspaces/invitations/preview'
-]
+const UNWIRED: readonly string[] = []
 
 const METHODS: Readonly<Record<number, string>> = {
   [RequestMethod.GET]: 'GET',

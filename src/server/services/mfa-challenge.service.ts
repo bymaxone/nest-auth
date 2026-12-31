@@ -40,6 +40,7 @@ import { AuthEventsRecorder } from './auth-events.recorder'
 import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
 import { MfaRecordService, type MfaRecordUpdate } from './mfa-record.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { TokenManagerService } from './token-manager.service'
 
 /** The resolved MFA configuration group, present whenever the MFA services are registered. */
@@ -117,7 +118,10 @@ export class MfaChallengeService {
     @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   /** The host's hooks, read from the module's binding when a hook is needed. */
@@ -147,6 +151,8 @@ export class MfaChallengeService {
    * @throws `MFA_TEMP_TOKEN_INVALID` if the token is invalid or already consumed.
    * @throws `ACCOUNT_LOCKED` if the brute-force threshold has been reached.
    * @throws `MFA_INVALID_CODE` if the submitted code is incorrect.
+   * @throws The tenant gate's refusal when the temp token's tenant is unknown, suspended or pending
+   *   deletion, or the registry cannot answer, in `enforce`; nothing has been consumed then.
    */
   async challenge(
     mfaTempToken: string,
@@ -185,6 +191,11 @@ export class MfaChallengeService {
     mfa: MfaConfig
   ): Promise<AuthResult | PlatformAuthResult> {
     const { userId, context, tenantId, epoch: expectedEpoch } = scope
+    // The platform plane has no tenant. For a dashboard token the gate answers before the lockout
+    // counter is read, so a refused tenant leaves the counter and the temp token untouched.
+    if (context === 'dashboard' && tenantId !== undefined && tenantId !== '') {
+      await pinned(this.tenantGate?.assertUsable(tenantId))
+    }
     await pinned(this.assertNotLocked(scope))
 
     // The epoch is the one the temp token was stamped with, taken before the account was read at

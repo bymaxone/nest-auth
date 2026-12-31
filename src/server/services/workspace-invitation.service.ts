@@ -52,6 +52,7 @@ import { pageInvitations } from '../utils/workspace-invitation-page'
 import type { InvitationPage } from '../utils/workspace-invitation-page'
 import { normalizeWorkspaceName } from '../utils/workspace-name'
 import { MembershipService } from './membership.service'
+import { TenantGateService } from './tenant-gate.service'
 import { WorkspaceAuditService } from './workspace-audit.service'
 import { WorkspaceEventsService } from './workspace-events.service'
 import { WorkspaceInvitationStore } from './workspace-invitation.store'
@@ -94,7 +95,10 @@ export class WorkspaceInvitationService {
     @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions,
     @Optional()
     @Inject(WorkspaceAuditService)
-    private readonly trail?: WorkspaceAuditService
+    private readonly trail?: WorkspaceAuditService,
+    @Optional()
+    @Inject(TenantGateService)
+    private readonly tenantGate?: TenantGateService
   ) {
     if (options.workspaces === undefined) {
       throw new Error('[BymaxAuthModule] WorkspaceInvitationService needs workspaces.enabled.')
@@ -247,14 +251,19 @@ export class WorkspaceInvitationService {
    * Every token that cannot be previewed, whether it never existed, expired, was consumed, or names
    * a workspace or inviter that is gone, is answered with the same error after the same repository
    * reads: a stand-in lookup runs where the real one is missing, so neither the body nor the work
-   * done separates one case from another.
+   * done separates one case from another. The one exception is a token that exists: the tenant gate
+   * is asked about its tenant before any account is read, so a real token of an unusable tenant is
+   * answered with the tenant's refusal, or with `auth.tenant_registry_unavailable` when the registry
+   * cannot answer. A token that does not exist never reaches the gate.
    *
    * @param token - The raw token.
    * @returns What the invitation is for.
-   * @throws {AuthException} `auth.invalid_invitation_token` for any token that cannot be previewed.
+   * @throws {AuthException} `auth.invalid_invitation_token` for any token that cannot be previewed
+   *   and whose record is missing; when the record exists, the tenant gate's refusal of its tenant.
    */
   async preview(token: string): Promise<WorkspaceInvitationPreview> {
     const record = await pinned(this.store.readByHash(sha256(token)))
+    if (record !== null) await pinned(this.tenantGate?.assertUsable(record.tenantId))
     const probe = lookupOf(record)
     const workspaceRead = started(
       this.workspaces.findById({ tenantId: probe.tenantId, workspaceId: probe.workspaceId })

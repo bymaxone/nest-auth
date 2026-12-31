@@ -39,6 +39,7 @@ import { AuthEventsRecorder } from './auth-events.recorder'
 import { isStoredInvitation, type StoredInvitation } from './invitation-record'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
 
 /**
@@ -94,8 +95,29 @@ export class InvitationService {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
+
+  /**
+   * Asks the tenant gate about the tenant of an invitation, without spending the invitation.
+   *
+   * The record is read with a plain `GET`; the single-use `GETDEL` stays where it was. A missing
+   * or unreadable record is not judged here and is answered later exactly as before, and with the
+   * gate off nothing is read.
+   *
+   * @param tokenKey - The Redis key of the invitation.
+   * @throws The gate's tenant refusal in `enforce`.
+   */
+  private async assertInvitedTenantUsable(tokenKey: string): Promise<void> {
+    if (this.tenantGate === null || this.options.tenants.mode === 'off') return
+    const raw = await pinned(this.redis.get(tokenKey))
+    if (!raw) return
+    const invitation = this.parseInvitation(raw)
+    if (invitation !== null) await pinned(this.tenantGate.assertUsable(invitation.tenantId))
+  }
 
   /** The host's hooks, read from the module's binding when a hook is needed. */
   private get hooks(): IAuthHooks | null {
@@ -596,6 +618,8 @@ export class InvitationService {
    * @returns Full `AuthResult` with access + refresh tokens and the new user record.
    * @throws `AuthException` with `INVALID_INVITATION_TOKEN` if the token is missing or malformed.
    * @throws `AuthException` with `EMAIL_ALREADY_EXISTS` if the email is taken.
+   * @throws The tenant gate's refusal when the invitation's tenant is unknown, suspended or pending
+   *   deletion, or the registry cannot answer, in `enforce`; the invitation is still unspent then.
    */
   async acceptInvitation(
     dto: AcceptInvitationDto,
@@ -604,6 +628,8 @@ export class InvitationService {
     headers: Record<string, string | string[] | undefined>
   ): Promise<AuthResult> {
     const tokenKey = `inv:${sha256(dto.token)}`
+
+    await pinned(this.assertInvitedTenantUsable(tokenKey))
 
     // The breach screen runs BEFORE the token is spent, and the ordering is the point. The
     // consume below is a single-use `GETDEL`, so anything that fails after it destroys the

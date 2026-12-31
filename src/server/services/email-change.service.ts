@@ -59,6 +59,7 @@ import {
   type EmailChangeContext
 } from './email-change-record'
 import { PasswordService } from './password.service'
+import { TenantGateService } from './tenant-gate.service'
 
 /** How often a request reads the account index again after a concurrent request replaced it. */
 const STORE_ATTEMPTS = 3
@@ -105,7 +106,10 @@ export class EmailChangeService implements OnModuleInit {
     @Inject(AuthHooksRef) @Optional() private readonly hooksRef?: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   /** The host's hooks, read from the module's binding when a hook is needed. */
@@ -288,6 +292,7 @@ export class EmailChangeService implements OnModuleInit {
    *
    * @throws {@link AuthException} `EMAIL_CHANGE_TOKEN_INVALID` when the token is unknown, malformed
    *   or already taken.
+   * @throws The tenant gate's refusal when the record's tenant is unusable in `enforce`.
    */
   private async consumeToken(tokenHash: string): Promise<EmailChangeContext> {
     const raw = await pinned(this.redis.get(emailChangeRecordKey(tokenHash)))
@@ -301,6 +306,10 @@ export class EmailChangeService implements OnModuleInit {
       await pinned(this.redis.del(emailChangeRecordKey(tokenHash)))
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
     }
+
+    // A refused tenant answers here, with the record still in place, so the link works once the
+    // tenant resumes.
+    await pinned(this.tenantGate?.assertUsable(context.tenantId))
 
     // Atomic compare-and-delete: a link works exactly once, whatever happens after, and of two
     // confirmations of one token exactly one takes it. The index goes with it, but only while it
