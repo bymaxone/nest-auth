@@ -341,4 +341,24 @@ describe('the page', () => {
     const html = buildRefreshLockPage(input)
     expect(/data-destination="([^"]*)"/.exec(html)?.[1]).toContain(escaped)
   })
+
+  it('is one document: the title, a refresh to the plain route with and without script, and the script', () => {
+    const plain = '?plain=1&amp;redirect=%2Fdashboard%3Fa%3D1'
+    expect(
+      buildRefreshLockPage({
+        destination: '/dashboard?a=1',
+        endpoint: '/api/auth/client-refresh',
+        scriptUrl: '?script=refresh-lock',
+        graceWindowSeconds: 30
+      })
+    ).toBe(
+      '<!doctype html><html><head><meta charset="utf-8"><title>Restoring your session</title>' +
+        `<noscript><meta http-equiv="refresh" content="0;url=${plain}"></noscript>` +
+        `<meta http-equiv="refresh" content="60;url=${plain}">` +
+        '</head><body>' +
+        '<script async src="?script=refresh-lock" data-destination="/dashboard?a=1" ' +
+        'data-endpoint="/api/auth/client-refresh" data-grace="30"></script>' +
+        '</body></html>'
+    )
+  })
 })
