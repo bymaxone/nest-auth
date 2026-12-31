@@ -206,6 +206,20 @@ const EXEMPT_METHODS: Exemption[] = [
  */
 const EXEMPT_STATICS: Exemption[] = [
   {
+    file: 'client/refreshLock.ts',
+    site: 'awaitExtraPresentations: Promise.allSettled',
+    count: 1,
+    reason:
+      "Browser code: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the page, whose own scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
+    file: 'client/refreshLock.ts',
+    site: 'underRefreshLock: Promise.race',
+    count: 1,
+    reason:
+      "Browser code: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the page, whose own scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
     file: 'client/createAuthFetch.ts',
     site: 'body: Promise.race',
     count: 1,

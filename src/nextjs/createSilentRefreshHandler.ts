@@ -28,9 +28,10 @@
  *   - **Legacy runtime support.** `getSetCookieHeaders` transparently
  *     falls back to parsing a single comma-joined `Set-Cookie`
  *     header on Node < 18.14.
- *   - **CDN cache poisoning.** Every response sets
- *     `Cache-Control: no-store, no-cache` so intermediate caches
- *     cannot replay a stale redirect.
+ *   - **CDN cache poisoning.** Every redirect, and the page served
+ *     with `serializeTabRefresh`, set `Cache-Control: no-store, no-cache`;
+ *     the static script sets `no-cache`. Intermediate caches
+ *     cannot replay a stale answer.
  *   - **Empty refresh response.** A 2xx response with no `Set-Cookie`
  *     header is treated as a failure; otherwise the proxy would
  *     redirect back into an identical refresh attempt, producing a
@@ -38,9 +39,12 @@
  *
  * Consumer obligations documented in the factory JSDoc below:
  *
- *   - **Rate limiting.** The handler makes one upstream `POST` per
- *     inbound `GET`. Apply route-level rate limiting in the consumer
- *     app to prevent DoS amplification.
+ *   - **Rate limiting.** A redirect makes one upstream `POST` per
+ *     inbound `GET`; a page served with `serializeTabRefresh` makes
+ *     none itself. Apply route-level rate limiting in the consumer
+ *     app to prevent DoS amplification. With the option on, a limit
+ *     on this route counts the page, the script and the plain request
+ *     of one navigation separately.
  *   - **Host-header trust.** No longer an obligation for this
  *     handler's redirects: the `Location` it emits is relative, so
  *     the browser resolves it against the URL it actually requested
@@ -75,6 +79,7 @@ import {
   serializeClearCookie
 } from './helpers/routeHandlerUtils'
 import { redirectToPath, withQueryParam } from './internal/redirectToPath'
+import { makeLockedPage } from './internal/refreshLockPage'
 
 /** Default cookie path used when clearing the refresh-token cookie on failure. */
 const DEFAULT_REFRESH_COOKIE_PATH = '/api/auth'
@@ -146,6 +151,47 @@ export interface SilentRefreshHandlerConfig {
    * plants a new host-only cookie and the originals survive.
    */
   readonly cookieDomain?: string
+
+  /**
+   * Answer a top-level browser navigation with a small page that refreshes under the same Web
+   * Lock the client takes, instead of redirecting at once. Off by default; with it off every
+   * response is the plain redirect.
+   *
+   * Turn it on when the app uses the Next.js adapter: browsers that restore several tabs at once
+   * send each of them here with no page script running, so nothing orders their refreshes: the server
+   * accepts one more presentation of a consumed token inside its grace window, and the third and
+   * later ones are read as a replay. With the page, the tabs queue on one lock and each sends the
+   * cookie the previous one received. While the tab that holds the lock is still undecided, one
+   * waiting tab presents the same cookie once more inside the grace window, so a lost answer does
+   * not leave the queue behind it until the window has run out.
+   *
+   * Requires the host's `Content-Security-Policy` to allow scripts from `'self'` (the script is
+   * served by this same route, as `?script=refresh-lock`) and the client refresh route to be
+   * mounted at {@link clientRefreshPath}, and `connect-src` to allow `'self'`, because the page
+   * calls `fetch`. A request that is not a document navigation, a browser without Web Locks and a
+   * blocked script end at the plain redirect. So does a refresh that is refused or fails, once,
+   * unless the extra presentation of another tab succeeds first: the tab then goes to the
+   * destination. The page's 60-second deadline applies only when the script does not run. The extra presentation
+   * can lose a session the plain lock would have kept, when the server holds the first request
+   * longer than the grace window before rotating it; see the README.
+   */
+  readonly serializeTabRefresh?: {
+    /**
+     * The `jwt.refreshGraceWindowSeconds` the NestJS server runs with (integer, 0 to 300; the
+     * server's default is 30), required: construction throws for anything else. The page uses it
+     * to decide when one waiting tab may present the cookie a second time, inside the window;
+     * below 3 seconds, or with no usable `localStorage`, it never does.
+     */
+    readonly graceWindowSeconds: number
+  }
+
+  /**
+   * Path of the client refresh route, the endpoint whose lock the client takes. Only read when
+   * {@link serializeTabRefresh} is on. Defaults to `/api/auth/client-refresh`. It MUST equal the
+   * `refreshEndpoint` the browser client is configured with, or the page and the client take
+   * different locks and do not exclude each other.
+   */
+  readonly clientRefreshPath?: string
 }
 
 /**
@@ -219,6 +265,7 @@ export function createSilentRefreshHandler(
     assertSafeCookieDomain(config.cookieDomain, 'createSilentRefreshHandler', 'cookieDomain')
   }
   const refreshUrl = buildRefreshUrl(config.apiBase, config.refreshPath)
+  const lockedPage = makeLockedPage(config.clientRefreshPath, config.serializeTabRefresh)
 
   return async function silentRefreshHandler(request: NextRequest): Promise<NextResponse> {
     // Refused before anything else, because every exit from this handler that is not a success
@@ -237,52 +284,50 @@ export function createSilentRefreshHandler(
     const rawDestination = request.nextUrl.searchParams.get('redirect')
     const destination = resolveSafeDestination(rawDestination, origin, config.loginPath)
 
-    let upstream: Response
-    try {
-      upstream = await fetch(refreshUrl, {
-        method: 'POST',
-        headers: {
-          cookie: request.headers.get('cookie') ?? '',
-          accept: 'application/json'
-        },
-        // Do not follow redirects automatically — the upstream is
-        // expected to respond with the new cookies on 2xx or an
-        // auth error on 4xx/5xx; a redirect would indicate
-        // misconfiguration and must not be silently followed. Do
-        // not change this to `'follow'` without updating the
-        // opaque-redirect guard below.
-        redirect: 'manual'
-      })
-    } catch {
-      return buildLogoutRedirect(config)
-    }
+    const locked = lockedPage?.respond(request, destination)
+    if (locked !== undefined) return locked
 
-    // Defensive: `fetch(..., { redirect: 'manual' })` yields an
-    // opaque-redirect response with `type === 'opaqueredirect'`,
-    // `ok === false`, and in some runtimes `status === 0`. The
-    // `!upstream.ok` check below already catches this today, but the
-    // explicit opaque check is the load-bearing semantics — if a
-    // future contributor changes `manual` to `follow`, the `.ok`
-    // alone would suddenly accept an upstream auth-redirect as
-    // success.
-    if (upstream.type === 'opaqueredirect') {
-      return buildLogoutRedirect(config)
-    }
-
-    if (!upstream.ok) {
-      return buildLogoutRedirect(config)
-    }
-
-    const rawSetCookies = getSetCookieHeaders(upstream.headers)
-    if (rawSetCookies.length === 0) {
-      // A 2xx with no cookies cannot succeed — the browser would
-      // retain the stale access cookie and the proxy would redirect
-      // the user right back here. Treat as a failure.
-      return buildLogoutRedirect(config)
-    }
+    const rawSetCookies = await forwardRefresh(refreshUrl, request)
+    if (rawSetCookies === undefined) return buildLogoutRedirect(config)
 
     return buildSuccessRedirect(destination, rawSetCookies)
   }
+}
+
+/**
+ * Forward the incoming cookies to the upstream refresh endpoint.
+ *
+ * @returns The `Set-Cookie` headers of a successful refresh, or `undefined` for every outcome
+ *   that must end in the logout redirect: a failed request, an opaque redirect, a non-2xx answer
+ *   and a 2xx with no cookies (the browser would keep the stale access cookie and the proxy would
+ *   send it straight back here).
+ */
+async function forwardRefresh(
+  refreshUrl: string,
+  request: NextRequest
+): Promise<readonly string[] | undefined> {
+  let upstream: Response
+  try {
+    upstream = await fetch(refreshUrl, {
+      method: 'POST',
+      headers: {
+        cookie: request.headers.get('cookie') ?? '',
+        accept: 'application/json'
+      },
+      // Do not follow redirects automatically — the upstream is expected to answer with the new
+      // cookies on 2xx or an auth error on 4xx/5xx; a redirect would indicate misconfiguration and
+      // must not be silently followed. Do not change this to `'follow'` without updating the
+      // opaque-redirect guard below.
+      redirect: 'manual'
+    })
+  } catch {
+    return undefined
+  }
+  // `fetch(..., { redirect: 'manual' })` yields an opaque-redirect response with `ok === false`;
+  // the explicit check is the load-bearing semantics if `manual` is ever changed to `follow`.
+  if (upstream.type === 'opaqueredirect' || !upstream.ok) return undefined
+  const rawSetCookies = getSetCookieHeaders(upstream.headers)
+  return rawSetCookies.length === 0 ? undefined : rawSetCookies
 }
 
 /**
@@ -332,6 +377,9 @@ export function resolveSafeDestination(
   }
 
   if (resolved.origin !== origin) return loginPath
+  // A dot segment can leave a path that starts with `//` (`/.//evil.example` normalises to
+  // `//evil.example`), which a browser reads as a protocol-relative URL.
+  if (resolved.pathname.startsWith('//')) return loginPath
   // Return the relative form — `pathname + search + hash`. The handler now emits it through
   // `redirectToPath` and never rebuilds an absolute URL, so this is the shape the `Location`
   // carries verbatim; keeping the origin out of the returned value also means a caller that
