@@ -5,7 +5,6 @@
  */
 
 import { createHash } from 'node:crypto'
-
 import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import type { Request } from 'express'
@@ -33,6 +32,7 @@ import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import { eventsReceived, expectEvent, serialized } from '../__tests__/log-events'
 import { blacklistCalls } from '../__tests__/revocation-writes'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 jest.mock('../utils/remove-session', () => ({ removeStoredSession: jest.fn() }))
 // Mock the anti-enumeration sleep so timing-normalization delays are observable and instant.
@@ -206,7 +206,7 @@ describe('AuthService', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+        hooksRefProvider(hooks as never),
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: BruteForceService, useValue: mockBruteForce },
@@ -236,7 +236,7 @@ describe('AuthService', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+        hooksRefProvider(mockHooks),
         { provide: PasswordService, useValue: mockPasswordService },
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: BruteForceService, useValue: mockBruteForce },
@@ -463,7 +463,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -512,7 +512,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: null },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -569,7 +569,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -610,7 +610,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -857,7 +857,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -1341,7 +1341,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -1441,7 +1441,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -2167,7 +2167,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -2238,7 +2238,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -2363,7 +2363,7 @@ describe('AuthService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: null },
+          hooksRefProvider(null),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -2402,7 +2402,7 @@ describe('AuthService', () => {
           },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -2904,7 +2904,7 @@ describe('AuthService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: sessionOptions },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+          hooksRefProvider(mockHooks),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },
@@ -3151,7 +3151,7 @@ describe('AuthService', () => {
           { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
           { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: null },
+          hooksRefProvider(null),
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: TokenManagerService, useValue: mockTokenManager },
           { provide: BruteForceService, useValue: mockBruteForce },

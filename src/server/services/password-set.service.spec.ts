@@ -16,7 +16,6 @@ import { Test } from '@nestjs/testing'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -26,6 +25,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { hooksRefOf, hooksRefProvider } from '../__tests__/hooks-ref-of'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
@@ -118,7 +118,7 @@ async function buildService(recorder: AuthEventsRecorder | null = null): Promise
       },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmail },
-      { provide: BYMAX_AUTH_HOOKS, useValue: null },
+      hooksRefProvider(null),
       { provide: OtpService, useValue: { verify: jest.fn() } },
       { provide: PasswordService, useValue: mockPasswords },
       { provide: AuthRedisService, useValue: mockRedis },
@@ -217,7 +217,7 @@ describe('PasswordSetService.setPassword', () => {
     const service = new PasswordSetService(
       mockUserRepo as never,
       mockEmail as never,
-      null,
+      hooksRefOf(null),
       mockPasswords as never,
       mockRedis as never,
       mockSessions as never,

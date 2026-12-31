@@ -21,6 +21,7 @@ import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { storedResetRecord } from './__tests__/reset-record-fixtures'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 jest.mock('../utils/sleep', () => ({ sleep: jest.fn().mockResolvedValue(undefined) }))
 
@@ -85,7 +86,7 @@ describe('PasswordResetService mail language', () => {
         },
         { provide: GUARDED_USER_REPOSITORY, useValue: userRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: emailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: null },
+        hooksRefProvider(null),
         { provide: OtpService, useValue: otpService },
         { provide: PasswordService, useValue: passwordService },
         { provide: AuthRedisService, useValue: redis },

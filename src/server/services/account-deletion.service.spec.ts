@@ -18,6 +18,7 @@ import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'test-hmac-key'
 
@@ -81,7 +82,7 @@ function build(accountDeletion = { graceDays: 0 }): AccountDeletionService {
     reauthentication as never,
     accountStatus as never,
     otp as never,
-    hooks,
+    hooksRefOf(hooks),
     memberships as never,
     mfa as never,
     undefined,
@@ -608,7 +609,7 @@ describe('AccountDeletionService', () => {
       reauthentication as never,
       accountStatus as never,
       otp as never,
-      hooks,
+      hooksRefOf(hooks),
       memberships as never,
       mfa as never
     )

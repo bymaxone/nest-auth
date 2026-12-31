@@ -17,6 +17,7 @@ import { userRecord } from '../utils/__tests__/host-records'
 import { guardRepository } from '../utils/host-read'
 import { USER_REPOSITORY_CONTRACT } from '../utils/repository-contracts'
 import { SessionService } from './session.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** An entity whose limit is a prototype getter and whose permission is a prototype method. */
 class Plan {
@@ -63,7 +64,7 @@ async function buildService(
       { provide: AuthRedisService, useValue: redis },
       { provide: BYMAX_AUTH_OPTIONS, useValue: options },
       { provide: GUARDED_USER_REPOSITORY, useValue: repository },
-      { provide: BYMAX_AUTH_HOOKS, useValue: null }
+      hooksRefProvider(null)
     ]
   }).compile()
   return module.get(SessionService)

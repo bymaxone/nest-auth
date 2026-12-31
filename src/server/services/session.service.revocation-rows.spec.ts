@@ -20,6 +20,7 @@ import { resolveEvents } from '../config/events-options'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const USER = {
   id: 'user-1',
@@ -89,7 +90,7 @@ function build(
   const service = new SessionService(
     options,
     userRepo as never,
-    hooks as never,
+    hooksRefOf(hooks),
     redis as never,
     recorderOver(append, mode)
   )

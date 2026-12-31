@@ -27,6 +27,7 @@ import { MfaService } from './mfa.service'
 import { ReauthenticationService } from './reauthentication.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const DASHBOARD_RESULT = { user: { id: 'user-1' }, accessToken: 'a', rawRefreshToken: 'r' }
 const PLATFORM_RESULT = { admin: { id: 'admin-1' }, accessToken: 'a', rawRefreshToken: 'r' }
@@ -51,7 +52,7 @@ async function build(tokenDelivery: 'bearer' | 'cookie'): Promise<MfaService> {
       { provide: ReauthenticationService, useValue: {} },
       { provide: SessionService, useValue: {} },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-      { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+      hooksRefProvider({})
     ]
   }).compile()
   return module.get(MfaService)

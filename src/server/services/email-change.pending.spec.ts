@@ -18,6 +18,7 @@ import { AuthException } from '../errors/auth-exception'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { EmailChangeService } from './email-change.service'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'test-hmac-key'
 const FIRST = 'first@example.com'
@@ -116,7 +117,7 @@ describe('a pending address change', () => {
       store as AuthRedisService,
       mockBruteForce as never,
       { assertReauthenticated: jest.fn() } as never,
-      null
+      hooksRefOf(null)
     )
   }
 

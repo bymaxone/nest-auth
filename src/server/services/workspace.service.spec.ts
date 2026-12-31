@@ -22,6 +22,7 @@ import {
 import type { WorkspaceAccessService } from './workspace-access.service'
 import type { WorkspaceEventsService } from './workspace-events.service'
 import { WorkspaceService } from './workspace.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const ACTOR = { userId: 'u1', role: 'owner' }
 const JUDGED = { userId: 'u1', expectedRole: 'owner' }
@@ -69,7 +70,7 @@ function build(
     memberships as Partial<IMembershipRepository> as IMembershipRepository,
     access as Partial<WorkspaceAccessService> as WorkspaceAccessService,
     events as Partial<WorkspaceEventsService> as WorkspaceEventsService,
-    hooks as IAuthHooks,
+    hooksRefOf(hooks as IAuthHooks),
     workspaceOptions(extra)
   )
   return { service, workspaces, memberships, access, events, hooks }
@@ -102,7 +103,7 @@ describe('WorkspaceService', () => {
           {} as IMembershipRepository,
           {} as WorkspaceAccessService,
           {} as WorkspaceEventsService,
-          {} as IAuthHooks,
+          hooksRefOf({} as IAuthHooks),
           optionsWithoutWorkspaces()
         )
     ).toThrow('[BymaxAuthModule] WorkspaceService needs workspaces.enabled.')

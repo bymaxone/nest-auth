@@ -31,6 +31,7 @@ import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
 import { PasswordService } from './password.service'
 import { ReauthenticationService } from './reauthentication.service'
 import { WsTicketService } from './ws-ticket.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const ownConstructor = Object.getOwnPropertyDescriptor(
   Promise.prototype,
@@ -212,7 +213,7 @@ async function sessionOverRejectingLookup(): Promise<
   return new SessionService(
     options as never,
     users as never,
-    { onNewSession: () => undefined } as never,
+    hooksRefOf({ onNewSession: () => undefined }),
     redis as never
   )
 }

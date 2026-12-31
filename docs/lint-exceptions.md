@@ -144,7 +144,7 @@ does not list.
 | `server/observability/auth-metrics-tally.ts:88`                 | `plane`, `outcome`            | `plane` and `outcome` are the closed unions the method signature declares; the counters are private fields the class creates                                                                          |
 | `server/observability/auth-metrics-tally.ts:93`                 | `plane`, `outcome`            | `plane` and `outcome` are the closed unions the method signature declares; the counters are private fields the class creates                                                                          |
 | `server/observability/auth-metrics-tally.ts:98`                 | `plane`, `outcome`            | `plane` and `outcome` are the closed unions the method signature declares; the counters are private fields the class creates                                                                          |
-| `server/services/tenant-gate.service.ts:130`                    | `method`                      | `method` is one of the constant names in a literal tuple, read from the registry the host supplied                                                                                                    |
+| `server/services/tenant-gate.service.ts:127`                    | `method`                      | `method` is one of the constant names in a literal tuple, read from the registry the host supplied                                                                                                    |
 
 ## `@typescript-eslint/no-empty-function`
 

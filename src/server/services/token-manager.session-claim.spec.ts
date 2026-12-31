@@ -11,6 +11,7 @@ import { TokenManagerService } from './token-manager.service'
 import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import { recentAuthKey } from '../constants/recent-auth'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const HMAC_KEY = 'h'.repeat(48)
 const FAMILY = '4d6e1c2a-8b3f-4a5e-9c7d-0e1f2a3b4c5d'
@@ -88,7 +89,7 @@ describe('the session claim of minted access tokens', () => {
         { provide: JwtService, useValue: { sign, decode: jest.fn(), verify: jest.fn() } },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: AuthRedisService, useValue: redis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+        hooksRefProvider({})
       ]
     }).compile()
     service = module.get(TokenManagerService)

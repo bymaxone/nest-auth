@@ -7,18 +7,14 @@
 
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
-import {
-  BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
-  GUARDED_USER_REPOSITORY
-} from '../bymax-auth.constants'
+import { BYMAX_AUTH_EMAIL_PROVIDER, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import type { SetPasswordDto } from '../dto/set-password.dto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { hasPassword, passwordHashOrNull } from '../utils/has-password'
 import {
   afterPasswordWritten,
@@ -50,7 +46,7 @@ export class PasswordSetService {
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER)
     @Optional()
     private readonly emailProvider: IEmailProvider | null,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(SessionService) private readonly sessionService: SessionService,
@@ -126,7 +122,7 @@ export class PasswordSetService {
   private effects(): PasswordEffects {
     return {
       redis: this.redis,
-      hooks: this.hooks,
+      hooks: this.hooksRef.get(),
       logger: this.logger,
       events: this.events,
       sessions: this.sessionService,

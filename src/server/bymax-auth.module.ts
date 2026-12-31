@@ -106,6 +106,7 @@ import { WorkspaceInvitationService } from './services/workspace-invitation.serv
 import { WorkspaceInvitationStore } from './services/workspace-invitation.store'
 import { WsTicketService } from './services/ws-ticket.service'
 import { ADMIN_CAPABILITIES } from './utils/admin-capabilities'
+import { AuthHooksRef } from './utils/auth-hooks-ref'
 import { jwtModuleOptions } from './utils/dependency-options'
 import { hostHasKey, readHostOptions, callFactory, withGuardedViews } from './utils/host-read'
 import { assertRootIsStandardAtBoot } from './utils/object-prototype-guard'
@@ -182,6 +183,13 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
 
 /** What this package tells the core about itself: its routes' OpenAPI fragment and the capabilities it has on. */
 const CONTRIBUTORS = [AuthOpenApiContributor, AuthCapabilityContributor]
+
+/**
+ * The hooks, always: the `@ServiceKey()` guard and the optional `admin` subpath read them. The
+ * guard is re-instantiated in the consumer's injector, so it reaches the hooks through the
+ * reference exported beside the token.
+ */
+const HOOKS_EXPORTS = [BYMAX_AUTH_HOOKS, AuthHooksRef]
 
 /**
  * Root authentication module for the @bymax-one/nest-auth library.
@@ -586,6 +594,7 @@ export class BymaxAuthModule {
         // AuthRedisService is registered directly (not via AuthRedisModule) so that the client and
         // the options provided via extraProviders are visible in the same module scope.
         AuthRedisService,
+        AuthHooksRef,
         TenantGateService,
         RedisReadinessService,
         AuthRevocationService,
@@ -729,8 +738,7 @@ export class BymaxAuthModule {
         // export BYMAX_AUTH_USER_REPOSITORY as the instance supplied by the consumer` test, which
         // is the one that fails without it.
         ...userPortExports(extraProviders),
-        // The hooks, always: the `@ServiceKey()` guard and the optional `admin` subpath read them.
-        BYMAX_AUTH_HOOKS,
+        ...HOOKS_EXPORTS,
         // Service API keys: the guard is re-instantiated in the consumer's injector by
         // `@ServiceKey()`, so its direct dependencies must be exported with it — the verifier and
         // the hooks. The service is public surface for a host's own admin routes.

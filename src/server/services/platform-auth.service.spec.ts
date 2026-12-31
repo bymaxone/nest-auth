@@ -9,9 +9,7 @@
  * Mocking strategy: all collaborators are plain jest mock objects. No real Redis, JWT or
  * password hash. The test module is rebuilt in beforeEach, so mocks reset between tests.
  */
-
 import { createHash } from 'node:crypto'
-
 import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
@@ -32,6 +30,7 @@ import { PlatformAuthService } from './platform-auth.service'
 import { TokenManagerService } from './token-manager.service'
 import { expectEvent } from '../__tests__/log-events'
 import { blacklistCalls } from '../__tests__/revocation-writes'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 // ---------------------------------------------------------------------------
 // Test doubles — platform admin records
@@ -198,6 +197,7 @@ describe('PlatformAuthService', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        hooksRefProvider(null),
         PlatformAuthService,
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: GUARDED_PLATFORM_USER_REPOSITORY, useValue: mockPlatformUserRepo },
@@ -227,7 +227,7 @@ describe('PlatformAuthService', () => {
         { provide: TokenManagerService, useValue: mockTokenManager },
         { provide: BruteForceService, useValue: mockBruteForce },
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: hooks }
+        hooksRefProvider(hooks)
       ]
     }).compile()
     return withHooks.get(PlatformAuthService)

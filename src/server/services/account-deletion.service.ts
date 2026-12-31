@@ -14,7 +14,6 @@ import type {
 } from '../../shared/types/account-deletion.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -38,6 +37,7 @@ import type {
 } from '../interfaces/user-repository.interface'
 import { logDelivery, logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { sendWithLocale } from '../utils/email-locale'
 import { passwordHashOrNull } from '../utils/has-password'
 import { isDateSet } from '../utils/is-date-set'
@@ -124,7 +124,7 @@ export class AccountDeletionService implements OnModuleInit {
     @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
     @Inject(OtpService) private readonly otp: OtpService,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Optional() @Inject(MembershipService) private readonly memberships?: MembershipService,
     // Registered only when MFA is on; with it off no enrolment is ever stored, so there is none to drop.
     @Optional() @Inject(MfaService) private readonly mfa?: MfaService,
@@ -140,6 +140,11 @@ export class AccountDeletionService implements OnModuleInit {
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER)
     private readonly emailProvider?: IEmailProvider
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   /**
    * Refuses to boot when the route is enabled but the repository cannot delete, or cannot hold a

@@ -24,6 +24,7 @@ import { WorkspaceAccessService } from './workspace-access.service'
 import { SessionService } from './session.service'
 import { build, OWNER, sent, user } from './__tests__/workspace-invitation-harness'
 import { CONTEXT, WORKSPACE_REF, workspaceRow } from './__tests__/workspace-service-harness'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** Reads the answer of a helper: a failure is thrown by `.value`, not by the promise. */
 async function unbox<T>(pending: Promise<{ readonly value: T }>): Promise<T> {
@@ -141,7 +142,7 @@ describe('the statics of Promise replaced after the library loaded', () => {
         { provide: AuthRedisService, useValue: redis },
         { provide: BYMAX_AUTH_OPTIONS, useValue: options },
         { provide: GUARDED_USER_REPOSITORY, useValue: { findById: jest.fn() } },
-        { provide: BYMAX_AUTH_HOOKS, useValue: { onSessionEvicted: jest.fn() } }
+        hooksRefProvider({ onSessionEvicted: jest.fn() })
       ]
     }).compile()
     return { service: module.get(SessionService), redis }

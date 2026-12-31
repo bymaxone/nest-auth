@@ -44,6 +44,7 @@ import { SessionService } from './services/session.service'
 import { TokenManagerService } from './services/token-manager.service'
 import { toAccountView } from './utils/mfa-safe-user'
 import { settleDefaults, settleMocks } from './__tests__/settle-mocks'
+import { hooksRefProvider } from './__tests__/hooks-ref-of'
 
 interface RecordEncoding {
   key?: string
@@ -212,7 +213,7 @@ async function build<T>(service: new (...args: never[]) => T): Promise<T> {
       { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
       { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-      { provide: BYMAX_AUTH_HOOKS, useValue: null },
+      hooksRefProvider(null),
       { provide: AuthRedisService, useValue: mockRedis },
       { provide: JwtService, useValue: mockJwt },
       { provide: PasswordService, useValue: mockPasswordService },

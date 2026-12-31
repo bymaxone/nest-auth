@@ -27,6 +27,7 @@ import type { OAuthProfile } from '../interfaces/oauth-provider.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const ACCOUNT = {
   id: 'user-1',
@@ -95,7 +96,7 @@ async function build(
     OAuthService,
     { provide: OAUTH_PLUGINS, useValue: [] },
     { provide: GUARDED_USER_REPOSITORY, useValue: userRepo },
-    { provide: BYMAX_AUTH_HOOKS, useValue: hookValue },
+    hooksRefProvider(hookValue),
     { provide: AuthRedisService, useValue: {} },
     { provide: TokenManagerService, useValue: tokenManager },
     { provide: SessionService, useValue: sessionService },

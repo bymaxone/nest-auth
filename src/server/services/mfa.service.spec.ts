@@ -8,8 +8,7 @@
 
 import { createHash } from 'node:crypto'
 
-import { Logger } from '@nestjs/common'
-import type { Provider } from '@nestjs/common'
+import { Logger, type Provider } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
 import {
@@ -31,6 +30,7 @@ import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import { eventOf, expectEvent } from '../__tests__/log-events'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 // ---------------------------------------------------------------------------
 // Test constants
@@ -212,7 +212,7 @@ describe('MfaService', () => {
       { provide: PasswordService, useValue: mockPasswordService },
       { provide: SessionService, useValue: mockSessionService },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-      { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+      hooksRefProvider(mockHooks)
     ]
   }
 
@@ -2472,7 +2472,7 @@ describe('MfaService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
 
@@ -2603,7 +2603,7 @@ describe('MfaService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       const serviceWithoutRepo = moduleWithoutRepo.get(MfaService)
@@ -2877,7 +2877,7 @@ describe('MfaService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+          hooksRefProvider({})
         ]
       }).compile()
       const noHookService = module.get<MfaService>(MfaService)
@@ -3294,7 +3294,7 @@ describe('MfaService', () => {
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
           // Hooks object without afterMfaDisabled — the `if` guard must short-circuit.
-          { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+          hooksRefProvider({})
         ]
       }).compile()
       const noHookService = module.get(MfaService)
@@ -3354,7 +3354,7 @@ describe('MfaService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       const serviceWithoutRepo = moduleWithoutRepo.get(MfaService)
@@ -3464,7 +3464,7 @@ describe('MfaService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       const serviceWithoutRepo = moduleWithoutRepo.get(MfaService)
@@ -3800,7 +3800,7 @@ describe('MfaService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
       const serviceWithoutRepo = moduleWithoutRepo.get(MfaService)
@@ -3871,7 +3871,7 @@ describe('MfaService', () => {
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
           // Hooks object without afterMfaRecoveryCodesRegenerated — the `if` guard must short-circuit.
-          { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+          hooksRefProvider({})
         ]
       }).compile()
       const noHookService = module.get(MfaService)
@@ -3968,7 +3968,7 @@ describe('MfaService', () => {
           { provide: PasswordService, useValue: mockPasswordService },
           { provide: SessionService, useValue: mockSessionService },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-          { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+          hooksRefProvider(mockHooks)
         ]
       }).compile()
 

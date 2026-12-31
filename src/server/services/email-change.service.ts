@@ -4,7 +4,6 @@ import type { OnModuleInit } from '@nestjs/common'
 import type { PendingEmailChange } from '../../shared/types/pending-email-change.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -34,6 +33,7 @@ import {
   storeEmailChange
 } from '../redis/email-change.script'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
@@ -105,11 +105,16 @@ export class EmailChangeService implements OnModuleInit {
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
     @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks?: IAuthHooks | null,
+    @Inject(AuthHooksRef) @Optional() private readonly hooksRef?: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef?.get() ?? null
+  }
 
   /**
    * Refuses to boot when the flow is enabled but the provider cannot deliver its token.

@@ -23,6 +23,7 @@ import { InvitationService } from './invitation.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 /** An admin: the role hierarchy below lets it invite a member. */
 const INVITER = {
@@ -70,7 +71,7 @@ describe('InvitationService — the write of a new invitation', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
-        { provide: BYMAX_AUTH_HOOKS, useValue: { afterInvitationAccepted: jest.fn() } },
+        hooksRefProvider({ afterInvitationAccepted: jest.fn() }),
         { provide: PasswordService, useValue: {} },
         { provide: SessionService, useValue: {} },
         { provide: TokenManagerService, useValue: {} },

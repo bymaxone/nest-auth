@@ -9,7 +9,7 @@ import type { CanActivate, ExecutionContext } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import type { Request } from 'express'
 
-import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { API_KEY_ANY_SCOPES_KEY, API_KEY_SCOPES_KEY } from '../decorators/api-key-scopes.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -27,6 +27,7 @@ import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
 import { TenantGateService } from '../services/tenant-gate.service'
 import { levelOf, tenantOf, workspaceOf } from '../utils/api-key-owner'
 import { assertTenantUsable } from '../utils/assert-tenant-usable'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { applyFunction, freezeObject, hasOwn } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
@@ -80,11 +81,16 @@ export class ApiKeyGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(ApiKeyVerifierService) private readonly verifier: ApiKeyVerifierService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(TenantGateService)
     @Optional()
     private readonly tenantGate: TenantGateService | null = null
   ) {}
+
+  /** The host's hooks, read from the module's binding when a hook is needed. */
+  private get hooks(): IAuthHooks | null {
+    return this.hooksRef.get()
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<ApiKeyRequest>()

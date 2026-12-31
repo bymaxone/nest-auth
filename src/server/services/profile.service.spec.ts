@@ -14,6 +14,7 @@ import { expectEvent } from '../__tests__/log-events'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const USER = {
   id: 'user-1',
@@ -43,7 +44,7 @@ let userRepo: { findById: jest.Mock; updateProfile: jest.Mock | undefined }
 let hooks: IAuthHooks | null
 
 function build(): ProfileService {
-  return new ProfileService(userRepo as never, hooks)
+  return new ProfileService(userRepo as never, hooksRefOf(hooks))
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<unknown> {

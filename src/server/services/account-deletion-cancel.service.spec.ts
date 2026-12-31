@@ -12,6 +12,7 @@ import { AuthException } from '../errors/auth-exception'
 import { dashboardLockoutSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AccountDeletionCancelService } from './account-deletion-cancel.service'
+import { hooksRefOf } from '../__tests__/hooks-ref-of'
 
 const REQ = { headers: { 'user-agent': 'ua' }, ip: '1.1.1.1', socket: {} } as never
 const BODY = { email: ' A@B.co ', password: 'pw', tenantId: 'tenant-1' }
@@ -156,7 +157,8 @@ describe('AccountDeletionCancelService', () => {
         settleSuccess: async () => ({ locked: false }),
         resetFailures: async () => undefined
       } as never,
-      deletion as never
+      deletion as never,
+      hooksRefOf(null)
     )
 
     await bare.cancel(BODY, { headers: {}, ip: '1.1.1.1', socket: {} } as never)

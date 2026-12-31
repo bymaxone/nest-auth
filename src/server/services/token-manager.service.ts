@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import type { JwtSignOptions } from '@nestjs/jwt'
 
-import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { RECENT_AUTH_TTL_SECONDS, recentAuthKey } from '../constants/recent-auth'
 import { sessionId } from '../constants/session-id'
@@ -13,7 +13,6 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import type { AuthErrorCode } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { isValidIdentifier } from '../guards/utils/assert-token-type'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type {
   AuthResult,
   PlatformAuthResult,
@@ -31,6 +30,7 @@ import { markingPlane, observed } from '../observability/observed-outcome'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import type { SessionExtra } from '../redis/create-session-script'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily, reuseRefusal, type ReusedFamily } from '../utils/end-reused-family'
 import { admitRecovery, readGraceEpoch } from '../utils/grace-recovery'
@@ -79,11 +79,10 @@ export class TokenManagerService {
     @Inject(JwtService) private readonly jwtService: JwtService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
-    // Optional, and the only reason this otherwise dependency-light service knows about hooks:
-    // reuse detection happens here and nowhere else, and it is the strongest evidence of
-    // compromise the library produces. Routing it out through an exception would lose the
-    // family id, and losing it would leave a consumer with nothing to correlate against.
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    // The only reason this otherwise dependency-light service knows about hooks: reuse detection
+    // happens here and nowhere else, and routing it out through an exception would lose the
+    // family id, leaving a consumer with nothing to correlate against.
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
     private readonly events: AuthEventsRecorder | null = null
@@ -472,8 +471,8 @@ export class TokenManagerService {
 
   /** Ends the family a replayed token belongs to, records the replay and returns what to answer it with. */
   private async refuseReuse(fam: ReusedFamily): Promise<unknown> {
-    const { redis, hooks, logger, options, events } = this
-    const ended = endReusedFamily(redis, hooks, logger, options.jwt, fam, events)
+    const { redis, hooksRef, logger, options, events } = this
+    const ended = endReusedFamily(redis, hooksRef.get(), logger, options.jwt, fam, events)
     return reuseRefusal(await pinned(ended))
   }
 

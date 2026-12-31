@@ -5,7 +5,6 @@ import type { RegisterResult } from '../../shared/types/auth-result.types'
 import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -15,11 +14,7 @@ import { dashboardLockoutSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type {
-  HookContext,
-  IAuthHooks,
-  SessionRevocationReason
-} from '../interfaces/auth-hooks.interface'
+import type { HookContext, SessionRevocationReason } from '../interfaces/auth-hooks.interface'
 import type {
   AuthResult,
   DashboardRefreshResult,
@@ -37,6 +32,7 @@ import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { announceLogin, recordLogin } from '../utils/announce-login'
 import { closeLogout, logoutNotice } from '../utils/announce-logout'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
@@ -142,7 +138,7 @@ export class AuthService {
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER)
     @Optional()
     private readonly emailProvider: IEmailProvider | null,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(TokenManagerService) private readonly tokenManager: TokenManagerService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
@@ -157,12 +153,16 @@ export class AuthService {
     @Optional()
     private readonly tenantGate: TenantGateService | null = null
   ) {
-    this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
+    this.failures = new LoginFailureReporter(bruteForce, hooksRef, options, this.logger, events)
     this.accounts = new AccountCreator(
-      { options, userRepo, hooks, passwordService, logger: this.logger, events },
+      { options, userRepo, hooks: hooksRef, passwordService, logger: this.logger, events },
       (tenantId, email, userId) => this.sendFirstCode(tenantId, email, userId)
     )
     bindAccountCreator(this, this.accounts)
+  }
+
+  private get hooks(): ReturnType<AuthHooksRef['get']> {
+    return this.hooksRef.get()
   }
 
   /**
