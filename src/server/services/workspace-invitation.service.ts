@@ -250,16 +250,18 @@ export class WorkspaceInvitationService {
    *
    * Every token that cannot be previewed, whether it never existed, expired, was consumed, or names
    * a workspace or inviter that is gone, is answered with the same error after the same repository
-   * reads: a stand-in lookup runs where the real one is missing, so neither the body nor the work
-   * done separates one case from another. The one exception is a token that exists: the tenant gate
-   * is asked about its tenant before any account is read, so a real token of an unusable tenant is
-   * answered with the tenant's refusal, or with `auth.tenant_registry_unavailable` when the registry
-   * cannot answer. A token that does not exist never reaches the gate.
+   * reads: a stand-in lookup runs where the real one is missing, so neither the body nor the
+   * repository work separates one case from another. The one exception is a token that exists,
+   * and it is not the same in every mode. A token that does not exist never reaches the gate. In
+   * `observe`, a token that exists costs one registry lookup that an unknown one does not, and is
+   * answered as before. In `enforce`, the tenant gate is asked about its tenant before any account
+   * is read, so a real token of an unusable tenant is answered with the tenant's refusal, or with
+   * `auth.tenant_registry_unavailable` when the registry cannot answer.
    *
    * @param token - The raw token.
    * @returns What the invitation is for.
-   * @throws {AuthException} `auth.invalid_invitation_token` for any token that cannot be previewed
-   *   and whose record is missing; when the record exists, the tenant gate's refusal of its tenant.
+   * @throws {AuthException} `auth.invalid_invitation_token` for any token that cannot be previewed;
+   *   in `enforce`, when the record exists, the tenant gate's refusal of its tenant instead.
    */
   async preview(token: string): Promise<WorkspaceInvitationPreview> {
     const record = await pinned(this.store.readByHash(sha256(token)))

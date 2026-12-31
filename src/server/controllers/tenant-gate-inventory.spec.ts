@@ -4,9 +4,12 @@
  *
  * Rule 1 is the list: a mounted route missing from it, a listed route that is not mounted, or an
  * exemption without a reason fails the build, so a new route cannot arrive without someone saying
- * what the gate does there. Rule 2 drives the wired routes through the real module with the
- * registry holding a suspended tenant, a tenant pending deletion, an unknown tenant and a registry
- * that cannot answer, and asserts that nothing past the gate ran.
+ * what the gate does there. Rule 2 drives the `A` rows, whose tenant the request names, through
+ * the real module with the registry holding a suspended tenant, a tenant pending deletion, an
+ * unknown tenant and a registry that cannot answer, and asserts that nothing past the gate ran.
+ * The `B` rows, whose tenant is read from a record or a token, are driven by
+ * `test/e2e/tenant-gate-record-bound.e2e-spec.ts`; this file requires them to be exactly the
+ * routes that spec lists, so a `B` row cannot exist without a scenario behind it.
  *
  * @layer Test
  */
@@ -40,6 +43,7 @@ import { AuthExceptionFilter } from '../filters/auth-exception.filter'
 import type { AuthTenant, NewAuthTenant } from '../interfaces/tenant-registry.interface'
 import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
 import { sha256 } from '../crypto/secure-token'
+import { RECORD_BOUND_ROUTES } from '../__tests__/record-bound-routes'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { TenantGateService } from '../services/tenant-gate.service'
 
@@ -50,7 +54,8 @@ type Constructor = new (...args: never[]) => object
  *
  * - `A`: the tenant is decided from the request by `resolveTenantId`, which asks the gate.
  * - `B`: the tenant is read from a record or a token the request presents; the row names the site
- *   that reads it, and `wired` says whether the gate is asked there.
+ *   that reads it, and `wired` says whether the gate is asked there. Its refusal is driven by the
+ *   end-to-end spec, not by this file.
  * - `D`: exempt, and the row says why.
  */
 type Bucket = 'A' | 'B' | 'D'
@@ -64,8 +69,9 @@ interface Row {
 }
 
 const AUTHENTICATED =
-  'Authenticated: the access token is verified before the handler runs, and its tenant is only ' +
-  'compared with the request tenant, and only under `enforceTenantBinding`; the gate is not asked here.'
+  'Authenticated: the access token is verified before the handler runs. Its tenant is compared with ' +
+  'the request tenant only under `enforceTenantBinding`, and only there does `JwtAuthGuard` ask the ' +
+  'gate about it; without that option the gate is not asked.'
 const NO_TENANT = 'Acts on the platform plane, which has no tenant.'
 
 /** Row of a route whose tenant the request names and `resolveTenantId` decides. */
@@ -309,6 +315,14 @@ describe('tenant gate inventory', () => {
     expect(faultsOf(TENANT_GATE_INVENTORY, mounted)).toEqual([])
   })
 
+  it('files as record-bound exactly the routes the end-to-end scenarios drive', () => {
+    const filed = Object.entries(TENANT_GATE_INVENTORY)
+      .filter(([, row]) => row.bucket === 'B')
+      .map(([route]) => route)
+
+    expect(filed.sort()).toEqual([...RECORD_BOUND_ROUTES].sort())
+  })
+
   it('pins the routes that do not refuse an unusable tenant', () => {
     const unwired = Object.entries(TENANT_GATE_INVENTORY)
       .filter(([, row]) => row.bucket !== 'D' && !row.wired)
@@ -319,7 +333,7 @@ describe('tenant gate inventory', () => {
 })
 
 // ---------------------------------------------------------------------------------------------
-// Rule 2: the wired routes refuse before they act
+// Rule 2: the routes whose tenant the request names refuse before they act
 // ---------------------------------------------------------------------------------------------
 
 const ACTIVE = 'tenant-active'
@@ -454,7 +468,7 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
   return { app, redis, calls: [...calls, ...mails] }
 }
 
-/** A request for each wired route, naming `tenantId`. */
+/** A request for each route whose tenant the request names, naming `tenantId`. */
 const REQUESTS: Readonly<
   Record<string, (app: INestApplication, tenantId: string) => PromiseLike<SuperResponse>>
 > = {

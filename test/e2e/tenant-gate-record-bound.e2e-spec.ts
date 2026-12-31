@@ -19,6 +19,7 @@ import request from 'supertest'
 import type { Response as SuperResponse } from 'supertest'
 
 import { createInMemoryTenantRegistry } from '../../src/testing/in-memory-tenant-registry'
+import { RECORD_BOUND_ROUTES } from '../../src/server/__tests__/record-bound-routes'
 import { generateHotp } from '../../src/server/crypto/totp'
 import { AuthMetricsTally } from '../../src/server/observability/auth-metrics-tally'
 import {
@@ -380,6 +381,13 @@ const SCENARIOS: readonly Scenario[] = [
     arrange: arrangeWorkspaceSignup
   }
 ]
+
+// A route cannot be filed as record-bound without a scenario here, nor have one without the filing.
+it('drives exactly the routes the inventory files as record-bound', () => {
+  expect(SCENARIOS.map((scenario) => scenario.route).sort()).toEqual(
+    [...RECORD_BOUND_ROUTES].sort()
+  )
+})
 
 /** Boots the scenario in `mode`, with the registry active, and arranges its credential. */
 async function bootScenario(

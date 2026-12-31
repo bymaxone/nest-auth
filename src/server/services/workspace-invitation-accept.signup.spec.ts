@@ -507,6 +507,43 @@ describe('WorkspaceInvitationAcceptService', () => {
       expect(h.passwords.assertAcceptable).not.toHaveBeenCalled()
     })
 
+    describe('when the tenant gate refuses the invitation tenant', () => {
+      const refusal = new AuthException(AUTH_ERROR_CODES.TENANT_SUSPENDED)
+
+      async function suspended(): Promise<{
+        h: Harness
+        gate: { assertUsable: jest.Mock }
+        beforeWorkspaceCreate: jest.Mock
+      }> {
+        const gate = { assertUsable: jest.fn().mockRejectedValue(refusal) }
+        const beforeWorkspaceCreate = jest.fn().mockResolvedValue({ allowed: true })
+        const h = build(false, { beforeWorkspaceCreate }, {}, null, gate)
+        await seed(h, bootstrapRecord())
+        h.workspaces.findById.mockResolvedValue(null)
+        return { h, gate, beforeWorkspaceCreate }
+      }
+
+      it('reads no account, asks no host hook, writes nothing, and leaves the token usable', async () => {
+        const { h, gate, beforeWorkspaceCreate } = await suspended()
+
+        expect(await code(h.service.acceptSignup(SIGNUP, REQUEST))).toBe(
+          AUTH_ERROR_CODES.TENANT_SUSPENDED
+        )
+
+        expect(gate.assertUsable).toHaveBeenCalledWith('t1')
+        expect(h.users.findByEmail).not.toHaveBeenCalled()
+        expect(h.passwords.assertAcceptable).not.toHaveBeenCalled()
+        expect(beforeWorkspaceCreate).not.toHaveBeenCalled()
+        expect(h.users.create).not.toHaveBeenCalled()
+        expect(h.workspaces.createWithOwner).not.toHaveBeenCalled()
+        expect(await h.store.readByEmail(WORKSPACE_REF, EMAIL)).not.toBeNull()
+
+        gate.assertUsable.mockResolvedValue(undefined)
+        const answer = await h.service.acceptSignup(SIGNUP, REQUEST)
+        expect(answer.accepted).toEqual({ workspaceId: 'w1', role: 'owner' })
+      })
+    })
+
     it('creates the workspace for a bootstrap invitation and answers the owner role', async () => {
       const h = build()
       await seed(h, bootstrapRecord())
