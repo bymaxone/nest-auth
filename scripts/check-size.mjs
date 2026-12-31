@@ -405,9 +405,9 @@ const BUDGETS = [
   // reference stores, 30 B above the measured 45,682 B, which includes the scheduled account deletion port's conformance kit (its schedule, cancel, claim and race cases and the in-memory store they run against) and the in-memory workspace directory and its conformance kit (2,339 B over the 39,101 B measured without them, and the one-row paging, the other-tenant rows in every state, the across-tenants filter cases, and the page-of-several-rows, cursor, combined-filter and count-join cases on top), the platform user kit with its last-holder, race and filter cases, and the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants list case that gives the older accounts the larger ids, and the across-tenants tie case with its ten stored rows (five ids shared by two tenants), both through the optional `seedWithId`, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it. It imports nothing at run time but Node built-ins, which `testingImportProblems` checks on the built file, and the instants with milliseconds that the kit writes.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 45_712 },
-  // 30 B above the measured 6,686 B, which holds the `auth.password_already_set` error code and the `hasPassword` flag of the user type, and the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes, and the pending-deletion error code, and the cancel route of a scheduled deletion.
+  // 30 B above the measured 6,686 B, which holds the `auth.password_already_set` error code and the `setPassword: 'password/set'` entry of the shared route table, and the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes, and the pending-deletion error code, and the cancel route of a scheduled deletion.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_716 },
-  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,928 B, which holds the refresh lock that serializes the pages of one origin, the `setPassword` call of the account client and the `auth.password_already_set` code. It also holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together, the account client with the scheduled deletion's date and its cancellation. A consumer pays only
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,928 B, which holds the refresh lock that serializes the pages of one origin, the `auth.password_already_set` code, the `password/set` route entry and the account client's `setPassword` call. It also holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together, the account client with the scheduled deletion's date and its cancellation. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_958 },
@@ -422,7 +422,7 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,976 B, which holds the `setPassword` call with its input type, the `auth.password_already_set` code, the `auth.mfa_enrollment_required` code, the tenant error codes and the refresh lock that serializes the pages of one origin.
+  // 30 B above the measured 4,976 B, which holds the `password/set` entry of the shared route table, the `auth.password_already_set` code, the `auth.mfa_enrollment_required` code, the tenant error codes and the refresh lock that serializes the pages of one origin.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
@@ -435,14 +435,14 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // The measured 5,770 B plus 30 B of headroom; it holds the auth client with its `setPassword` call and the refresh lock it takes, and the workspace client.
+  // The measured 5,770 B plus 30 B of headroom; it holds the auth client with the `password/set` route entry and the `auth.password_already_set` code, the refresh lock it takes, and the workspace client.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
     brotli: 5_800
   },
-  // 30 B above the measured 5,316 B, which holds the `setPassword` call and the `hasPassword` account view: the auth client with the account and the invitation clients, the account client carrying the scheduled deletion's date and its cancellation, and the refresh lock the auth client takes.
+  // 30 B above the measured 5,316 B, which holds the account client's `setPassword` call with the `password/set` route entry and the `auth.password_already_set` code: the auth client with the account and the invitation clients, the account client carrying the scheduled deletion's date and its cancellation, and the refresh lock the auth client takes.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
