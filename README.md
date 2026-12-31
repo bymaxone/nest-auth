@@ -941,42 +941,53 @@ With it on, a **top-level document navigation** (`Sec-Fetch-Dest: document` and
 static script from the same route (`GET /api/auth/silent-refresh?script=refresh-lock`, so there is
 no route to mount), which takes the Web Lock the client takes, refreshes through the client refresh
 route (`POST /api/auth/client-refresh`) while it holds the lock, and then goes to the destination.
-Each restored tab therefore sends the cookie the previous one received. A tab that finds another
-tab's successful refresh, made after this page started, skips its own; a success time from before
-this page started, or from before a logout, never causes a skip. The skip record is kept per
-refresh endpoint. Any other request, including every `fetch`, an iframe and a request with no
-fetch metadata, gets the plain redirect, and so does every request when the option is off.
+While the refresh finishes within the wait below, each restored tab sends the cookie the previous
+one received. A tab that finds another tab's successful refresh, made after this page started,
+skips its own; a success time from before this page started never causes a skip. One recorded
+after it, by a tab that then logged out, can: the destination answers for the missing session as
+usual. The skip record is kept per refresh endpoint. Any other request, including every `fetch`, an
+iframe and a request with no fetch metadata, gets the plain redirect, and so does every request
+when the option is off. The one exception is `?script=refresh-lock`, which answers with the script.
+The page carries the fragment of its URL to the destination.
 
 **Requirements.**
 
 - The client refresh route is mounted, and `clientRefreshPath` (default `/api/auth/client-refresh`)
   equals the `refreshEndpoint` the browser client uses. If they differ the page and the client take
   different locks and do not exclude each other.
-- The site's `Content-Security-Policy` allows scripts from `'self'`. The script is an external
+- The site's `Content-Security-Policy` allows scripts from `'self'` (`script-src`) and requests to
+  `'self'` (`connect-src`), because the page calls `fetch`. The script is an external
   same-origin file on purpose: an inline script is blocked by a policy that restricts `script-src`
   to `'self'`, and a nonce or hash does not help when the host's policy is stacked on it. Without
   it the page cannot run its script and leaves by the fallback below.
 
-**Bounds and fallbacks.** The script waits for the lock for at most 8 seconds and the refresh
-request takes at most 6, so a waiter outlasts one refresh in flight and then skips. On a wait that
-runs out, it goes to the plain redirect handler (`?plain=1`), once. When the lock is held and the
-refresh is refused, redirected or runs out, the tab goes to the plain handler and keeps the lock
-until it has navigated, so no other tab refreshes while that request is in flight. The page also
-carries a 20-second `<meta http-equiv="refresh">` to that same handler (the two bounds plus six
-seconds to load the script), and a `<noscript>` one that fires at once. A browser with scripting
-off, a blocked script or a script that never starts therefore reaches the plain redirect; a user in
-the blocked-script case sees a blank page titled "Restoring your session" for up to 20 seconds. A
-browser without `navigator.locks` goes to the plain handler at once. The plain handler refreshes
-with whichever cookie the browser holds and signs the user out if that fails, so a `429` from the
-refresh limit on the plain handler signs the user out. If `localStorage` is not available the
-script still refreshes under the lock and only loses the skip.
+**Bounds and fallbacks.** The script waits for the lock for at most 45 seconds, which outlasts the
+client's own 30-second refresh timeout, and a waiter then skips after the first success. The
+refresh request is never aborted: a holder that gave up on a refresh the server is still
+completing would present the consumed cookie again. When the refresh is refused, redirected or
+fails with a network error, the tab goes to the plain handler (`?plain=1`) once and keeps the lock
+until it has navigated, or for 60 seconds when its document is never replaced (a destination that
+answers `204`), so no other tab refreshes while that request is still being decided, within the
+wait. A wait that runs out goes to the plain handler, once. The page also carries a 60-second
+`<meta http-equiv="refresh">` to that same handler, and a `<noscript>` one that fires at once. A
+browser with scripting off or a script blocked by the host's policy therefore reaches the plain
+redirect, and a user in the blocked-script case sees a blank page titled "Restoring your session"
+for 60 seconds. A browser without `navigator.locks` goes to the plain handler at once. The plain
+handler refreshes with whichever cookie the browser holds and signs the user out if that fails, so
+a `429` from the refresh limit on the plain handler signs the user out. If `localStorage` is not
+available the script still refreshes under the lock and only loses the skip.
 
 **What it does not cover.**
 
 - It orders the tabs that take the lock, and the lock is the client's: a tab with the page open is
   ordered against a restored one only if its client uses the same refresh URL. A live client tab
-  may hold the lock for up to its own timeout (30 seconds by default), longer than the page waits,
-  and the restored tab then takes the plain handler.
+  may hold the lock for up to its own timeout (30 seconds by default), which the 45-second wait
+  outlasts. A lock held for longer than the wait, or a refresh slower than the 60-second page
+  deadline, sends the tab to the plain handler, which presents the cookie it holds.
+- A script request that connects and never answers keeps the browser's load event from firing, and
+  the page's deadline does not run until it does; `async` does not change that (Chrome 158). The
+  browser's own network timeout then decides when the page gives up. A script that is blocked by
+  the policy, or that fails, does not have this effect.
 - The refresh route is limited to 10 requests a minute per IP. The skip keeps most tabs from
   spending one, but more than 10 tabs that each need a real refresh in one minute will see `429`s
   and take the plain handler.

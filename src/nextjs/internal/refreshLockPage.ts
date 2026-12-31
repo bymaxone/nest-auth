@@ -36,21 +36,27 @@ export const LOCK_SCRIPT_VALUE = 'refresh-lock'
 export const PLAIN_PARAM = 'plain'
 
 /**
- * How long the script waits for the lock before it gives up and takes the plain route. Longer
- * than {@link REFRESH_FETCH_MS}, so a waiter outlasts one refresh in flight and then skips; it
+ * How long the script waits for the lock before it gives up and takes the plain route. It outlasts
+ * the client's own refresh timeout (30 seconds by default), so a live client tab that holds the
+ * lock for a whole refresh does not push a waiter onto the plain route with a consumed cookie. It
  * does not have to outlast a queue, because each waiter skips after the first success.
  */
-export const LOCK_WAIT_MS = 8000
-
-/** How long the refresh request may take while the lock is held. */
-export const REFRESH_FETCH_MS = 6000
+export const LOCK_WAIT_MS = 45000
 
 /**
- * When the page leaves for the plain route on its own, with the script blocked or stuck. It is
- * the lock wait plus the request plus a margin of six seconds for loading the script, so it does
- * not fire on a script that is still within its bounds on a slow connection.
+ * How long a tab that has left for the plain route keeps the lock when its document is never
+ * replaced (a destination that answers `204`, for example). The browser releases the lock sooner,
+ * when the document unloads.
  */
-export const PAGE_DEADLINE_SECONDS = 20
+export const HOLD_MAX_MS = 60000
+
+/**
+ * When the page leaves for the plain route on its own, with the script blocked or stuck. It comes
+ * after the lock wait plus a margin of fifteen seconds for loading the script and for the refresh
+ * that follows the wait, so a script still within its bounds is not cut off; the cost is a blank
+ * page of this length when the script cannot run.
+ */
+export const PAGE_DEADLINE_SECONDS = 60
 
 /**
  * Prefix of the key under which a tab records the time of its last successful refresh. The lock
@@ -62,14 +68,24 @@ const STORAGE_KEY_PREFIX = '@bymax-one/nest-auth:refreshed:'
  * The script. Plain ES2015 with no module syntax, no reference to anything outside it, and no
  * template placeholders: it must run unchanged after the package is minified.
  *
- * A refresh that is refused, fails or runs out of time, once the lock is held, sends the tab to the
- * plain route and keeps the lock until the document unloads, so no other tab refreshes while that
- * request is in flight. The redirect option makes a middleware redirect count as a failure.
+ * The refresh request is never aborted: an abort cannot undo a rotation the server is completing,
+ * and a second presentation of the same cookie after the grace window is itself a replay. A refresh
+ * that is refused or fails (a network error, or a redirect, which the `redirect` option turns into
+ * a failure) sends the tab to the plain route and keeps the lock until the document unloads, or
+ * for {@link HOLD_MAX_MS} when it does not, so the next tab does not present a cookie that this
+ * request was still deciding about.
+ *
+ * The fragment of the page's URL is carried to the destination, as a redirect would have done.
  *
  * Skip rule: under the lock, a tab skips its own refresh only when another tab stored a success
- * time later than this script's own start and not later than now. A time left over from before
- * the page was requested (including one from before a logout) never qualifies, and a page that
- * comes back from the proxy has a later start, so it always refreshes.
+ * time later than this script's own start and not later than now. A time recorded before the page
+ * was requested never qualifies, and a page that comes back from the proxy has a later start, so
+ * it always refreshes. A success recorded after the page started, followed by a logout in another
+ * tab, can still cause a skip; the destination then answers for the missing session as usual.
+ *
+ * A script request that connects and never answers keeps the browser's load event from firing,
+ * and the page's refresh deadline does not run before it does; `async` does not change that
+ * (measured in Chrome 158). A script that is blocked or fails fast does not have that effect.
  */
 export const LOCK_SCRIPT = `(function () {
   var startedAt = Date.now();
@@ -77,7 +93,7 @@ export const LOCK_SCRIPT = `(function () {
   var dest = el && el.getAttribute('data-destination');
   var endpoint = el && el.getAttribute('data-endpoint');
   var waitMs = ${LOCK_WAIT_MS};
-  var fetchMs = ${REFRESH_FETCH_MS};
+  var holdMs = ${HOLD_MAX_MS};
   var left = false;
   function sameOriginPath(p) {
     if (typeof p !== 'string' || p.charAt(0) !== '/' || p.charAt(1) === '/') return false;
@@ -90,14 +106,14 @@ export const LOCK_SCRIPT = `(function () {
     location.replace(url);
   }
   function plain() {
-    go(location.pathname + '?${PLAIN_PARAM}=1&redirect=' + encodeURIComponent(sameOriginPath(dest) ? dest : '/'));
+    go(location.pathname + '?${PLAIN_PARAM}=1&redirect=' + encodeURIComponent(sameOriginPath(dest) ? dest : '/') + location.hash);
   }
   function done() {
-    go(dest);
+    go(dest + (dest.indexOf('#') < 0 ? location.hash : ''));
   }
   function stay() {
     plain();
-    return new Promise(function () {});
+    return new Promise(function (release) { setTimeout(release, holdMs); });
   }
   if (!sameOriginPath(dest) || !sameOriginPath(endpoint) || !navigator.locks) return plain();
   var name = '@bymax-one/nest-auth:refresh:' + (function () {
@@ -113,16 +129,12 @@ export const LOCK_SCRIPT = `(function () {
       var last = Number(localStorage.getItem(key));
       if (last > startedAt && last <= Date.now()) return done();
     } catch (e) {}
-    var req = new AbortController();
-    var reqTimer = setTimeout(function () { req.abort(); }, fetchMs);
     return fetch(endpoint, {
       method: 'POST',
       credentials: 'same-origin',
       redirect: 'error',
-      headers: { accept: 'application/json' },
-      signal: req.signal
+      headers: { accept: 'application/json' }
     }).then(function (res) {
-      clearTimeout(reqTimer);
       if (!res.ok) return stay();
       try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
       return done();
@@ -180,7 +192,7 @@ export function buildRefreshLockPage(input: RefreshLockPageInput): string {
     `<noscript><meta http-equiv="refresh" content="0;url=${plain}"></noscript>` +
     `<meta http-equiv="refresh" content="${PAGE_DEADLINE_SECONDS};url=${plain}">` +
     '</head><body>' +
-    `<script src="${escapeAttribute(input.scriptUrl)}" data-destination="${escapeAttribute(input.destination)}" ` +
+    `<script async src="${escapeAttribute(input.scriptUrl)}" data-destination="${escapeAttribute(input.destination)}" ` +
     `data-endpoint="${escapeAttribute(input.endpoint)}"></script>` +
     '</body></html>'
   )
