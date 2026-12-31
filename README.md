@@ -985,6 +985,10 @@ While it waits the page is blank, apart from its title, "Restoring your session"
   same-origin file on purpose: an inline script is blocked by a policy that restricts `script-src`
   to `'self'`, and a nonce or hash does not help when the host's policy is stacked on it. Without
   it the page cannot run its script and leaves by the fallback below.
+- The browser client has the wait for an extra presentation, which lives in the client code. A tab
+  whose loaded client does not have it refreshes without waiting, and that can end the session.
+  Deploy the client first and turn `serializeTabRefresh` on in a later deploy; a tab that stays
+  open keeps its loaded client until it is reloaded.
 
 **The extra presentation.** The server accepts one more presentation of a consumed token inside its
 grace window, so a holder whose request is still undecided (its answer was lost, or the server is
@@ -1049,9 +1053,10 @@ available the script still refreshes under the lock and only loses the skip.
   late it becomes visible. So a tab making the extra presentation stays until its own answer
   arrives, even when the holder succeeded first. When the holder's request answers after the extra
   presentation was sent and the extra one never answers, the holder and the tabs that were already
-  waiting leave on the holder's success and that one tab keeps waiting. It also holds its extra-presentation
-  lock: a client refresh (which gives up after its own timeout and keeps the session) waits until
-  that request ends. The lock is not released early
+  waiting leave on the holder's success and that one tab keeps waiting. Once it is granted it holds the
+  refresh lock, and its extra-presentation lock, until its request ends: a tab that loads later and
+  a client refresh (which gives up after its own timeout and keeps the session) both wait for it.
+  The lock is not released early
   because the next tab's refresh would rotate the successor away from the grace pointer, and the
   pending request, read after that, would be answered as reuse and revoke the family. The extra
   presentation is made under its own lock, named like the refresh lock with `:hedge:` and the id of
