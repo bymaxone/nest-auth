@@ -17,7 +17,12 @@ describe('TenantAdminActions — the punycode prefix', () => {
       h.service.createTenant({ ...NEW_TENANT, hostLabel: 'a-xn--b', domains }, PLATFORM)
     ).resolves.toMatchObject({ hostLabel: 'a-xn--b', domains })
     await expect(
-      h.service.updateTenant('acme-id', 1, { hostLabel: 'b-xn--c' }, PLATFORM)
-    ).resolves.toMatchObject({ hostLabel: 'b-xn--c' })
+      h.service.updateTenant(
+        'acme-id',
+        1,
+        { hostLabel: 'b-xn--c', domains: ['xn--mnchen-3ya.example'] },
+        PLATFORM
+      )
+    ).resolves.toMatchObject({ hostLabel: 'b-xn--c', domains: ['xn--mnchen-3ya.example'] })
   })
 })
