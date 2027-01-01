@@ -636,7 +636,12 @@ describe('AuthAccountAdminService memberships of an account', () => {
   // Scenario: every page is inactive and names another. Expected: five pages are read and no more.
   it('stops after five pages', async () => {
     const { service, memberships } = build()
-    memberships.listMine.mockResolvedValue({ items: [member('w1', false)], nextCursor: 'more' })
+    let pages = 0
+    memberships.listMine.mockImplementation(async () => {
+      pages += 1
+      if (pages > 10) throw new Error('the pages were read without a bound')
+      return { items: [member('w1', false)], nextCursor: 'more' }
+    })
 
     const detail = await service.getUser(ref, DASH)
 

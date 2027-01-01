@@ -237,7 +237,7 @@ describe('suspend', () => {
   })
 
   it('gives up after three lost races', async () => {
-    const updateStatusGuarded = jest.fn().mockResolvedValue('status_changed')
+    const updateStatusGuarded = lostRaces('status_changed')
     const s = build({ directory: { updateStatusGuarded } })
     expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
       AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
@@ -255,6 +255,16 @@ describe('suspend', () => {
     )
   })
 })
+
+/** A port write that loses every race, and fails the test after ten calls instead of retrying for ever. */
+function lostRaces(answer: string): jest.Mock {
+  let calls = 0
+  return jest.fn().mockImplementation(async () => {
+    calls += 1
+    if (calls > 10) throw new Error('the write was retried without a bound')
+    return answer
+  })
+}
 
 describe('reactivate', () => {
   it('ends the sessions of a suspended account, then writes active and drops the cached status', async () => {
@@ -410,7 +420,7 @@ describe('changeRole', () => {
   })
 
   it('gives up after three lost role races', async () => {
-    const updateRole = jest.fn().mockResolvedValue('role_changed')
+    const updateRole = lostRaces('role_changed')
     const s = build({ directory: { updateRole } })
     expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(
       AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
