@@ -11,14 +11,18 @@ import { createMemoryTokenStore } from '../tokenStore'
 
 const JSON_HEADERS = { 'content-type': 'application/json' }
 
-function clients(): (readonly [string, () => ReturnType<typeof createAuthClient>])[] {
+function clients(
+  timeout?: number
+): (readonly [string, () => ReturnType<typeof createAuthClient>])[] {
+  const bound = timeout === undefined ? {} : { timeout }
   return [
-    ['cookie', () => createAuthClient({ baseUrl: 'https://api.example.com' })],
+    ['cookie', () => createAuthClient({ baseUrl: 'https://api.example.com', ...bound })],
     [
       'bearer',
       () =>
         createBearerAuthClient({
           baseUrl: 'https://api.example.com',
+          ...bound,
           tokenStore: createMemoryTokenStore({
             accessToken: 'held-access',
             refreshToken: 'held-refresh'
@@ -78,14 +82,19 @@ describe('probeTenant', () => {
       expect(url).toBe('https://api.example.com/auth/tenants/probe?host=a%26b%3Dc%23d%20e')
     })
 
-    it('passes the abort signal on', async () => {
+    // Scenario: the caller aborts while the request is in flight. Expected: the signal the request
+    // carries aborts with it, and the call rejects.
+    it('cancels the request when the caller aborts', async () => {
       const fetchMock = answer(() => json({ exists: false }))
       const controller = new AbortController()
 
       await make().probeTenant('acme.example.com', { signal: controller.signal })
 
       const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-      expect(init.signal).toBe(controller.signal)
+      const sent = init.signal as AbortSignal
+      expect(sent.aborted).toBe(false)
+      controller.abort()
+      expect(sent.aborted).toBe(true)
     })
 
     // Scenario: the registry cannot answer. Expected: the server's own code, as an AuthClientError,
@@ -131,6 +140,128 @@ describe('probeTenant', () => {
         .catch(() => undefined)
 
       expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+  })
+})
+
+/** A fetch that never answers and ends with the abort of the signal it was given. */
+function stalledFetch(): jest.Mock {
+  const mock = jest.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      })
+  )
+  globalThis.fetch = mock
+  return mock
+}
+
+describe('probeTenant timeout', () => {
+  const realFetch = globalThis.fetch
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+    globalThis.fetch = realFetch
+  })
+
+  describe.each(clients(1_000))('on the %s client with timeout 1000', (_name, make) => {
+    // Scenario: the server never answers. Expected: the request is aborted at the configured
+    // timeout, not left to hang.
+    it('aborts a request that is not answered in time', async () => {
+      const fetchMock = stalledFetch()
+      const failure = make()
+        .probeTenant('acme.example.com')
+        .catch((error: unknown) => error)
+
+      await jest.advanceTimersByTimeAsync(999)
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+      expect((init.signal as AbortSignal).aborted).toBe(false)
+
+      await jest.advanceTimersByTimeAsync(1)
+      expect((init.signal as AbortSignal).aborted).toBe(true)
+      expect(await failure).toBeInstanceOf(Error)
+    })
+
+    // Scenario: the answer starts but its body never ends. Expected: the timeout still applies,
+    // because the body is read inside the bound.
+    it('aborts an answer whose body never ends', async () => {
+      globalThis.fetch = jest.fn(
+        async (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                init?.signal?.addEventListener('abort', () =>
+                  controller.error(new Error('aborted'))
+                )
+              }
+            }),
+            { status: 200, headers: JSON_HEADERS }
+          )
+      )
+      const failure = make()
+        .probeTenant('acme.example.com')
+        .catch((error: unknown) => error)
+
+      await jest.advanceTimersByTimeAsync(1_000)
+
+      expect(await failure).toBeInstanceOf(Error)
+    })
+
+    // Scenario: the caller's signal aborts before the timeout. Expected: the request ends at once.
+    it('still honours the caller signal', async () => {
+      const fetchMock = stalledFetch()
+      const controller = new AbortController()
+      const failure = make()
+        .probeTenant('acme.example.com', { signal: controller.signal })
+        .catch((error: unknown) => error)
+
+      controller.abort()
+
+      expect(await failure).toBeInstanceOf(Error)
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+      expect((init.signal as AbortSignal).aborted).toBe(true)
+    })
+
+    // Scenario: the answer arrives in time. Expected: no timer is left running.
+    it('leaves no timer behind after an answer', async () => {
+      answer(() => json({ exists: true }))
+
+      await make().probeTenant('acme.example.com')
+
+      expect(jest.getTimerCount()).toBe(0)
+    })
+  })
+
+  describe.each(clients(0))('on the %s client with timeout 0', (_name, make) => {
+    it('sets no bound', async () => {
+      const fetchMock = stalledFetch()
+      const pending = make().probeTenant('acme.example.com')
+      pending.catch(() => undefined)
+
+      await jest.advanceTimersByTimeAsync(3_600_000)
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+      expect((init.signal ?? null) === null || !(init.signal as AbortSignal).aborted).toBe(true)
+    })
+  })
+
+  // Scenario: no timeout configured. Expected: the client's default of 30 seconds applies.
+  describe.each(clients())('on the %s client with the default timeout', (_name, make) => {
+    it('aborts after 30 seconds', async () => {
+      const fetchMock = stalledFetch()
+      const failure = make()
+        .probeTenant('acme.example.com')
+        .catch((error: unknown) => error)
+
+      await jest.advanceTimersByTimeAsync(30_000)
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+      expect((init.signal as AbortSignal).aborted).toBe(true)
+      expect(await failure).toBeInstanceOf(Error)
     })
   })
 })

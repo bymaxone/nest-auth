@@ -136,6 +136,8 @@ export interface BearerTransport<R extends AuthTokens = BearerAuthResult> {
   readonly url: (path: string) => string
   /** The store the wrapper reads. */
   readonly store: AuthTokenStore
+  /** The request timeout in milliseconds, `0` for none. */
+  readonly timeoutMs: number
 }
 
 /**
@@ -616,7 +618,7 @@ export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
   })
 
   // The caller names the shape its plane's server answers with; the rotation only needs the pair.
-  return { authFetch, rotate: rotate as BearerTransport<R>['rotate'], url, store }
+  return { authFetch, rotate: rotate as BearerTransport<R>['rotate'], url, store, timeoutMs }
 }
 
 /**

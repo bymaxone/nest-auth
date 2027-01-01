@@ -25,6 +25,21 @@ const post = (): Promise<Response> =>
 const upstream = (status: number, body: string, headers: Record<string, string> = {}): Response =>
   new Response(body, { status, headers })
 
+/** An answer whose body is never read unless the handler asks for a chunk. */
+function unreadBody(status: number): { response: Response; pulled: jest.Mock } {
+  const pulled = jest.fn()
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        pulled()
+        controller.close()
+      }
+    },
+    { highWaterMark: 0 }
+  )
+  return { response: new Response(body, { status }), pulled }
+}
+
 describe('createClientRefreshHandler — a library refusal', () => {
   let fetchSpy: jest.SpyInstance
 
@@ -92,5 +107,35 @@ describe('createClientRefreshHandler — a library refusal', () => {
     expect(response.headers.get('x-internal')).toBeNull()
     expect(response.headers.get('retry-after')).toBeNull()
     expect(response.headers.getSetCookie()).toEqual([])
+  })
+
+  // Only a 403 or a 404 can keep the session, so the body of any other refusal is never read.
+  it.each([400, 401, 410, 422])('does not read the body of a %i', async (status) => {
+    const { response, pulled } = unreadBody(status)
+    fetchSpy.mockResolvedValue(response as never)
+
+    const answer = await post()
+
+    expect(answer.status).toBe(401)
+    expect(pulled).not.toHaveBeenCalled()
+  })
+
+  it.each([500, 503])('does not read the body of a %i', async (status) => {
+    const { response, pulled } = unreadBody(status)
+    fetchSpy.mockResolvedValue(response as never)
+
+    const answer = await post()
+
+    expect(answer.status).toBe(status)
+    expect(pulled).not.toHaveBeenCalled()
+  })
+
+  it.each([403, 404])('reads the body of a %i', async (status) => {
+    const { response, pulled } = unreadBody(status)
+    fetchSpy.mockResolvedValue(response as never)
+
+    await post()
+
+    expect(pulled).toHaveBeenCalled()
   })
 })

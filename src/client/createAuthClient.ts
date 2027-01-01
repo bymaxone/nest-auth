@@ -513,8 +513,8 @@ function sessionOf(result: AuthResult | MfaChallengeResult): AuthResult {
  */
 export function createAuthClient(config: AuthClientConfig): AuthClient {
   const transport = resolveTransport(config)
-  const client = clientOver(transport)
   const timeout = config.timeout ?? DEFAULT_TIMEOUT_MS
+  const client = clientOver(transport, isTimerDelay(timeout) ? timeout : DEFAULT_TIMEOUT_MS)
   // An explicit refresh presents the same cookie as the automatic one, so it takes the same lock
   // of its own URL: the pages of an origin refresh one at a time. The wait is bounded like a
   // request, `0` waits without a bound, and a wait that runs out is a refresh that could not be
@@ -565,9 +565,11 @@ function meCalls({ authFetch, url }: AuthTransport): Pick<AuthClient, 'getMe' | 
  *
  * @param transport - The fetch wrapper every request goes through, and the composer that turns a
  *   route into the whole request URL.
+ * @param timeoutMs - The request timeout the calls that bypass the wrapper honour; `0` sets none.
  * @returns The client.
  */
-export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
+export function clientOver({ authFetch, url }: AuthTransport, timeoutMs: number): AuthClient {
+  const probeDeps = { url, read: parseJsonOrThrow, timeoutMs }
   const send = (path: string, body: unknown): Promise<Response> =>
     authFetch(url(path), { method: 'POST', body: jsonBody(body) })
   const post = async <T>(path: string, body: unknown): Promise<T> =>
@@ -581,7 +583,7 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
       { send: (path, init) => authFetch(url(path), init), read: parseJsonOrThrow },
       AUTH_DASHBOARD_ROUTES.capabilities
     ),
-    ...tenantProbeCall({ url, read: parseJsonOrThrow }, AUTH_DASHBOARD_ROUTES.tenantProbe),
+    ...tenantProbeCall(probeDeps, AUTH_DASHBOARD_ROUTES.tenantProbe),
     // Arrows that only hand off to an async helper: neither can throw synchronously, so each still
     // answers with a promise, as an async method would.
     login: (input) => post<LoginResult>(AUTH_DASHBOARD_ROUTES.login, input),

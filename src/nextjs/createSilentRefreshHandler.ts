@@ -71,7 +71,11 @@ import {
   buildRefreshUrl
 } from './helpers/buildRefreshUrl'
 import { dedupeSetCookieHeaders, getSetCookieHeaders } from './helpers/dedupeSetCookieHeaders'
-import { leavesSessionIntact, readLibraryErrorCode } from './helpers/refreshRefusal'
+import {
+  canLeaveSessionIntact,
+  leavesSessionIntact,
+  readLibraryErrorCode
+} from './helpers/refreshRefusal'
 import {
   assertSafeCookieDomain,
   assertSafeCookieName,
@@ -352,6 +356,7 @@ async function forwardRefresh(refreshUrl: string, request: NextRequest): Promise
   if (upstream.type === 'opaqueredirect') return { kind: 'refused' }
   if (isTransientRefreshStatus(upstream.status)) return { kind: 'transient' }
   if (!upstream.ok) {
+    if (!canLeaveSessionIntact(upstream.status)) return { kind: 'refused' }
     const code = await readLibraryErrorCode(upstream)
     return leavesSessionIntact(upstream.status, code) ? { kind: 'transient' } : { kind: 'refused' }
   }

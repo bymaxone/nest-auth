@@ -57,7 +57,9 @@ async function readBounded(response: Response): Promise<string | null> {
 }
 
 /**
- * The library error code in the body of a refused refresh, read from at most 4 KiB.
+ * The library error code in the body of a refused refresh, read from at most 4 KiB: a body that
+ * never ends is cancelled once 4 KiB have been read. Nothing here cuts off a body that sends no
+ * byte at all: there is no timer in this function.
  *
  * @param response - The upstream answer.
  * @returns The `error.code` when the body is the library envelope with a code the library defines,
@@ -75,6 +77,16 @@ export async function readLibraryErrorCode(response: Response): Promise<string |
 }
 
 /**
+ * Whether a refusal of this status can say nothing about the credential: only a 403 or a 404 can,
+ * so the body of any other status is never read.
+ *
+ * @param status - The upstream status.
+ */
+export function canLeaveSessionIntact(status: number): boolean {
+  return status === 403 || status === 404
+}
+
+/**
  * Whether a refusal says nothing about the credential: a 403 or 404 that carries a library code
  * outside {@link SESSION_ENDING_CODES}, such as a tenant refusal or a refused origin. Every other
  * refusal, including a 403 or 404 without a library code, ends the session.
@@ -83,5 +95,5 @@ export async function readLibraryErrorCode(response: Response): Promise<string |
  * @param code - The code {@link readLibraryErrorCode} read, or `null`.
  */
 export function leavesSessionIntact(status: number, code: string | null): boolean {
-  return (status === 403 || status === 404) && code !== null && !SESSION_ENDING_CODES.has(code)
+  return canLeaveSessionIntact(status) && code !== null && !SESSION_ENDING_CODES.has(code)
 }

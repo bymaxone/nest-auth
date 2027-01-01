@@ -115,7 +115,7 @@ describe('the bearer wrapper on a tenant-refused refresh', () => {
     await expect(client.refresh()).rejects.toMatchObject({ code, status: 0 })
   })
 
-  it('reports an untrusted origin on a 403 as it always did, with status 0 and no code', async () => {
+  it('reports an untrusted origin on a 403 with status 0 and no code', async () => {
     answer(json(403, { error: { code: AUTH_ERROR_CODES.UNTRUSTED_ORIGIN } }))
     const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store() })
 

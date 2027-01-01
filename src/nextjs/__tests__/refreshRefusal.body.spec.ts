@@ -8,28 +8,32 @@ import { AUTH_ERROR_CODES } from '@bymax-one/nest-auth/shared'
 
 import { readLibraryErrorCode } from '../helpers/refreshRefusal'
 
-/** A response whose body yields `text` once and whose `cancel` rejects. */
-function stubbornResponse(text: string): Response {
-  const chunk = new TextEncoder().encode(text)
-  let sent = false
-  const reader = {
-    read: (): Promise<ReadableStreamReadResult<Uint8Array>> => {
-      if (sent) return Promise.resolve({ done: true, value: undefined })
-      sent = true
-      return Promise.resolve({ done: false, value: chunk })
+/**
+ * A response whose stream is still open after the bounded read, so `cancel` reaches the source,
+ * and whose source refuses it. The envelope is padded with spaces past the read bound.
+ */
+function stubbornResponse(envelope: string): Response {
+  const chunk = new TextEncoder().encode(envelope.padEnd(8192, ' '))
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(chunk)
     },
-    cancel: (): Promise<void> => Promise.reject(new Error('already closed'))
-  }
-  return { body: { getReader: () => reader } } as unknown as Response
+    cancel() {
+      throw new Error('already closed')
+    }
+  })
+  return new Response(body)
 }
 
-/** A response whose body fails on the first read. */
+/** A response whose stream fails on the first read. */
 function brokenResponse(): Response {
-  const reader = {
-    read: (): Promise<never> => Promise.reject(new Error('connection reset')),
-    cancel: (): Promise<void> => Promise.resolve()
-  }
-  return { body: { getReader: () => reader } } as unknown as Response
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      pull() {
+        throw new Error('connection reset')
+      }
+    })
+  )
 }
 
 describe('readLibraryErrorCode — a body that fails to read', () => {

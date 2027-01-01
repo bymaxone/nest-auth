@@ -55,7 +55,11 @@ import { AUTH_PROXY_ROUTES } from '@bymax-one/nest-auth/shared'
 
 import { assertValidApiBase, buildRefreshUrl } from './helpers/buildRefreshUrl'
 import { dedupeSetCookieHeaders, getSetCookieHeaders } from './helpers/dedupeSetCookieHeaders'
-import { leavesSessionIntact, readLibraryErrorCode } from './helpers/refreshRefusal'
+import {
+  canLeaveSessionIntact,
+  leavesSessionIntact,
+  readLibraryErrorCode
+} from './helpers/refreshRefusal'
 import { isCrossSiteRequest } from './helpers/routeHandlerUtils'
 
 const BAD_GATEWAY_STATUS = 502
@@ -192,6 +196,7 @@ async function failureOf(upstream: Response): Promise<Response | null> {
     return buildUndecidedResponse(upstream.status, upstream.headers.get('retry-after'))
   }
   if (upstream.ok) return null
+  if (!canLeaveSessionIntact(upstream.status)) return buildUnauthorisedResponse()
   const code = await readLibraryErrorCode(upstream)
   return code !== null && leavesSessionIntact(upstream.status, code)
     ? buildRefusalResponse(upstream.status, code)
