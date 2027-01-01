@@ -362,6 +362,25 @@ describe('TenantStatusActions — the row moves on', () => {
 })
 
 describe('TenantStatusActions — refusals and failures', () => {
+  // Scenario: a dashboard actor, even the owner of the tenant named. Expected: `auth.forbidden` before any
+  // read, registry call or audit event.
+  it.each<[Method, object]>([
+    ['suspendTenant', ID],
+    ['resumeTenant', ID],
+    ['scheduleTenantDeletion', { ...ID, deleteAfter: LATER(30) }],
+    ['cancelTenantDeletion', ID]
+  ])('%s refuses a dashboard actor and touches nothing', async (method, input) => {
+    const h = await harness({}, {})
+    const owner = { plane: 'dashboard', userId: 'u1', role: 'owner', tenantId: ID.tenantId }
+
+    await expect(
+      Reflect.apply(h.actions[method], h.actions, [input, owner]) as Promise<AuthTenant>
+    ).rejects.toMatchObject(rejected('auth.forbidden'))
+
+    expect(h.order).toEqual([])
+    expect(h.events).toEqual([])
+  })
+
   it('answers 404 for a tenant that is not there, before any event', async () => {
     const h = await harness({}, null)
     await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(

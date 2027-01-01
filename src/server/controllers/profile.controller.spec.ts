@@ -7,6 +7,8 @@
  * @layer Controller
  */
 
+import { RequestMethod } from '@nestjs/common'
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants'
 import { Test } from '@nestjs/testing'
 import type { Request } from 'express'
 
@@ -88,5 +90,13 @@ describe('ProfileController', () => {
     mockService.updateProfile.mockRejectedValue(refusal)
 
     await expect(controller.update({ name: 'New Name' }, CALLER, REQUEST)).rejects.toBe(refusal)
+  })
+})
+
+describe('ProfileController routes', () => {
+  it('serves the update on PATCH me', () => {
+    const { prototype } = ProfileController
+    expect(Reflect.getMetadata(PATH_METADATA, prototype.update)).toBe('me')
+    expect(Reflect.getMetadata(METHOD_METADATA, prototype.update)).toBe(RequestMethod.PATCH)
   })
 })
