@@ -22,6 +22,16 @@ function throwing(row: Record<string, unknown>): Record<string, unknown> {
   })
 }
 
+/** The error a call throws. */
+function caught(call: () => unknown): unknown {
+  try {
+    call()
+  } catch (error) {
+    return error
+  }
+  throw new Error('expected the call to throw')
+}
+
 describe('projectReasonCounts', () => {
   it('copies type, reason and count, and keeps a null reason null', () => {
     expect(projectReasonCounts([REASON, { type: 'login', reason: null, count: 1 }])).toEqual([
@@ -123,6 +133,12 @@ describe('projectIpCounts', () => {
     expect(() => projectIpCounts(answer, 3, KEY)).toThrow(
       expect.objectContaining({ status: 503 }) as Error
     )
+  })
+
+  it('answers a malformed row with one refusal that has no cause, not a refusal wrapped in another', () => {
+    const error = caught(() => projectIpCounts([{ ...ROW, ip: 7 }], 5, KEY))
+    expect(error).toMatchObject({ status: 503 })
+    expect((error as Error).cause).toBeUndefined()
   })
 
   it('answers 503 with the host error as the cause when a getter throws', () => {
