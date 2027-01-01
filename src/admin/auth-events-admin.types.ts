@@ -45,10 +45,19 @@ export interface AuthEventView {
   via: AuthEventVia | null
 }
 
+/**
+ * One event of a read across tenants: the view of {@link AuthEventView} and the tenant the event belongs to. A platform
+ * plane event belongs to no tenant and carries the empty string.
+ */
+export interface AuthEventViewAcrossTenants extends AuthEventView {
+  /** The tenant the event belongs to; the empty string for the platform plane. */
+  tenantId: string
+}
+
 /** One page of events, newest first. */
-export interface AuthEventsPage {
+export interface AuthEventsPage<View extends AuthEventView = AuthEventView> {
   /** The events of the page. A store row outside what was asked is left out, so a page can hold fewer than `limit` rows. */
-  items: AuthEventView[]
+  items: View[]
   /** The cursor of the next page, or `null` after the last one. */
   nextCursor: string | null
 }
@@ -90,6 +99,19 @@ export interface ListAuthEventsInput {
   cursor?: string
   /** How many rows at most: 1 to `maxLimit`; absent means `defaultLimit`. A larger value is refused. */
   limit?: number
+}
+
+/**
+ * The parameters of a read across tenants: those of {@link ListAuthEventsInput} with a list of tenants in place of one.
+ * Only a platform actor may make it.
+ */
+export interface ListAuthEventsAcrossTenantsInput extends Omit<ListAuthEventsInput, 'tenantId'> {
+  /**
+   * Only these tenants: one to 50 distinct ids of 1 to 128 characters. Absent, or `undefined`, means every tenant and the
+   * platform plane, so a host that derives the list from its own data must refuse when that list is missing.
+   * A read that names tenants never returns an event of another one.
+   */
+  tenantIds?: readonly string[]
 }
 
 /** What {@link AuthEventsAdminService.describeConfig} reports. */

@@ -30,6 +30,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   too long answers `503`.
   **Apply to a derived backend:** nothing is required. The main module now exports `BYMAX_AUTH_EVENT_REPOSITORY` when the host binds
   it, so the admin module reads the instance the host supplied.
+- `AuthEventsAdminService.listEventsAcrossTenants` on the admin entry point: a platform actor reads the event log of up to 50
+  tenants, or of every tenant and the platform plane, newest first. Each view also carries the `tenantId` of its row (the empty
+  string for the platform plane). A dashboard actor and the system caller are refused with `403` before the store is asked. The
+  cursor is sealed to the kind of read and the tenants it named, and the audit record carries the scope and a tenant count, never a
+  tenant id. New types: `AuthEventViewAcrossTenants` and `ListAuthEventsAcrossTenantsInput`; `AuthEventsPage` is generic over its
+  view.
+  **Apply to a derived backend:** nothing is required.
 
 ### Changed
 

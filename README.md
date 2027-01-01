@@ -2873,7 +2873,7 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 
 ### Reading the event log: `AuthEventsAdminService`
 
-`AuthEventsAdminService` reads the authentication event log of one tenant for a back office. It is registered with the admin module whatever the host binds; a read answers `501 auth.feature_not_configured` unless `events.enabled` is on and the host bound `BYMAX_AUTH_EVENT_REPOSITORY` with its `list` method. A dashboard actor reads its own tenant and a platform actor reads any tenant; the system caller is refused with `403 auth.forbidden`.
+`AuthEventsAdminService` reads the authentication event log for a back office, of one tenant or, for a platform actor, of several. It is registered with the admin module whatever the host binds; a read answers `501 auth.feature_not_configured` unless `events.enabled` is on and the host bound `BYMAX_AUTH_EVENT_REPOSITORY` with its `list` method. A dashboard actor reads its own tenant and a platform actor reads any tenant; the system caller is refused with `403 auth.forbidden`.
 
 - **`listEvents(params, actor)`** returns one page of `AuthEventView`, newest first. `tenantId`, `from` and `to` are required; `from` is inclusive and `to` exclusive, both ISO-8601 instants with a `Z` offset, and the window is at most `events.maxWindowMs`. `types`, `reasons`, `userId`, `email`, `ip`, `sessionFamily` and `plane` narrow the read; `limit` is at most `events.maxLimit` and defaults to `events.defaultLimit`. Every bound is refused with `400 auth.validation`, never clamped, and so is an own key that is not a parameter, an own symbol key, an own accessor, and a parameter the call only inherits.
 - **A caller paging keeps the same `from` and `to`.** The cursor is sealed to the tenant, the window and every filter, so a `to` that moves restarts the read at the first page; the store's cursor reaches the caller signed but readable, so it must carry nothing the caller may not see (no address, no email); `limit` may change between pages.
@@ -2883,6 +2883,43 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **A row the store returns outside the tenant, the window or a filter is left out, counted in the audit record and logged as `AUTH_EVENTS_STORE_OUT_OF_SCOPE`, with no value.** A page can therefore hold fewer rows than `limit`. A store that answers a malformed page, fails, or does not answer within `events.timeoutMs` gives `503 auth.service_unavailable`.
 - **`describeConfig()`** reports, with one bounded probe of the store, whether the store is configured and reachable and every bound the reads enforce (`AuthEventsConfig`). The probe asks for one row and discards the answer unread.
 - **The audit hook sees tenant ids and counts, and the caller sees e-mail addresses in full.** The controller must not log the results.
+
+#### Reading across tenants: `listEventsAcrossTenants`
+
+- **`listEventsAcrossTenants(params, actor)`** returns one page of `AuthEventViewAcrossTenants` (an `AuthEventView` with the `tenantId` of its row), newest first, for a **platform actor only**. A dashboard actor and the system caller are refused with `403 auth.forbidden` before the store is asked. `params` is `ListAuthEventsAcrossTenantsInput`: the same window, filters and page as `listEvents`, with `tenantIds` in place of `tenantId`; a call that sends `tenantId`, or `tenantIds` to `listEvents`, is `400 auth.validation`.
+- **`tenantIds` is one to 50 distinct ids of 1 to 128 characters, or absent.** Absent, or an own `undefined`, reads every tenant and the platform plane, so a host that derives the list from its own data must refuse when that list is missing. A row of the platform plane carries the empty tenant (`tenantId: ''`), so it is returned only when `tenantIds` is absent.
+- **A caller paging keeps the same `from`, `to` and `tenantIds`.** The cursor is sealed to the kind of read and the tenants it named, in any order, so a read that names other tenants, or none, restarts at the first page.
+- **The audit record names the scope, never a tenant.** `auth.events.read` carries `scope` (`tenants` or `all`) and `tenantCount`, with no tenant id and no filter value; the same `503` applies when the host has no `onAdminAction` hook.
+- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput` and `AuthEventsConfig`.
+
+```ts
+import { Body, Controller, Post, UseGuards } from '@nestjs/common'
+import {
+  CurrentUser,
+  JwtPlatformGuard,
+  PlatformRoles,
+  PlatformRolesGuard
+} from '@bymax-one/nest-auth'
+import type { PlatformJwtPayload } from '@bymax-one/nest-auth'
+import { AuthEventsAdminService } from '@bymax-one/nest-auth/admin'
+import type { AdminActorInput, ListAuthEventsAcrossTenantsInput } from '@bymax-one/nest-auth/admin'
+
+@Controller('platform/auth-events')
+@UseGuards(JwtPlatformGuard, PlatformRolesGuard)
+@PlatformRoles('super_admin')
+export class PlatformAuthEventsController {
+  constructor(private readonly events: AuthEventsAdminService) {}
+
+  @Post('search')
+  search(
+    @CurrentUser() caller: PlatformJwtPayload,
+    @Body() body: ListAuthEventsAcrossTenantsInput
+  ) {
+    const actor: AdminActorInput = { plane: 'platform', userId: caller.sub, role: caller.role }
+    return this.events.listEventsAcrossTenants(body, actor)
+  }
+}
+```
 
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 
