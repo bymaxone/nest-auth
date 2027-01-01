@@ -96,6 +96,7 @@ export class TenantAdminService {
    * @throws {@link AuthException} `auth.forbidden`, `auth.validation`, `auth.feature_not_configured`
    *   when no registry is bound or it has no `list`, `auth.internal` for a malformed answer, and
    *   `auth.tenant_registry_unavailable` when the registry fails.
+   *   A named parameter (`status`, `search`, `cursor`, `limit`) that is an own accessor or an inherited value is refused with `auth.validation`, and the getter never runs.
    */
   async listTenants(
     params: TenantListInput | undefined,

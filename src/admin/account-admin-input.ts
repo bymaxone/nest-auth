@@ -45,6 +45,20 @@ export function invalid(): AuthException {
 }
 
 /**
+ * Reads an optional options argument: absent or `null` is no options, an object that is not an array is
+ * the options, and anything else would have its named parameters dropped in silence.
+ *
+ * @param input - What the caller passed as the options argument, or nothing.
+ * @returns The object, or `undefined` when none was given.
+ * @throws {@link AuthException} `auth.validation` for a string, a number, a boolean or an array.
+ */
+export function optionalInput(input: unknown): object | undefined {
+  if (input === undefined || input === null) return undefined
+  if (typeof input !== 'object' || Array.isArray(input)) throw invalid()
+  return input
+}
+
+/**
  * Accepts an id, a tenant or a role: one to 128 characters with no control character.
  *
  * @param value - What the caller passed.
@@ -112,10 +126,10 @@ export function readListFilters(
   })
   const emailVerified = flag(raw.emailVerified)
   const mfaEnabled = flag(raw.mfaEnabled)
-  if (
-    raw.cursor !== undefined &&
-    (typeof raw.cursor !== 'string' || raw.cursor.length > MAX_CURSOR)
-  ) {
+  // One read: a getter that answers differently per call must not pass validation with one value and
+  // return another.
+  const cursor = raw.cursor
+  if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > MAX_CURSOR)) {
     throw invalid()
   }
   return {
@@ -124,7 +138,7 @@ export function readListFilters(
     ...(roles === undefined ? {} : { roles }),
     ...(emailVerified === undefined ? {} : { emailVerified }),
     ...(mfaEnabled === undefined ? {} : { mfaEnabled }),
-    ...(raw.cursor === undefined ? {} : { cursor: raw.cursor }),
+    ...(cursor === undefined ? {} : { cursor }),
     limit: pageSize(raw.limit)
   }
 }

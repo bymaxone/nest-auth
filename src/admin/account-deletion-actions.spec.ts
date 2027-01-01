@@ -12,6 +12,7 @@ import type { AdminAuditEvent, IUserDirectoryRepository } from '@bymax-one/nest-
 
 import { otpRecordSubject } from '../server/constants/tenant-email-subjects'
 import { createInMemoryUserDirectoryStore } from '../testing/in-memory-user-directory-store'
+import { lostRaces } from '../__tests__/lost-races'
 import { AccountDeletionActions } from './account-deletion-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
@@ -548,7 +549,7 @@ describe('deleteUser against a role that changes', () => {
 
   // Scenario: the directory keeps answering role_changed. Expected: three attempts, then a state conflict, and the status cache is not dropped again.
   it('gives up with a state conflict after three attempts', async () => {
-    const deleteGuarded = jest.fn().mockResolvedValue('role_changed')
+    const deleteGuarded = lostRaces('role_changed')
     const s = build({ directory: { deleteGuarded } })
     expect(await code(s.actions.deleteUser(REF, DASH))).toBe(
       AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT

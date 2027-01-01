@@ -9,6 +9,7 @@
 import { isEmail } from 'class-validator'
 
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, invalid, text } from './account-admin-input'
+import { namedParameter } from './named-parameter'
 
 const MAX_FILTER_VALUES = 10
 const MAX_CURSOR = 4096
@@ -43,10 +44,6 @@ export interface PlatformPageParams {
   limit: number
 }
 
-function own(source: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(source, key)?.value
-}
-
 function objectOf(value: unknown): object {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid()
   return value
@@ -76,12 +73,13 @@ function pageSize(limit: unknown): number {
  * @returns The filters that were given, and `limit` (25 when absent).
  * @throws {@link AuthException} `auth.validation` for a non-object, an empty or oversized `statuses`, a
  *   `limit` outside 1..100, a cursor above 4096 characters, or any value of the wrong type.
+ *   A named parameter that is an own accessor or an inherited value is refused, and the getter never runs.
  */
 export function readPlatformPage(raw: unknown): PlatformPageParams {
   const input = raw === undefined ? {} : objectOf(raw)
-  const query = own(input, 'query')
-  const cursor = own(input, 'cursor')
-  const statuses = statusList(own(input, 'statuses'))
+  const query = namedParameter(input, 'query')
+  const cursor = namedParameter(input, 'cursor')
+  const statuses = statusList(namedParameter(input, 'statuses'))
   if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > MAX_CURSOR)) {
     throw invalid()
   }
@@ -89,7 +87,7 @@ export function readPlatformPage(raw: unknown): PlatformPageParams {
     ...(query === undefined ? {} : { query: text(query) }),
     ...(statuses === undefined ? {} : { statuses }),
     ...(cursor === undefined ? {} : { cursor: cursor as string }),
-    limit: pageSize(own(input, 'limit'))
+    limit: pageSize(namedParameter(input, 'limit'))
   }
 }
 
@@ -101,7 +99,7 @@ export function readPlatformPage(raw: unknown): PlatformPageParams {
  * @throws {@link AuthException} `auth.validation` unless `raw` is an object with a printable `id` of 1..128 characters.
  */
 export function readPlatformId(raw: unknown): string {
-  return text(own(objectOf(raw), 'id'))
+  return text(namedParameter(objectOf(raw), 'id'))
 }
 
 /** A password the platform sign-in would accept: a string of at most 128 characters, not blank, no unpaired surrogate. */
@@ -132,7 +130,7 @@ export function readCreateInput(
   hierarchy: Readonly<Record<string, readonly string[]>>
 ): CreatePlatformAdministratorInput {
   const input = objectOf(raw)
-  const email = own(input, 'email')
+  const email = namedParameter(input, 'email')
   if (typeof email !== 'string') throw invalid()
   const normalised = email.trim().toLowerCase()
   // The platform sign-in takes the address through `@IsEmail` (which itself stops at 254 bytes, inside the
@@ -141,10 +139,10 @@ export function readCreateInput(
   // The sign-in pipe refuses an unpaired surrogate in any string, and `isEmail` throws a raw `URIError` on one.
   if (UNPAIRED.test(email)) throw invalid()
   if (!isEmail(normalised)) throw invalid()
-  const password = passwordOf(own(input, 'password'))
-  const role = text(own(input, 'role'))
+  const password = passwordOf(namedParameter(input, 'password'))
+  const role = text(namedParameter(input, 'role'))
   if (!Object.hasOwn(hierarchy, role)) throw invalid()
-  return { email: normalised, name: nameOf(own(input, 'name')), password, role }
+  return { email: normalised, name: nameOf(namedParameter(input, 'name')), password, role }
 }
 
 /** The longest reason an administrator may attach to a suspension. */
@@ -162,7 +160,7 @@ export function readPlatformRole(
   raw: unknown,
   hierarchy: Readonly<Record<string, readonly string[]>>
 ): string {
-  const role = text(own(objectOf(raw), 'role'))
+  const role = text(namedParameter(objectOf(raw), 'role'))
   if (!Object.hasOwn(hierarchy, role)) throw invalid()
   return role
 }
@@ -173,9 +171,10 @@ export function readPlatformRole(
  * @param raw - The caller's input.
  * @returns The reason, or `undefined` when none was given.
  * @throws {@link AuthException} `auth.validation` for a reason that is not a string of at most 500 characters.
+ *   A `reason` that is an own accessor or an inherited value is refused, and the getter never runs.
  */
 export function readPlatformReason(raw: unknown): string | undefined {
-  const reason = own(objectOf(raw), 'reason')
+  const reason = namedParameter(objectOf(raw), 'reason')
   if (reason === undefined) return undefined
   if (typeof reason !== 'string' || reason.length > MAX_REASON) throw invalid()
   return reason
@@ -195,7 +194,10 @@ export interface SetPlatformAdministratorPasswordInput {
  * @throws {@link AuthException} `auth.validation` for a missing or mistyped id, or a password the sign-in could not take.
  */
 export function readPasswordSet(raw: unknown): SetPlatformAdministratorPasswordInput {
-  return { id: readPlatformId(raw), password: passwordOf(own(objectOf(raw), 'password')) }
+  return {
+    id: readPlatformId(raw),
+    password: passwordOf(namedParameter(objectOf(raw), 'password'))
+  }
 }
 
 /** The parameters of an administrator changing its own password. */
@@ -212,14 +214,15 @@ export interface ChangeOwnPasswordInput {
  * @param raw - The caller's input.
  * @returns Both passwords as given, and `sid` when one was.
  * @throws {@link AuthException} `auth.validation` for a password the sign-in could not take, or a `sid` that is not a string.
+ *   A `sid` that is an own accessor or an inherited value is refused, and the getter never runs.
  */
 export function readOwnPasswordChange(raw: unknown): ChangeOwnPasswordInput {
   const input = objectOf(raw)
-  const sid = own(input, 'sid')
+  const sid = namedParameter(input, 'sid')
   if (sid !== undefined && typeof sid !== 'string') throw invalid()
   return {
-    currentPassword: passwordOf(own(input, 'currentPassword')),
-    newPassword: passwordOf(own(input, 'newPassword')),
+    currentPassword: passwordOf(namedParameter(input, 'currentPassword')),
+    newPassword: passwordOf(namedParameter(input, 'newPassword')),
     ...(sid === undefined ? {} : { sid })
   }
 }

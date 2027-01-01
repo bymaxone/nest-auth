@@ -50,6 +50,8 @@ async function pagedOne(service: Service, filters: Record<string, unknown>) {
     rows.push(...page.items.map((row) => [row.tenantId, row.id]))
     cursor = page.nextCursor ?? undefined
     lengths.push(cursor?.length ?? 0)
+    // A cursor that is not handed back restarts the list, so the walk fails instead of never ending.
+    if (lengths.length > 500) throw new Error('the cursor did not advance the list')
   } while (cursor !== undefined)
   return { rows, longest: Math.max(...lengths) }
 }

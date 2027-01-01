@@ -33,7 +33,7 @@ import {
   scopeOf
 } from './account-action-support'
 import type { AccountRef, ScopedAccount } from './account-action-support'
-import { invalid, text } from './account-admin-input'
+import { invalid, optionalInput, text } from './account-admin-input'
 import type { UnlockedRow } from './account-admin-rows'
 import type { AdminUserSummary } from './account-admin.types'
 import { assertMayGrant, assertNotSelf, assertOutranks } from './actor-reach'
@@ -81,7 +81,9 @@ export class AccountActions {
    * @param actor - The caller, who may not name itself.
    * @param input - An optional `reason` of at most 500 characters, forwarded to the audit hook only.
    * @returns The account as it stands afterwards.
-   * @throws {@link AuthException} `auth.last_admin` for the last active holder of the protected role.
+   * @throws {@link AuthException} `auth.validation` for an input that is neither absent, `null` nor an object,
+   *   or a `reason` that is not a string of at most 500 characters; `auth.last_admin` for the last active holder
+   *   of the protected role.
    */
   async suspend(
     ref: AccountRef,
@@ -287,7 +289,7 @@ export class AccountActions {
 }
 
 function readReason(input: { reason?: unknown } | undefined): string | undefined {
-  const reason = Reflect.get(Object(input), 'reason')
+  const reason = Reflect.get(optionalInput(input) ?? {}, 'reason')
   if (reason === undefined) return undefined
   if (typeof reason !== 'string' || reason.length > MAX_REASON) throw invalid()
   return reason

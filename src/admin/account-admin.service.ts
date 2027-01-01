@@ -29,7 +29,9 @@ import type { AccountRef } from './account-action-support'
 import { AccountActions } from './account-actions'
 import {
   DEFAULT_PAGE_SIZE,
+  invalid,
   MAX_PAGE_SIZE,
+  optionalInput,
   readListFilters,
   readTenantIds,
   text
@@ -185,18 +187,22 @@ export class AuthAccountAdminService {
    * @param params - An optional text filter.
    * @param actor - The caller; a dashboard actor answers `auth.forbidden`.
    * @returns The counts and the number of tenants.
-   * @throws {@link AuthException} `auth.feature_not_configured` when the repository has no `countAcrossTenants`.
+   * @throws {@link AuthException} `auth.validation` for params that are not an object (`null`, `undefined`, a
+   *   string or an array); `auth.feature_not_configured` when the repository has no `countAcrossTenants`.
    */
   async countUsersAcrossTenants(
     params: { query?: unknown },
     actor: AdminActorInput
   ): Promise<UserDirectoryCounts & { tenants: number }> {
     assertActor(actor, {})
+    const input = optionalInput(params)
+    if (input === undefined) throw invalid()
     const directory = this.requireDirectory()
     const count = directory.countAcrossTenants
     if (typeof count !== 'function')
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
-    const query = params.query === undefined ? undefined : text(params.query)
+    const rawQuery: unknown = Reflect.get(input, 'query')
+    const query = rawQuery === undefined ? undefined : text(rawQuery)
     const answer = await count.call(directory, query === undefined ? {} : { query })
     const tenants = (answer as { tenants?: unknown } | null)?.tenants
     if (typeof tenants !== 'number' || !Number.isSafeInteger(tenants) || tenants < 0) {
@@ -234,7 +240,9 @@ export class AuthAccountAdminService {
    * @param actor - The caller, who may not name itself.
    * @param input - An optional `reason` of at most 500 characters, forwarded to the audit hook only.
    * @returns The account as it stands afterwards.
-   * @throws {@link AuthException} `auth.last_admin` for the last active holder of the protected role.
+   * @throws {@link AuthException} `auth.validation` for an `input` that is neither absent, `null` nor an object
+   *   that is not an array (a bare string, say), and for a `reason` that is not a string of at most 500
+   *   characters; `auth.last_admin` for the last active holder of the protected role.
    */
   async suspendUser(
     ref: { tenantId: string; userId: string },
@@ -346,6 +354,8 @@ export class AuthAccountAdminService {
    * @returns The account as it stands afterwards. `accessChanged` is true when the access tokens were
    *   ended, which is when `emailVerification.required` is on. `sent` is present only with `send`, true
    *   only when the code was stored and its send started, not that the provider took it; a cooldown already taken answers `false`.
+   * @throws {@link AuthException} `auth.validation` for `options` that are neither absent, `null` nor an object
+   *   that is not an array, and for a `send` that is not a boolean; nothing is written first.
    */
   async requireEmailReverification(
     ref: AccountRef,

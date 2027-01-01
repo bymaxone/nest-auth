@@ -14,6 +14,7 @@ import type {
 } from '@bymax-one/nest-auth'
 import { createInMemoryUserDirectoryStore } from '@bymax-one/nest-auth/testing'
 
+import { lostRaces } from '../__tests__/lost-races'
 import { AccountActions } from './account-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
 
@@ -237,7 +238,7 @@ describe('suspend', () => {
   })
 
   it('gives up after three lost races', async () => {
-    const updateStatusGuarded = jest.fn().mockResolvedValue('status_changed')
+    const updateStatusGuarded = lostRaces('status_changed')
     const s = build({ directory: { updateStatusGuarded } })
     expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
       AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
@@ -410,7 +411,7 @@ describe('changeRole', () => {
   })
 
   it('gives up after three lost role races', async () => {
-    const updateRole = jest.fn().mockResolvedValue('role_changed')
+    const updateRole = lostRaces('role_changed')
     const s = build({ directory: { updateRole } })
     expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(
       AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT

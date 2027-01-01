@@ -26,6 +26,7 @@ import type {
 
 import { auditedRun, readSummary, readTargetRow, scopeOf } from './account-action-support'
 import type { AccountRef } from './account-action-support'
+import { invalid, optionalInput } from './account-admin-input'
 import type { UnlockedRow } from './account-admin-rows'
 import type {
   AdminUserSummary,
@@ -107,6 +108,8 @@ export class AccountSecurityActions {
    * @returns The account as it stands afterwards. `accessChanged` is true when the access tokens were
    *   ended, which is when `emailVerification.required` is on. `sent` is present only with `send` and is
    *   true only when the code was stored and its send started, not that the provider took it.
+   * @throws {@link AuthException} `auth.validation` for options that are not an object or a `send` that is not
+   *   a boolean, before anything is written.
    */
   async requireReverification(
     ref: AccountRef,
@@ -115,6 +118,7 @@ export class AccountSecurityActions {
   ): Promise<ReverificationResult> {
     const { tenantId, userId, caller } = scopeOf(ref, actor)
     assertNotSelf(actor, userId)
+    const send = readSend(options)
     const accessChanged = this.options.emailVerification.required
     return await auditedRun(
       this.audit,
@@ -127,7 +131,7 @@ export class AccountSecurityActions {
         if (accessChanged) await this.accountStatus.invalidateAccessTokens({ userId, tenantId })
         await this.accountStatus.invalidate({ userId, tenantId })
         const summary = await this.summary(tenantId, userId)
-        if (options.send !== true) return { ...summary, accessChanged }
+        if (!send) return { ...summary, accessChanged }
         const sent = await this.verificationSend.resend({ tenantId, email: summary.email })
         return { ...summary, accessChanged, sent }
       }
@@ -213,4 +217,18 @@ export class AccountSecurityActions {
   private summary(tenantId: string, userId: string): Promise<AdminUserSummary> {
     return readSummary(this.users, this.auth, this.options.blockedStatuses, tenantId, userId)
   }
+}
+
+/**
+ * Reads `send` of the options once: absent, `null` options and `false` send nothing, `true` sends.
+ *
+ * @throws {@link AuthException} `auth.validation` for options that are not an object, or a `send` that is
+ *   neither a boolean nor absent.
+ */
+function readSend(options: unknown): boolean {
+  const source = optionalInput(options)
+  if (source === undefined) return false
+  const send: unknown = Reflect.get(source, 'send')
+  if (send === undefined || typeof send === 'boolean') return send === true
+  throw invalid()
 }

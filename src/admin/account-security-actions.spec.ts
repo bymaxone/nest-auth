@@ -467,3 +467,44 @@ describe('resendVerification', () => {
     expect(s.events.at(-1)?.outcome).toBe('failed')
   })
 })
+
+describe('requireReverification send option', () => {
+  // Scenario: send is neither a boolean nor absent, or the options are not an object. Expected:
+  // auth.validation with no row written and no audit event opened.
+  it.each([[{ send: 'true' }], [{ send: 1 }], [{ send: {} }], ['x'], [[true]]])(
+    'refuses the options %p before anything is written',
+    async (options) => {
+      const s = build({ found: row({ emailVerified: true }) })
+      expect(await code(s.actions.requireReverification(REF, DASH, options as never))).toBe(
+        AUTH_ERROR_CODES.VALIDATION
+      )
+      expect(s.users.updateEmailVerified).not.toHaveBeenCalled()
+      expect(s.verificationSend.resend).not.toHaveBeenCalled()
+      expect(s.events).toEqual([])
+    }
+  )
+
+  // Scenario: null options, an own undefined send and send false. Expected: no send and no `sent`.
+  it.each([[null], [{ send: undefined }], [{ send: false }]])('reads %p as no send', async (o) => {
+    const s = build()
+    const result = await s.actions.requireReverification(REF, DASH, o as never)
+    expect(result).not.toHaveProperty('sent')
+    expect(s.verificationSend.resend).not.toHaveBeenCalled()
+  })
+
+  // Scenario: send true. Expected: the code is sent once, and `send` is read once.
+  it('sends once for true and reads send once', async () => {
+    const s = build()
+    let reads = 0
+    const options = {
+      get send(): boolean {
+        reads += 1
+        return true
+      }
+    }
+    const result = await s.actions.requireReverification(REF, DASH, options)
+    expect(result).toHaveProperty('sent')
+    expect(reads).toBe(1)
+    expect(s.verificationSend.resend).toHaveBeenCalledTimes(1)
+  })
+})

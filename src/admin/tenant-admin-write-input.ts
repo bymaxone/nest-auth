@@ -10,7 +10,7 @@
 import type { TenantPatch } from '@bymax-one/nest-auth'
 
 import { invalid, text } from './account-admin-input'
-import { own } from './tenant-admin-input'
+import { namedParameter } from './named-parameter'
 
 /** The most domains one tenant holds. */
 export const MAX_TENANT_DOMAINS = 10
@@ -52,8 +52,8 @@ const CREATE_KEYS = ['id', 'hostLabel', 'domains', 'displayName', 'metadata'] as
 const PATCH_KEYS = ['displayName', 'hostLabel', 'domains', 'metadata'] as const
 
 /**
- * Requires a plain object whose own keys are all strings, and all in `allowed` when it is given, and
- * whose own properties all hold a value, none an accessor.
+ * Requires a plain object whose own keys are all strings, and all in `allowed` when it is given. The caller
+ * reads each name through `namedParameter`, which refuses an accessor.
  */
 export function recordOf(value: unknown, allowed?: readonly string[]): object {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid()
@@ -64,10 +64,6 @@ export function recordOf(value: unknown, allowed?: readonly string[]): object {
       (key) => typeof key !== 'string' || (allowed !== undefined && !allowed.includes(key))
     )
   ) {
-    throw invalid()
-  }
-  // A getter is no value the caller gave: `own()` would read it as absent and drop it silently.
-  if (Object.values(Object.getOwnPropertyDescriptors(value)).some((d) => !('value' in d))) {
     throw invalid()
   }
   return value
@@ -133,10 +129,11 @@ function characters(value: string): number {
 
 function metadataOf(value: unknown): Readonly<Record<string, string>> {
   const record = recordOf(value)
-  const keys = Object.keys(record)
+  // Every own name, enumerable or not: a name `Object.keys` skips would be dropped instead of read.
+  const keys = Object.getOwnPropertyNames(record)
   if (keys.length > MAX_METADATA_KEYS) throw invalid()
   const entries = keys.map((key): [string, string] => {
-    const item: unknown = own(record, key)
+    const item: unknown = namedParameter(record, key)
     if (
       key.length === 0 ||
       characters(key) > MAX_METADATA_KEY ||
@@ -160,12 +157,12 @@ function metadataOf(value: unknown): Readonly<Record<string, string>> {
  */
 export function readNewTenant(raw: unknown, context: TenantWriteContext): NewTenantInput {
   const input = recordOf(raw, CREATE_KEYS)
-  const hostLabel = own(input, 'hostLabel')
-  const domains = own(input, 'domains')
-  const metadata = own(input, 'metadata')
+  const hostLabel = namedParameter(input, 'hostLabel')
+  const domains = namedParameter(input, 'domains')
+  const metadata = namedParameter(input, 'metadata')
   return {
-    id: readNewTenantId(own(input, 'id')),
-    displayName: displayNameOf(own(input, 'displayName')),
+    id: readNewTenantId(namedParameter(input, 'id')),
+    displayName: displayNameOf(namedParameter(input, 'displayName')),
     hostLabel: hostLabel === undefined ? null : hostLabelOf(hostLabel, context),
     domains: domains === undefined ? [] : domainsOf(domains, context),
     metadata: metadata === undefined ? {} : metadataOf(metadata)
@@ -184,10 +181,10 @@ export function readNewTenant(raw: unknown, context: TenantWriteContext): NewTen
 export function readTenantUpdate(raw: unknown, context: TenantWriteContext): TenantPatch {
   const input = recordOf(raw, PATCH_KEYS)
   const patch: TenantPatch = {}
-  const displayName = own(input, 'displayName')
-  const hostLabel = own(input, 'hostLabel')
-  const domains = own(input, 'domains')
-  const metadata = own(input, 'metadata')
+  const displayName = namedParameter(input, 'displayName')
+  const hostLabel = namedParameter(input, 'hostLabel')
+  const domains = namedParameter(input, 'domains')
+  const metadata = namedParameter(input, 'metadata')
   if (displayName !== undefined) patch.displayName = displayNameOf(displayName)
   if (hostLabel !== undefined) patch.hostLabel = hostLabelOf(hostLabel, context)
   if (domains !== undefined) patch.domains = domainsOf(domains, context)

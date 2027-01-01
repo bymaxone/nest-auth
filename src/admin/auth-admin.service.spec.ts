@@ -205,17 +205,20 @@ describe('AuthAdminService.createUser', () => {
     expect(provisioner.provisionAccount).toHaveBeenCalledWith({ ...input, tenantId: 't1' })
   })
 
-  // Scenario: values planted on Object.prototype. Expected: they are not read as input.
-  it('ignores a field planted on Object.prototype', async () => {
+  // Scenario: a value planted on Object.prototype. Expected: it is never read as input, and no account
+  // is made without the field the caller appears to have named.
+  it('refuses a field planted on Object.prototype', async () => {
     const { service, provisioner } = build()
     Object.defineProperty(Object.prototype, 'role', { value: 'ADMIN', configurable: true })
     try {
-      await service.createUser(INPUT, SYSTEM, 't1')
+      expect(await codeOf(service.createUser(INPUT, SYSTEM, 't1'))).toBe(
+        AUTH_ERROR_CODES.VALIDATION
+      )
     } finally {
       delete (Object.prototype as { role?: string }).role
     }
 
-    expect(provisioner.provisionAccount).toHaveBeenCalledWith({ ...INPUT, tenantId: 't1' })
+    expect(provisioner.provisionAccount).not.toHaveBeenCalled()
   })
 
   // Scenario: the trail cannot record `requested`. Expected: 503, and no account is made.
