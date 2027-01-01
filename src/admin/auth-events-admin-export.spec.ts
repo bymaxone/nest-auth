@@ -19,8 +19,10 @@ import {
   PLATFORM,
   QUERY,
   SYSTEM,
+  gatedHook,
   record,
-  refusal
+  refusal,
+  stillPending
 } from './auth-events-admin.rig.spec'
 
 interface Call {
@@ -176,6 +178,52 @@ describe('AuthEventsAdminService.exportEvents', () => {
   })
 
   describe('how an export ends', () => {
+    describe.each([
+      [
+        'the consumer stops',
+        async (it: AsyncGenerator<AuthEventView, AuthEventsExportResult, undefined>) => {
+          await it.next()
+          return it.return({ rows: 0, truncated: false })
+        },
+        page([record(1), record(2)], null)
+      ],
+      [
+        'a page fails',
+        async (it: AsyncGenerator<AuthEventView, AuthEventsExportResult, undefined>) =>
+          refusal(drain(it)),
+        () => Promise.reject(new Error('boom'))
+      ],
+      [
+        'the last page is read',
+        async (it: AsyncGenerator<AuthEventView, AuthEventsExportResult, undefined>) => drain(it),
+        page([record(1)], null)
+      ]
+    ])('when %s', (_name, end, answer) => {
+      it('holds the end of the iteration until the closing event is recorded', async () => {
+        const gate = gatedHook()
+        const h = harness({ answer: answer as Answer, hook: gate.hook })
+        const ended = end(h.service.exportEvents(INPUT, MEMBER))
+        expect(await stillPending(ended)).toBe(true)
+        expect(gate.held()).toBe(1)
+        gate.release()
+        await ended
+        expect(await stillPending(ended)).toBe(false)
+      })
+    })
+
+    it('takes its listener off the caller signal after every page', async () => {
+      const signal = new AbortController().signal
+      const added = jest.spyOn(signal, 'addEventListener')
+      const removed = jest.spyOn(signal, 'removeEventListener')
+      const pages = [page([record(1)], 'c1'), page([record(2)], 'c2'), page([record(3)], null)]
+      const h = harness({ answer: (_c, i) => pages[i] })
+      await drain(h.service.exportEvents({ ...INPUT, signal }, MEMBER))
+      const count = (spy: jest.SpyInstance): number =>
+        spy.mock.calls.filter(([type]) => type === 'abort').length
+      expect(count(added)).toBeGreaterThan(0)
+      expect(count(removed)).toBe(count(added))
+    })
+
     it('records requested, then each page and its rows, then the closing event, on a whole export', async () => {
       const pages = [page([record(1), record(2)], 'c1'), page([record(3)], null)]
       const h = harness({ answer: (_c, i) => pages[i], maxLimit: 2 })

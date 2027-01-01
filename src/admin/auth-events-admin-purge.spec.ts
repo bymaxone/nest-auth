@@ -11,7 +11,17 @@ import { brokenAuthEventAdapter } from '../testing/__tests__/broken-auth-event-s
 import { AdminAuditRunner } from './admin-audit-runner'
 import { MAX_PURGE_LIMIT } from './auth-events-admin-purge'
 import { AuthEventsAdminService } from './auth-events-admin.service'
-import { KEY, MEMBER, OTHER, PLATFORM, SYSTEM, record, refusal } from './auth-events-admin.rig.spec'
+import {
+  KEY,
+  MEMBER,
+  OTHER,
+  PLATFORM,
+  SYSTEM,
+  gatedHook,
+  record,
+  refusal,
+  stillPending
+} from './auth-events-admin.rig.spec'
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 const BEFORE = '2026-12-01T00:00:00.000Z'
@@ -121,6 +131,28 @@ describe('AuthEventsAdminService purge', () => {
       await h.service.purgeEvents({ ...INPUT, limit: MAX_PURGE_LIMIT }, PLATFORM)
       expect(h.purged.map((p) => p.limit)).toEqual([1, 10_000])
     })
+  })
+
+  describe('the closing event', () => {
+    it.each([
+      ['succeeded', 3],
+      ['failed', () => Promise.reject(new Error('boom'))]
+    ])(
+      'holds the answer of a purge that %s until the event is recorded',
+      async (_outcome, answer) => {
+        const gate = gatedHook()
+        const h = harness({ answer, hook: gate.hook })
+        const call = h.service.purgeEvents(INPUT, PLATFORM)
+        const settled = call.then(
+          () => 'answered',
+          () => 'refused'
+        )
+        expect(await stillPending(settled)).toBe(true)
+        expect(gate.held()).toBe(1)
+        gate.release()
+        expect(await settled).toBe(answer === 3 ? 'answered' : 'refused')
+      }
+    )
   })
 
   describe('who may purge', () => {
