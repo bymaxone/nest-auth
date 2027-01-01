@@ -13,6 +13,7 @@ import type { AdminAuditEvent, IPlatformUserRepository } from '@bymax-one/nest-a
 
 import { createInMemoryPlatformUserStore } from '../testing/in-memory-platform-user-store'
 import type { InMemoryPlatformUserStore } from '../testing/in-memory-platform-user-store'
+import { lostRaces } from '../__tests__/lost-races'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { PlatformAdminActions } from './platform-admin-actions'
 import type { PlatformAction } from './platform-admin-actions'
@@ -212,7 +213,7 @@ describe('PlatformAdminActions.changeRole', () => {
 
   /** A write that keeps losing the race gives up with a conflict. */
   it('answers a conflict after three lost races', async () => {
-    const repo = { updateRole: jest.fn().mockResolvedValue('role_changed') }
+    const repo = { updateRole: lostRaces('role_changed') }
     const { actions, store } = build({ repo })
     await seed(store, 'SUPER')
     const target = await seed(store, 'SUPPORT')

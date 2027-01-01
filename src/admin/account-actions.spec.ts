@@ -14,6 +14,7 @@ import type {
 } from '@bymax-one/nest-auth'
 import { createInMemoryUserDirectoryStore } from '@bymax-one/nest-auth/testing'
 
+import { lostRaces } from '../__tests__/lost-races'
 import { AccountActions } from './account-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
 
@@ -255,16 +256,6 @@ describe('suspend', () => {
     )
   })
 })
-
-/** A port write that loses every race, and fails the test after ten calls instead of retrying for ever. */
-function lostRaces(answer: string): jest.Mock {
-  let calls = 0
-  return jest.fn().mockImplementation(async () => {
-    calls += 1
-    if (calls > 10) throw new Error('the write was retried without a bound')
-    return answer
-  })
-}
 
 describe('reactivate', () => {
   it('ends the sessions of a suspended account, then writes active and drops the cached status', async () => {
