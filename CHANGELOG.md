@@ -32,7 +32,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   it, so the admin module reads the instance the host supplied.
 - `AuthEventsAdminService.exportEvents` walks the authentication event log of one tenant, or of the platform plane for a platform
   actor, newest first, as an async iterable that pages the store itself up to `events.maxExportRows`. An abort of its `signal`
-  throws the signal's reason and closes the audit `failed`. `purgeEvents` and `purgeEventsAcrossTenants` delete up to `limit`
+  throws the signal's reason at the next pull, where the audit closes `failed`; a `break` after the abort closes it `succeeded`
+  with `completed: false`, and a signal already aborted at the first pull records nothing. `purgeEvents` and `purgeEventsAcrossTenants` delete up to `limit`
   (1 to 10,000) events older than `before` for a platform actor and report `deleted` and `isComplete`; a store failure answers
   `503` with the outcome unknown and is never retried. Each is audited (`auth.events.exported`, `auth.events.purged`) before the
   store is asked. The port now states that `purge` deletes as many as `limit` allows. **Apply to a derived backend:** a store that

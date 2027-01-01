@@ -25,7 +25,10 @@ import type { AuthEventView, AuthEventsExportResult } from './auth-events-admin.
 /** The audit action of an export. */
 export const EXPORT_ACTION = 'auth.events.exported'
 
-/** The names an export takes besides the filters `readEventQuery` reads. It owns its paging, so it takes no `limit` or `cursor`. */
+/**
+ * The names an export takes: those of `TENANT_KEYS`, which include `limit` and `cursor`, and `signal`. It owns its paging, so a
+ * `limit` or a `cursor` is in the set only to be refused right after.
+ */
 const EXPORT_KEYS: ReadonlySet<string> = new Set([...TENANT_KEYS, 'signal'])
 
 /** What an export needs of the service that calls it. */
@@ -38,7 +41,7 @@ export interface ExportDeps {
   maxRows: number
   /** The rows asked of the store in one page. */
   pageSize: number
-  /** Told how many rows a page left out, once per page. */
+  /** Told once for each page that left rows out; the count goes to the audit record alone. */
   onDropped: () => void
 }
 
@@ -153,8 +156,10 @@ function openExport(
  * Walks the pages of one export, between its audit events.
  *
  * It yields the views newest first, at most `maxRows`; `truncated` is set only when one more row existed. A consumer that
- * stops the iteration closes the audit `succeeded` with `completed: false`. An abort of `signal` closes it `failed` and throws
- * the signal's reason, so a cut file is never taken for a whole one.
+ * stops the iteration closes the audit `succeeded` with `completed: false`. An abort of `signal` throws its reason at the next
+ * pull and closes the audit `failed` there, so a cut file is never taken for a whole one; a `return()` after the abort closes
+ * `succeeded` with `completed: false`, and an abort with no further pull leaves `requested` alone. A signal already aborted at
+ * the first pull throws its reason with nothing read and nothing recorded.
  *
  * @param deps - The store, the audit runner and the bounds.
  * @param exportQuery - The validated export.

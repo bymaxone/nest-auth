@@ -1,11 +1,11 @@
 /**
- * @fileoverview The read side of the authentication event log for an operator console: the events of one tenant or, for a
- * platform actor, of several, newest first, and the counts of them by reason and by address, through the host's event
- * repository.
+ * @fileoverview The authentication event log for an operator console, through the host's event repository: the events of one
+ * tenant or, for a platform actor, of several, newest first, the counts of them by reason and by address, an export of the
+ * events as an async iterable, and the purge of the events older than an instant.
  *
- * It registers no controller and no guard. Every read takes the caller as an actor from the host's own verified token, is
- * audited through `onAdminAction` before the store is asked, and returns no address: the view carries the network of the
- * address and a handle.
+ * It registers no controller and no guard. Every call takes the caller as an actor from the host's own verified token, is
+ * audited through `onAdminAction` before the store is asked (an export from its first pull), and returns no address: the
+ * view carries the network of the address and a handle.
  *
  * @layer Admin
  */
@@ -126,12 +126,13 @@ type Projector<View extends AuthEventView> = (
 ) => ProjectedPage<View>
 
 /**
- * Reads the authentication event log for an operator console.
+ * Reads, counts, exports and purges the authentication event log for an operator console.
  *
  * A dashboard actor reads only their own tenant and a platform actor reads any; the system caller is refused. Each page of
  * a list and each count is its own read and its own `onAdminAction` pair (`auth.events.read`), so a host with no
  * `onAdminAction` hook gets `503 auth.audit_unavailable` and the store is not asked. The e-mail address is returned in
- * full, so the host's controller must not log what these methods return.
+ * full, so the host's controller must not log what these methods return. An export is audited by the same hook, from its
+ * first pull, and a purge is audited before the store is asked (`auth.events.exported`, `auth.events.purged`).
  */
 @Injectable()
 export class AuthEventsAdminService {
@@ -356,9 +357,12 @@ export class AuthEventsAdminService {
    * store returns outside the tenant or the filters is left out and counted in the audit trail.
    *
    * A consumer that stops the iteration closes the audit `succeeded` with `completed: false`; one
-   * that abandons the iterator without ending it leaves `requested` alone. Aborting `signal` closes
-   * it `failed` and the iterator throws the signal's reason: it never returns a summary for an
-   * export it cut short, so a cut file is never taken for a whole one. An abort that lands after the
+   * that abandons the iterator without ending it leaves `requested` alone. Aborting `signal` makes the
+   * next pull throw the signal's reason and close the audit `failed`: the iterator never returns a
+   * summary for an export it cut short, so a cut file is never taken for a whole one. A `return()`
+   * after the abort closes `succeeded` with `completed: false`, and an abort with no further pull
+   * leaves `requested` alone. A signal already aborted at the first pull throws its reason with
+   * nothing read and nothing recorded. An abort that lands after the
    * last row of the last page has nothing left to stop: the export finishes `succeeded` with
    * `completed: true`. The iterator returns `{ rows, truncated }`, which `for await` discards: read
    * it with `next()`.
