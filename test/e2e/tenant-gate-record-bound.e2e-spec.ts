@@ -481,7 +481,8 @@ describe.each(SCENARIOS)('$route and the tenant gate', (scenario) => {
     }
   )
 
-  // Scenario: `off`. Expected: the registry is never read and the route answers as before.
+  // Scenario: `off`. Expected: the registry is never read and the route answers its success response
+  // although the tenant is suspended.
   it('off: makes no registry call', async () => {
     const booted = await bootScenario(scenario, 'off')
     harness = booted.harness

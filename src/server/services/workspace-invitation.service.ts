@@ -254,7 +254,7 @@ export class WorkspaceInvitationService {
    * repository work separates one case from another. The one exception is a token that exists,
    * and it is not the same in every mode. A token that does not exist never reaches the gate. In
    * `observe`, a token that exists costs one registry lookup that an unknown one does not, and is
-   * answered as before. In `enforce`, the tenant gate is asked about its tenant before any account
+   * answered with the preview whatever the state of its tenant. In `enforce`, the tenant gate is asked about its tenant before any account
    * is read, so a real token of an unusable tenant is answered with the tenant's refusal, or with
    * `auth.tenant_registry_unavailable` when the registry cannot answer.
    *

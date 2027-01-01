@@ -105,8 +105,8 @@ export class InvitationService {
   /**
    * Asks the tenant gate about the tenant of an invitation, without spending the invitation.
    *
-   * The record is read with a plain `GET`; the single-use `GETDEL` stays where it was. A missing
-   * or unreadable record is not judged here and is answered later exactly as before, and with the
+   * The record is read with a plain `GET`, so only `consumeInvitation` spends it, and that is the
+   * step that refuses a missing or unreadable record. Such a record is not judged here. With the
    * gate off nothing is read.
    *
    * @param tokenKey - The Redis key of the invitation.
@@ -748,7 +748,7 @@ export class InvitationService {
       throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
     }
 
-    return parsed
+    return checked(parsed)
   }
 
   /**
