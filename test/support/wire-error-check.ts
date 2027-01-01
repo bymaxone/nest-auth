@@ -74,6 +74,10 @@ const EVERY_OPERATION: Readonly<Record<string, string>> = {
     'the account-state check is shared by the sign-in paths and every route behind `UserStatusGuard`; no end-to-end suite sets a deletion date on a user, so only the unit specs drive it',
   '* 403 auth.email_not_verified':
     'the verification check is shared by every route that requires it; the suites drive it on some routes, not on each',
+  '* 403 auth.tenant_suspended':
+    'the tenant gate is shared; `tenant-gate-record-bound.e2e-spec.ts` drives it on the record-bound routes, and `src/server/controllers/tenant-gate-inventory.spec.ts` drives it on each route that reads the tenant from the request, through the module but outside this run',
+  '* 404 auth.tenant_not_found':
+    'the tenant gate is shared; `tenant-gate-record-bound.e2e-spec.ts` drives it on the record-bound routes, and `src/server/controllers/tenant-gate-inventory.spec.ts` drives it on each route that reads the tenant from the request, through the module but outside this run',
   '* 429 auth.account_locked':
     'raised by the brute-force lock, which only `real-redis/string-replies.e2e-spec.ts` reaches, and that suite is outside this run'
 }
