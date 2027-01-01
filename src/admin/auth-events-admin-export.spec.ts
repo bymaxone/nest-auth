@@ -44,9 +44,11 @@ function harness(
 ) {
   const calls: Call[] = []
   const seen: AdminAuditEvent[] = []
+  const order: string[] = []
   const store = over.store ?? {
     list: async (params: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
       const call = { params, signal: options?.signal }
+      order.push('store')
       calls.push(call)
       const answer = over.answer
       return typeof answer === 'function'
@@ -64,13 +66,20 @@ function harness(
     timeoutMs: over.timeoutMs ?? 5000
   } as never
   const hooks: IAuthHooks =
-    over.hook === null ? {} : (over.hook ?? { onAdminAction: (e) => void seen.push(e) })
+    over.hook === null
+      ? {}
+      : (over.hook ?? {
+          onAdminAction: (e) => {
+            order.push(`audit:${e.outcome}`)
+            seen.push(e)
+          }
+        })
   const service = new AuthEventsAdminService(
     { events, hmacKey: KEY },
     store as never,
     new AdminAuditRunner(hooks)
   )
-  return { service, calls, seen }
+  return { service, calls, seen, order }
 }
 
 /** Pulls every row with `next()`, so the summary is read. */
@@ -167,6 +176,34 @@ describe('AuthEventsAdminService.exportEvents', () => {
   })
 
   describe('how an export ends', () => {
+    it('records requested, then each page and its rows, then the closing event, on a whole export', async () => {
+      const pages = [page([record(1), record(2)], 'c1'), page([record(3)], null)]
+      const h = harness({ answer: (_c, i) => pages[i], maxLimit: 2 })
+      for await (const view of h.service.exportEvents(INPUT, MEMBER)) h.order.push(`row:${view.id}`)
+      expect(h.order).toEqual([
+        'audit:requested',
+        'store',
+        'row:e1',
+        'row:e2',
+        'store',
+        'row:e3',
+        'audit:succeeded'
+      ])
+    })
+
+    it('records requested, then the pages before the failure, then failed, when a later page throws', async () => {
+      const h = harness({
+        answer: (_c, i) => (i === 0 ? page([record(1)], 'c1') : Promise.reject(new Error('boom')))
+      })
+      await refusal(
+        (async () => {
+          for await (const view of h.service.exportEvents(INPUT, MEMBER))
+            h.order.push(`row:${view.id}`)
+        })()
+      )
+      expect(h.order).toEqual(['audit:requested', 'store', 'row:e1', 'store', 'audit:failed'])
+    })
+
     it('closes succeeded with completed false when the consumer stops, and waits for the record', async () => {
       const h = harness({ answer: page([record(1), record(2)], null) })
       for await (const view of h.service.exportEvents(INPUT, MEMBER)) {
