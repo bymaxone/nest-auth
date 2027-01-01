@@ -139,6 +139,21 @@ describe('TokenManagerService grace recovery epoch', () => {
     expect(redis.rotateRefreshSession).not.toHaveBeenCalled()
   })
 
+  // A pointer whose record names a user and no tenant is refused before the rotation script, which
+  // would consume the pointer and leave the retry with nothing to recover from.
+  it('refuses a grace pointer whose record names no tenant, and leaves it in place', async () => {
+    redis.get.mockImplementation(async (key: string) =>
+      key === `rp:${HELD_HASH}` ? `${SUCCESSOR}:${sessionOf('user-1', '')}` : null
+    )
+
+    await expect(service.reissueTokens('old-refresh', '1.2.3.4', 'Browser')).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID } }
+    })
+
+    expect(redis.rotateRefreshSession).not.toHaveBeenCalled()
+    expect(redis.writeRecoveredSession).not.toHaveBeenCalled()
+  })
+
   // With neither a stored session nor a pointer there is no account to read an epoch for.
   it('passes epoch 0 and reads no epoch when there is no grace pointer', async () => {
     redis.rotateRefreshSession.mockResolvedValue({

@@ -30,14 +30,19 @@ import { markingPlane, observed } from '../observability/observed-outcome'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import type { SessionExtra } from '../redis/create-session-script'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
+import { assertRefreshTenantUsable } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily, reuseRefusal, type ReusedFamily } from '../utils/end-reused-family'
-import { admitRecovery, readGraceEpoch } from '../utils/grace-recovery'
+import { admitRecovery, readGrace } from '../utils/grace-recovery'
 import { mintJti } from '../utils/mint-jti'
 import { refusedOr } from '../utils/object-prototype-guard'
 import type { RefreshSession } from '../utils/refresh-session'
-import { buildRefreshSession, parseRefreshSession } from '../utils/refresh-session'
+import {
+  assertRotatableTenant,
+  buildRefreshSession,
+  parseRefreshSession
+} from '../utils/refresh-session'
 import {
   dashboardSessionDetail,
   platformDetailRotation,
@@ -48,6 +53,7 @@ import { checked, pinned, PinnedAll } from '../utils/settle'
 import { readStampedEpoch } from '../utils/stamped-epoch'
 import { signerOf, verifyWithRotation } from '../utils/verify-with-rotation'
 import { AuthEventsRecorder } from './auth-events.recorder'
+import { TenantGateService } from './tenant-gate.service'
 
 /** TTL in seconds for MFA temp tokens (5 minutes). */
 const MFA_TEMP_TOKEN_TTL_SECONDS = 300
@@ -85,7 +91,10 @@ export class TokenManagerService {
     @Inject(AuthHooksRef) private readonly hooksRef: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -423,9 +432,9 @@ export class TokenManagerService {
     const newHash = sha256(newRawRefresh)
     const refreshTtl = this.options.jwt.refreshExpiresInDays * 86_400
     const graceTtl = this.options.jwt.refreshGraceWindowSeconds
-    const { seed, epoch } = await this.readSeedSession('dashboard', oldHash, ip, userAgent)
+    const { seed, epoch, grace } = await this.readSeedSession('dashboard', oldHash, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
-    this.assertRotatableTenant(seed)
+    await pinned(assertRefreshTenantUsable(this.tenantGate, seed, grace))
     const newSession = buildRefreshSession(
       seed.userId,
       seed.tenantId,
@@ -474,36 +483,6 @@ export class TokenManagerService {
     const { redis, hooksRef, logger, options, events } = this
     const ended = endReusedFamily(redis, hooksRef.get(), logger, options.jwt, fam, events)
     return reuseRefusal(await pinned(ended))
-  }
-
-  /**
-   * Refuses to rotate a dashboard session whose record names no tenant.
-   *
-   * `parseSession` validates `userId`, `role` and `mfaEnabled` but not `tenantId`, so a record
-   * written before the index carried one reaches here with the field absent. Rotating it would do
-   * two wrong things at once: write the new session under `dashboard:9:undefined:{userId}`, an
-   * index belonging to no tenant and swept by no revoke-all, and mint an access token with no
-   * tenant claim — which every dashboard guard then refuses, so the caller gets a session that
-   * cannot be used and cannot be revoked.
-   *
-   * Refusing is the same answer the migration note gives: a pre-upgrade session dies and the user
-   * signs in again. That is a cost; rotating into a keyspace nobody sweeps is a hole.
-   *
-   * The platform plane is exempt — its subject carries no tenant segment by design.
-   *
-   * @param session - The seed session read from the presented token.
-   * @throws {@link AuthException} with `REFRESH_TOKEN_INVALID`, indistinguishable from any other
-   *   invalid refresh: the remedy is the same and the difference would only tell a token holder
-   *   how old the record is.
-   */
-  private assertRotatableTenant(session: RefreshSession): void {
-    // Only a record that NAMES a user is judged. `readSeedSession` answers a placeholder with an
-    // empty identity when the live key is gone, and that placeholder is how the grace-window path
-    // is reached — refusing it here would turn every grace recovery into an invalid refresh.
-    if (session.userId === '') return
-    if (session.tenantId === undefined || session.tenantId === '') {
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
   }
 
   /**
@@ -558,7 +537,7 @@ export class TokenManagerService {
     oldHash: string,
     ip: string,
     userAgent: string
-  ): Promise<{ seed: RefreshSession; epoch: number }> {
+  ): Promise<{ seed: RefreshSession; epoch: number; grace: RefreshSession | null }> {
     const live = plane === 'platform' ? 'prt' : 'rt'
     const json = await pinned(this.redis.get(`${live}:${oldHash}`))
     if (json === null) {
@@ -566,15 +545,19 @@ export class TokenManagerService {
       // to plant family bookkeeping or mint a token that clears the MFA gate.
       const seed = buildRefreshSession('', '', '', ip, userAgent, false, '')
       const token = { plane, oldHash }
-      const epoch = await pinned(
-        readGraceEpoch(this.redis, token, this.logger, (held) => this.epochOf(held, plane))
+      const { epoch, session } = await pinned(
+        readGrace(this.redis, token, this.logger, (held) => this.epochOf(held, plane))
       )
-      return checked({ seed: checked(seed), epoch })
+      return checked({ seed: checked(seed), epoch, grace: session })
     }
     const seed = parseRefreshSession(json, this.logger)
     // Read BEFORE the rotation script, which stays as rust-auth has it: a sweep that lands after
     // this read leaves the access token below the stored epoch, whatever the script does.
-    return checked({ seed: checked(seed), epoch: await pinned(this.epochOf(seed, plane)) })
+    return checked({
+      seed: checked(seed),
+      epoch: await pinned(this.epochOf(seed, plane)),
+      grace: null
+    })
   }
 
   /**
@@ -612,7 +595,7 @@ export class TokenManagerService {
     // Re-checked here for the same reason, and it is the same one word of argument: the seed the
     // top-level check saw was the placeholder, whose tenant is empty by construction. The record
     // that actually mints the next session is this one.
-    this.assertRotatableTenant(graceSession)
+    assertRotatableTenant(graceSession)
     const anotherNewRefresh = generateSecureToken()
     const anotherNewHash = sha256(anotherNewRefresh)
     const anotherSession = buildRefreshSession(

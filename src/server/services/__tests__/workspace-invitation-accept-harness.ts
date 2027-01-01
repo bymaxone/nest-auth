@@ -28,6 +28,7 @@ import type { AuthEventsRecorder } from '../auth-events.recorder'
 import { MembershipService } from '../membership.service'
 import type { PasswordService } from '../password.service'
 import type { SessionService } from '../session.service'
+import type { TenantGateService } from '../tenant-gate.service'
 import type { TokenManagerService } from '../token-manager.service'
 import type { WorkspaceAccessService } from '../workspace-access.service'
 import type { WorkspaceEventsService } from '../workspace-events.service'
@@ -202,12 +203,14 @@ function stubCollaborators(): Pick<
  * @param hooks - The host hooks to give the service.
  * @param workspaces - Workspace settings to add or override.
  * @param authEvents - The authentication event recorder, when the deployment has one.
+ * @param tenantGate - The tenant gate, when the deployment has one.
  */
 export function build(
   sessionsEnabled = false,
   hooks: Harness['hooks'] = {},
   workspaces: Parameters<typeof workspaceOptions>[0] = {},
-  authEvents: Pick<AuthEventsRecorder, 'settle'> | null = null
+  authEvents: Pick<AuthEventsRecorder, 'settle'> | null = null,
+  tenantGate: Pick<TenantGateService, 'assertUsable'> | null = null
 ): Harness {
   const options = workspaceOptions(workspaces)
   Object.assign(options.sessions, { enabled: sessionsEnabled })
@@ -237,7 +240,8 @@ export function build(
     repositories.memberships as Partial<IMembershipRepository> as IMembershipRepository,
     hooksRefOf(hooks),
     options,
-    authEvents as Partial<AuthEventsRecorder> as AuthEventsRecorder | null
+    authEvents as Partial<AuthEventsRecorder> as AuthEventsRecorder | null,
+    tenantGate as Partial<TenantGateService> as TenantGateService | null
   )
   return { service, store, ...repositories, ...others, hooks }
 }
