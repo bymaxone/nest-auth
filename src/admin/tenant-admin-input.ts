@@ -10,6 +10,7 @@ import { TENANT_STATUSES } from '@bymax-one/nest-auth'
 import type { TenantStatus } from '@bymax-one/nest-auth'
 
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, invalid, text } from './account-admin-input'
+import { namedParameter } from './named-parameter'
 
 const MAX_CURSOR = 4096
 const MAX_SEARCH = 63
@@ -32,17 +33,6 @@ export interface TenantPageParams {
   search?: string
   cursor?: string
   limit: number
-}
-
-/**
- * Reads an own data property, never one inherited or computed.
- *
- * @param source - The object to read.
- * @param key - The property name.
- * @returns The value, or `undefined` when `source` has no such own data property.
- */
-export function own(source: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(source, key)?.value
 }
 
 function objectOf(value: unknown): object {
@@ -86,17 +76,18 @@ function pageSize(limit: unknown): number {
  * @returns The filters that were given, and `limit` (25 when absent).
  * @throws {@link AuthException} `auth.validation` for a non-object, an unknown status, a search above
  *   63 characters, a cursor above 4096, a `limit` outside 1..100, or a value of the wrong type.
+ *   A named parameter that is an own accessor or an inherited value is refused, and the getter never runs.
  */
 export function readTenantPage(raw: unknown): TenantPageParams {
   const input = raw === undefined ? {} : objectOf(raw)
-  const status = statusOf(own(input, 'status'))
-  const search = searchOf(own(input, 'search'))
-  const cursor = cursorOf(own(input, 'cursor'))
+  const status = statusOf(namedParameter(input, 'status'))
+  const search = searchOf(namedParameter(input, 'search'))
+  const cursor = cursorOf(namedParameter(input, 'cursor'))
   return {
     ...(status === undefined ? {} : { status }),
     ...(search === undefined ? {} : { search }),
     ...(cursor === undefined ? {} : { cursor }),
-    limit: pageSize(own(input, 'limit'))
+    limit: pageSize(namedParameter(input, 'limit'))
   }
 }
 
@@ -109,5 +100,5 @@ export function readTenantPage(raw: unknown): TenantPageParams {
  *   `tenantId` of 1..128 characters.
  */
 export function readTenantId(raw: unknown): string {
-  return text(own(objectOf(raw), 'tenantId'))
+  return text(namedParameter(objectOf(raw), 'tenantId'))
 }

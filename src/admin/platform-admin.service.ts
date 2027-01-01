@@ -176,6 +176,7 @@ export class PlatformAdminService {
    * @returns One page and the cursor of the next.
    * @throws {@link AuthException} `auth.forbidden`, `auth.validation`, `auth.feature_not_configured`
    *   when the repository has no `list`, `auth.internal` for a malformed answer.
+   *   A named parameter (`query`, `statuses`, `cursor`, `limit`) that is an own accessor or an inherited value is refused with `auth.validation`, and the getter never runs.
    */
   async listAdministrators(
     params: PlatformAdministratorListInput | undefined,

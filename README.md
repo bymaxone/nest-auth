@@ -2713,6 +2713,8 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
 
 `@bymax-one/nest-auth/admin` is the base for administrative writes a back office makes on its own accounts. The main entry never imports it, so a host that does not use it ships none of it.
 
+A parameter an admin operation names is either honoured or refused, never silently dropped. `PlatformAdminService`, `TenantAdminService.listTenants` and the optional fields of `AuthAdminService.createUser` (`password`, `role`, `emailVerified`) refuse an own accessor or a value inherited from a prototype with `auth.validation`, and the getter never runs, so pass these as own data properties and copy the values of a class instance onto a plain object first. `WorkspaceAdminService.listMembers`, `listPendingInvitations` and `suspendWorkspace` refuse an inherited `cursor`, `limit` or `reason` only, and read an own accessor. The account operations of `AuthAccountAdminService` and the workspace list filters read an accessor or an inherited value. An own property set to `undefined` is absent everywhere. A name an operation does not know is ignored by the reads and writes above. `suspendUser` and `suspendWorkspace` refuse an input (the third argument) that is neither absent, `null` nor an object that is not an array, such as a bare string, with `auth.validation`. `requireEmailReverification` does the same for its options and refuses a `send` that is not a boolean, and `countUsersAcrossTenants` refuses params that are not an object, all before anything is written.
+
 ```ts
 import { BymaxAuthModule } from '@bymax-one/nest-auth'
 import { BymaxAuthAdminModule } from '@bymax-one/nest-auth/admin'

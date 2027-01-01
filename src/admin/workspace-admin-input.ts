@@ -9,7 +9,14 @@
 
 import type { WorkspaceStatus } from '@bymax-one/nest-auth'
 
-import { invalid, pageSize, readCursor, readTenantIds, text } from './account-admin-input'
+import {
+  invalid,
+  optionalInput,
+  pageSize,
+  readCursor,
+  readTenantIds,
+  text
+} from './account-admin-input'
 
 /** The states a workspace can be in, in the order the counts report them. */
 export const WORKSPACE_STATUSES: readonly WorkspaceStatus[] = [
@@ -89,19 +96,27 @@ export function readWorkspaceTenantIds(value: unknown): string[] | undefined {
   return ids
 }
 
+/** An own property's value (an own accessor still runs); a value found only on the prototype is refused. */
+function ownOrAbsent(source: Record<string, unknown>, key: string): unknown {
+  if (Object.hasOwn(source, key)) return source[key]
+  if (key in source) throw invalid()
+  return undefined
+}
+
 /**
  * Reads the page of a member or invitation list.
  *
  * @param page - What the caller sent, or nothing.
  * @returns The cursor, when sent, and the limit, defaulted and at most 100.
  * @throws {@link AuthException} `auth.validation` for a cursor or limit out of bounds.
+ *   An inherited `cursor` or `limit` is refused; an own accessor is read.
  */
 export function readPageRequest(page: unknown): { cursor?: string; limit: number } {
   if (page === undefined) return { limit: pageSize(undefined) }
   if (typeof page !== 'object' || page === null) throw invalid()
   const source = page as Record<string, unknown>
-  const cursor = readCursor(Object.hasOwn(source, 'cursor') ? source['cursor'] : undefined)
-  const limit = pageSize(Object.hasOwn(source, 'limit') ? source['limit'] : undefined)
+  const cursor = readCursor(ownOrAbsent(source, 'cursor'))
+  const limit = pageSize(ownOrAbsent(source, 'limit'))
   return { ...(cursor === undefined ? {} : { cursor }), limit }
 }
 
@@ -133,10 +148,12 @@ const REASON = new RegExp(`^[^\\p{Cc}\\p{Cs}]{1,${MAX_REASON_LENGTH}}$`, 'u')
  * @param input - What the caller passed, or nothing.
  * @returns The reason, or `undefined` when none was given.
  * @throws {@link AuthException} `auth.validation` for a reason that is not a string, is empty or too long.
+ *   An input that is neither absent, `null` nor an object is refused, and so is an inherited `reason`; an own
+ *   accessor is read.
  */
 export function readReason(input: unknown): string | undefined {
-  const source = Object(input) as Record<string, unknown>
-  const reason = Object.hasOwn(source, 'reason') ? source['reason'] : undefined
+  const source = (optionalInput(input) ?? {}) as Record<string, unknown>
+  const reason = ownOrAbsent(source, 'reason')
   if (reason === undefined) return undefined
   if (typeof reason !== 'string' || !REASON.test(reason)) throw invalid()
   return reason

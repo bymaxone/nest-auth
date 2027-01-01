@@ -7,7 +7,7 @@
 import { types } from 'node:util'
 
 import { invalid } from './account-admin-input'
-import { own } from './tenant-admin-input'
+import { namedParameter } from './named-parameter'
 import { readNewTenantId, recordOf } from './tenant-admin-write-input'
 
 /** The longest reason an operator may give, in characters. */
@@ -41,7 +41,7 @@ export function readStatusRequest(
   keys: readonly ('reason' | 'deleteAfter')[]
 ): StatusRequest {
   const record = recordOf(raw, ['tenantId', ...keys])
-  const reason = own(record, 'reason')
+  const reason = namedParameter(record, 'reason')
   if (reason !== undefined) {
     if (typeof reason !== 'string' || reason.length === 0 || reason.length > MAX_REASON_LENGTH) {
       throw invalid()
@@ -49,9 +49,9 @@ export function readStatusRequest(
     if (UNSAFE_CHAR.test(reason)) throw invalid()
   }
   return {
-    id: readNewTenantId(own(record, 'tenantId')),
+    id: readNewTenantId(namedParameter(record, 'tenantId')),
     reason: reason ?? null,
-    deleteAfter: own(record, 'deleteAfter')
+    deleteAfter: namedParameter(record, 'deleteAfter')
   }
 }
 

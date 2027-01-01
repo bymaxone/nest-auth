@@ -157,6 +157,7 @@ export class PlatformAdminActions {
    * @returns The administrator as it stands afterwards.
    * @throws {@link AuthException} as {@link PlatformAdminActions.changeRole}, `auth.account_state_conflict` for a
    *   status other than the active or the suspended one.
+   *   A named parameter (`reason`) that is an own accessor or an inherited value is refused with `auth.validation`, and the getter never runs.
    */
   async suspend(input: unknown, actor: AdminActorInput): Promise<PlatformAdministratorView> {
     const caller = assertActor(actor, PLATFORM_SCOPE)
