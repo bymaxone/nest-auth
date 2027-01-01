@@ -92,14 +92,14 @@ describe('readCountQuery', () => {
     expect(code(() => readCountQuery(raw, BOUNDS, REASON))).toBe(400)
   })
 
-  it('leaves a tenant that is not text as undefined for the actor check to refuse, and refuses a planted key', () => {
+  it('leaves a tenant that is not text as undefined for the actor check to refuse, and refuses a key it only inherits', () => {
     expect(readCountQuery({ tenantId: 5, ...WINDOW }, BOUNDS, REASON).tenantId).toBeUndefined()
     expect(
       readCountQuery({ tenantId: undefined, ...WINDOW }, BOUNDS, REASON).tenantId
     ).toBeUndefined()
     Object.defineProperty(Object.prototype, 'tenantId', { value: 'planted', configurable: true })
     try {
-      expect(readCountQuery({ ...WINDOW }, BOUNDS, REASON).tenantId).toBeUndefined()
+      expect(code(() => readCountQuery({ ...WINDOW }, BOUNDS, REASON))).toBe(400)
     } finally {
       delete (Object.prototype as { tenantId?: string }).tenantId
     }
