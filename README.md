@@ -934,7 +934,7 @@ redirected to with the counter set to its largest value, which the proxy reads a
 send the browser back to the route; a destination without the counter goes to
 `loginPath?reason=expired`; every cookie stays in all of these.
 A refusal (any other `4xx`, an opaque redirect, a `2xx` that set no cookie) still clears the three
-cookies. The exception is a `403` or `404` whose body carries a library code that leaves the session intact, a tenant refusal for example: it keeps the cookies like an outage. Those are the only two statuses whose body is read. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
+cookies. The exception is a `403` or `404` whose body carries a library code that leaves the session intact, a tenant refusal for example: it keeps the cookies like an outage. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
 document navigation it usually costs two: the page's refresh, then the plain request. It costs one
 when the page's script does not run or the browser has no `navigator.locks`, and a tab that waits
 behind another can add a presentation of its own. If the server rotated the token and then answered
