@@ -282,9 +282,19 @@ describe('AuthEventsAdminService counts', () => {
 
   describe('audit', () => {
     it('records requested before the store is asked and succeeded after, with the size and no filter value', async () => {
-      const r = rig()
-      r.countAnswer.value = IPS
+      const order: string[] = []
+      const r = rig({
+        hook: (event) => {
+          order.push(`audit:${event.outcome}`)
+          r.seen.push(event)
+        }
+      })
+      r.countAnswer.value = async () => {
+        order.push('store')
+        return IPS
+      }
       await r.service.countByIp({ ...QUERY, topN: 5, types: ['lockout'] }, MEMBER)
+      expect(order).toEqual(['audit:requested', 'store', 'audit:succeeded'])
       expect(r.seen.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
       const [requested, closed] = r.seen
       expect(requested).toMatchObject({
@@ -407,5 +417,6 @@ describe('AuthEventsAdminService counts', () => {
     expect(
       (await refusal(r.service.countByReason({ ...QUERY, to: QUERY.from }, MEMBER))).code
     ).toBe('auth.validation')
+    expect((await refusal(r.service.countByReason(QUERY, OTHER))).code).toBe('auth.forbidden')
   })
 })
