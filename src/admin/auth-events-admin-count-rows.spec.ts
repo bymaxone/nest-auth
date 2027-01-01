@@ -49,7 +49,7 @@ describe('projectReasonCounts', () => {
       'a reason on a type that has none',
       [{ type: 'login', reason: 'invalid_credentials', count: 1 }]
     ],
-    ['a hole in the list', [new Array(3)]],
+    ['a hole in the list', new Array(3)],
     ['a row whose getter throws', [throwing({ ...REASON })]]
   ])('refuses %s with 503', (_name, answer) => {
     expect(() => projectReasonCounts(answer)).toThrow(
