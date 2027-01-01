@@ -2438,20 +2438,20 @@ A browser or native client asks the same question through the auth client, on th
 object with a boolean `exists` throws one with status `502`. `GET /capabilities` reports `tenants.registry` (see above), so a
 client can check that the registry is in use before it probes.
 
-**Moving to `enforce`.** Three steps, in this order:
+**Moving to `enforce`.** In this order:
 
 1. Run `observe` with your own resolver until `bymax_auth_tenant_refusals_total{reason="unregistered_observed"}` stays flat.
 2. Register every tenant you serve, with the tenant id the resolver already returns: `createTenant({ id, displayName, hostLabel? })`
    through `TenantAdminService`. The id is the one your tokens and accounts carry, so no account changes.
 3. Set `mode: 'enforce'`. From then on the routes the gate guards refuse an unregistered tenant before any account is read.
 
-Two things to know before step 3. `POST /account/delete/cancel` is one of the guarded routes, so under `enforce` a suspended tenant
+Before step 3: `POST /account/delete/cancel` is one of the guarded routes, so under `enforce` a suspended tenant
 refuses it (`403 auth.tenant_suspended`); a job of yours that calls `AccountDeletionService.finalizeDue` does not ask the gate and
 still deletes the accounts whose scheduled instant has passed. Hold `finalizeDue` for the accounts of a suspended tenant if they
 must not be deleted meanwhile. And a registry that cannot answer refuses with `503 auth.tenant_registry_unavailable` on those
 routes, so the registry is now part of their availability.
 
-A registry on PostgreSQL can keep a tenant in two tables. The constraints below are what the port expects; the conformance kit in
+On PostgreSQL the constraints below are what the port expects; the conformance kit in
 `@bymax-one/nest-auth/testing` checks the behaviour, not the DDL:
 
 ```sql

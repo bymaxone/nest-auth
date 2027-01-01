@@ -33,7 +33,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `tenants.mode: 'enforce'`. The tenant gate now refuses where it used to count: an unregistered tenant answers
   `404 auth.tenant_not_found`, a suspended or pending-deletion tenant `403 auth.tenant_suspended`, and a registry or Redis that
   cannot answer `503 auth.tenant_registry_unavailable`, on the routes that resolve or present a tenant, before any account is
-  read or any credential spent. The README gains the three-step move from `observe` and a reference PostgreSQL table for a
+  read or any credential spent. The README gains the move from `observe` and a reference PostgreSQL table for a
   registry. **Apply to a derived backend:** nothing changes until `mode` is set to `enforce`. Run `observe` first and register every
   tenant you serve with `createTenant({ id })` before you switch. `POST /account/delete/cancel` is among the guarded routes, so a
   suspended tenant refuses it, while your `finalizeDue` job still deletes the accounts whose scheduled instant has passed: hold it
