@@ -85,6 +85,16 @@ const securityOf = (
     Object.entries(fragment.operations).map(([name, op]) => [name, op['security']])
   )
 
+/** The password operations: the reset flow proves itself in the body, the two writes take a session. */
+const PASSWORD_SECURITY = {
+  'PasswordResetController.forgotPassword': PUBLIC,
+  'PasswordResetController.resetPassword': PUBLIC,
+  'PasswordResetController.changePassword': ACCESS_WITH_OPTIONAL_REFRESH,
+  'PasswordResetController.setPassword': ACCESS_WITH_OPTIONAL_REFRESH,
+  'PasswordResetController.verifyOtp': PUBLIC,
+  'PasswordResetController.resendOtp': PUBLIC
+}
+
 /** The OAuth operations carry no credential of their own: the provider's answer, the state or the code is the proof. */
 const OAUTH_SECURITY = {
   'OAuthController.initiate': PUBLIC,
@@ -129,7 +139,7 @@ describe('buildAuthOpenApiFragment', () => {
     const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), DEFAULTS)
     const handlers = Object.keys(fragment.operations)
 
-    expect(handlers).toHaveLength(13)
+    expect(handlers).toHaveLength(14)
     expect(
       handlers.every(
         (key) => key.startsWith('AuthController.') || key.startsWith('PasswordResetController.')
@@ -254,11 +264,7 @@ describe('buildAuthOpenApiFragment', () => {
       'AuthController.wsTicket': ACCESS,
       'AuthController.verifyEmail': PUBLIC,
       'AuthController.resendVerification': PUBLIC,
-      'PasswordResetController.forgotPassword': PUBLIC,
-      'PasswordResetController.resetPassword': PUBLIC,
-      'PasswordResetController.changePassword': ACCESS_WITH_OPTIONAL_REFRESH,
-      'PasswordResetController.verifyOtp': PUBLIC,
-      'PasswordResetController.resendOtp': PUBLIC,
+      ...PASSWORD_SECURITY,
       'MfaController.setup': ACCESS,
       'MfaController.verifyEnable': ACCESS,
       'MfaController.challenge': PUBLIC,

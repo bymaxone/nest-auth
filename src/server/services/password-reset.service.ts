@@ -35,8 +35,10 @@ import { settleReproof } from '../utils/lockout-verdict'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import {
+  afterPasswordWritten,
   endAllSessions,
   endOtherSessions,
+  resolveCurrentSession,
   sendPasswordChangedNotice
 } from '../utils/password-effects'
 import type { PasswordEffects } from '../utils/password-effects'
@@ -540,32 +542,14 @@ export class PasswordResetService {
     // The session to keep has to be a live one, and that is settled before the password changes:
     // a stale token would otherwise write the new credential and then fail to keep anything.
     const keptHash = await pinned(
-      this.resolveCurrentSession(userId, user.tenantId, currentRefreshToken)
+      resolveCurrentSession(this.sessionService, userId, user.tenantId, currentRefreshToken)
     )
 
     await pinned(this.passwordService.assertAcceptable(dto.newPassword, 'newPassword'))
     const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
 
-    // The rows follow the sweep and the notice, so a store that hangs or refuses never delays them.
-    await pinned(
-      recordAfterSweeps(
-        () =>
-          recordAccountEvent(
-            this.events,
-            'password_changed',
-            { userId, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
-            client
-          ),
-        async (rows) => {
-          // End every other session, and the access tokens with them. The sweep bumps the epoch
-          // itself, which is what reaches the stateless access tokens — the ones a session sweep
-          // alone leaves valid until they expire.
-          rows.push(await pinned(this.endOtherSessions(userId, user.tenantId, keptHash, client)))
-          await pinned(this.notifyPasswordChanged(user))
-        }
-      )
-    )
+    await pinned(afterPasswordWritten(this.passwordEffects(), user, keptHash, client))
   }
 
   /** Settles the current-password proof against its counter; refuses a wrong or a locked one. */
@@ -597,26 +581,6 @@ export class PasswordResetService {
       logEvent(this.logger, 'AUTH_PASSWORD_REJECTED', { flow: 'change_password' })
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
-  }
-
-  /**
-   * The hash of the live session a presented refresh token stands for, or `undefined` when the
-   * request carried none. Refuses a token that names no live session of the account; a token that
-   * rotated away while the password was being verified stands for the session that replaced it.
-   */
-  private async resolveCurrentSession(
-    userId: string,
-    tenantId: string,
-    currentRefreshToken: string | undefined
-  ): Promise<string | undefined> {
-    if (currentRefreshToken === undefined || currentRefreshToken.length === 0) return undefined
-    return await pinned(
-      this.sessionService.resolveLiveSession({
-        userId,
-        tenantId,
-        sessionHash: sha256(currentRefreshToken)
-      })
-    )
   }
 
   /** Ends every session but the one to keep; see {@link endOtherSessions}. */

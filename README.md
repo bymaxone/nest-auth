@@ -98,19 +98,19 @@ pnpm add @bymax-one/nest-auth
 
 ## 📦 Subpath Exports
 
-One package, eight entry points — import only what your app needs:
+One package, nine entry points — import only what your app needs:
 
-| Subpath           | Import                               | Purpose                                                                                                          |      Dependencies       |
-| ----------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | :---------------------: |
-| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services                                                                      |   NestJS 12, ioredis    |
-| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                                                                                    |          None           |
-| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                                                                          |          None           |
-| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                                                                             |        React 19         |
-| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                                                                               |       Next.js 16        |
-| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)                                                           | `@prometheus-io/client` |
-| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional)                                                      |        NestJS 12        |
-| **Rate limit**    | `@bymax-one/nest-auth/rate-limit`    | Which limits the library enforces, and the marker a global limiter reads (optional)                              |        NestJS 12        |
-| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kits for the workspace, API key, user directory, tenant registry and platform user ports (test-time) |          None           |
+| Subpath           | Import                               | Purpose                                                                                                                                |      Dependencies       |
+| ----------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | :---------------------: |
+| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services                                                                                            |   NestJS 12, ioredis    |
+| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                                                                                                          |          None           |
+| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                                                                                                |          None           |
+| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                                                                                                   |        React 19         |
+| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                                                                                                     |       Next.js 16        |
+| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)                                                                                 | `@prometheus-io/client` |
+| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional)                                                                            |        NestJS 12        |
+| **Rate limit**    | `@bymax-one/nest-auth/rate-limit`    | Which limits the library enforces, and the marker a global limiter reads (optional)                                                    |        NestJS 12        |
+| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kits for the workspace, API key, user directory, tenant registry, platform user and authentication event ports (test-time) |          None           |
 
 ```
 shared (zero deps)
@@ -256,6 +256,22 @@ export class PrismaUserRepository implements IUserRepository {
   // prevent. `updateMany` accepts the compound filter and touches nothing outside the tenant.
   async updatePassword({ id, tenantId, passwordHash }: UpdatePasswordParams): Promise<void> {
     await this.prisma.user.updateMany({ where: { id, tenantId }, data: { passwordHash } })
+  }
+
+  // The compare-and-set behind `POST /password/set`: one conditional write, so two concurrent
+  // calls cannot both store a hash. `count` says whether this call was the one that did. The
+  // filter must match the value your schema stores for "no password": `null` here, `''` if that
+  // is what your sign-up path writes.
+  async setPasswordIfAbsent({
+    id,
+    tenantId,
+    passwordHash
+  }: UpdatePasswordParams): Promise<boolean> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id, tenantId, passwordHash: null },
+      data: { passwordHash }
+    })
+    return count === 1
   }
 
   async updateMfa({ id, tenantId, data }: UpdateMfaParams): Promise<void> {
@@ -803,9 +819,11 @@ token the previous one stored. The automatic refresh of `createAuthFetch` and th
   proxy route. Set `refreshEndpoint` to the API route to make them one queue.
 - **The lock applies to pages only.** Workers, Node, insecure origins and browsers without
   `navigator.locks` keep a refresh per page with no serialization. Bearer clients are not covered.
-- **Not every tab is covered.** `/api/auth/silent-refresh` is reached by a page navigation that the
-  proxy redirects, so tabs restored together can send one cookie with no script running, and a Web
-  Lock cannot order them.
+- **Tabs restored together need the page below.** `/api/auth/silent-refresh` is reached by a page
+  navigation that the proxy redirects, so tabs a browser restores together send one cookie with no
+  script running, and a Web Lock cannot order them. With the Next.js adapter, turn on
+  `serializeTabRefresh` (see "Restored tabs" in section 7): the route then answers such a navigation
+  with a page that takes this same lock.
 
 ### 7. Frontend Integration (Next.js 16)
 
@@ -903,6 +921,28 @@ import { createClientRefreshHandler } from '@bymax-one/nest-auth/nextjs'
 export const POST = createClientRefreshHandler({ apiBase: process.env.API_BASE_URL! })
 ```
 
+The refresh route answers `200` with the new cookies, or an empty body with one of these statuses: `403` for a cross-site request and `405` for any method but `POST`, before the upstream is called; `401` when
+the refresh is treated as refused (any `4xx` other than `429`, an opaque redirect, or a `2xx` that set no cookie);
+the upstream `429` or `5xx` as it came, with its `Retry-After` when it sent one, and `502` when the upstream
+did not answer or answered a status above `599`. Only `401` ends the session in the browser; the other answers leave the user signed in so the
+next check can refresh again.
+
+The silent-refresh route keeps the session the same way. When the upstream does not answer, or answers
+`429` or `5xx`, it clears no cookie: a destination that carries the proxy's retry counter (`_r`) is
+redirected to with the counter set to its largest value, which the proxy reads as spent whatever
+`maxRefreshAttempts` is, so a public page renders and a protected one goes to `loginPath?reason=expired`, and the proxy does not
+send the browser back to the route; a destination without the counter goes to
+`loginPath?reason=expired`; every cookie stays in all of these.
+A refusal (any other `4xx`, an opaque redirect, a `2xx` that set no cookie) still clears the three
+cookies. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
+document navigation it usually costs two: the page's refresh, then the plain request. It costs one
+when the page's script does not run or the browser has no `navigator.locks`, and a tab that waits
+behind another can add a presentation of its own. If the server rotated the token and then answered
+`5xx`, the cookie that was kept is already consumed, so a refresh made after the grace window is
+reported as token reuse and ends the session. A URL left
+with the counter spent is not refreshed when it is reloaded (a public page renders, a protected one
+goes to the login page); the next navigation to a clean URL tries once.
+
 ```typescript
 // app/api/auth/logout/route.ts
 import { createLogoutHandler } from '@bymax-one/nest-auth/nextjs'
@@ -918,6 +958,144 @@ export const POST = createLogoutHandler({
   }
 })
 ```
+
+#### Restored tabs: `serializeTabRefresh`
+
+A browser that restores several tabs sends each of them to the proxy, which redirects each to
+`silent-refresh`. No page script runs in those navigations, so the refreshes of the tabs are not
+ordered: they present one refresh cookie together. The server accepts one more presentation of a
+consumed token inside its grace window, and the third and later ones are read as a replay, which
+ends the session. Turn the option on to order them:
+
+```typescript
+export const GET = createSilentRefreshHandler({
+  // ...the options above
+  // The `jwt.refreshGraceWindowSeconds` the NestJS server runs with (0 to 300; default 30).
+  serializeTabRefresh: { graceWindowSeconds: 30 }
+})
+```
+
+With it on, a **top-level document navigation** (`Sec-Fetch-Dest: document` and
+`Sec-Fetch-Mode: navigate`) is answered with a small page instead of a redirect. The page loads a
+static script from the same route (`GET /api/auth/silent-refresh?script=refresh-lock`, so there is
+no route to mount), which takes the Web Lock the client takes, refreshes through the client refresh
+route (`POST /api/auth/client-refresh`) while it holds the lock, and then goes to the destination.
+Each restored tab waits for the lock and then sends the cookie the previous one received. A tab
+that finds another tab's successful refresh, made after this script started,
+skips its own; a success time from before this script started never causes a skip. One recorded
+after it, by a tab that then logged out, can: the destination answers for the missing session as
+usual. The skip record is kept per refresh endpoint. Any other request, including every `fetch`, an
+iframe and a request with no fetch metadata, gets the plain redirect, and so does every request
+when the option is off. With the option on, the route also answers `?script=refresh-lock` with the
+script; with it off that request gets the plain redirect like any other. The script carries the
+fragment of the page's URL to the destination; the deadline and `<noscript>` routes below lose it.
+While it waits the page is blank, apart from its title, "Restoring your session".
+
+**Requirements.**
+
+- The client refresh route is mounted, and `clientRefreshPath` (default `/api/auth/client-refresh`)
+  equals the `refreshEndpoint` the browser client uses. If they differ the page and the client take
+  different locks and do not exclude each other.
+- The site's `Content-Security-Policy` allows scripts from `'self'` (`script-src`) and requests to
+  `'self'` (`connect-src`), because the page calls `fetch`. The script is an external
+  same-origin file on purpose: an inline script is blocked by a policy that restricts `script-src`
+  to `'self'`, and a nonce or hash does not help when the host's policy is stacked on it. Without
+  it the page cannot run its script and leaves by the fallback below.
+- The browser client has the wait for an extra presentation, which lives in the client code. A tab
+  whose loaded client does not have it refreshes without waiting, and that can end the session.
+  Deploy the client first and turn `serializeTabRefresh` on in a later deploy; a tab that stays
+  open keeps its loaded client until it is reloaded.
+
+**The extra presentation.** The server accepts one more presentation of a consumed token inside its
+grace window, so a holder whose request is still undecided (its answer was lost, or the server is
+slow) must not leave the queue behind it until the window has run out. While the holder's request is
+undecided, one waiting tab presents the same cookie once more, from a third of the window (at least
+1.5 seconds, at most 10) after the holder started, until the later of the window minus 2 seconds and
+two thirds of the window; a tab that arrives after the first moment and inside the span presents at
+once. A waiting tab reads the holder's record and the record of a success again every second, and a
+`storage` event for the success reads them at once, so a tab that receives no event still presents
+on time and leaves within a second of a success. A success leaves every tab that has no request of
+its own in flight; a tab with one is the exception named under "What it does not cover". A
+refusal leaves nobody presenting for that attempt, and no page presents while that request is in
+flight: a tab granted the lock, and a tab on its way to the plain handler, first wait for it, and a
+tab whose own request was refused keeps the attempt on record until that wait is over. A window
+below 3 seconds and a browser with no usable `localStorage` get no extra presentation; the tabs then
+queue without a bound.
+
+**Bounds and fallbacks.** The script waits for the lock without a bound: a waiter that gave up and
+presented the cookie again would present one the holder's refresh has already consumed. For the
+same reason the refresh request is never aborted. When the
+refresh is refused, redirected or fails with a network error, the tab goes to the plain handler
+(`?plain=1`) once and keeps the lock until it has navigated, or for 60 seconds when its document is
+never replaced (a destination that answers `204`), so a waiting tab does not present a cookie that
+request was still deciding about. The page also carries a 60-second `<meta http-equiv="refresh">` to that same
+handler, and a `<noscript>` one that fires at once. The script cancels the 60-second one as its
+first act, with `window.stop()`, `document.open()` and `document.close()` (neither of the first two
+cancels it in every engine alone), so the 60 seconds apply only when the script does not run: with
+scripting off or a script blocked by the host's policy the browser reaches the plain redirect, and a
+user in the blocked-script case sees the blank page for 60 seconds. A browser without
+`navigator.locks` goes to the plain handler at once. The plain
+handler refreshes with whichever cookie the browser holds. A refusal signs the user out there; a
+`429`, a `5xx` or no answer keeps the cookies and takes the spent-counter or the login exit. If `localStorage` is not
+available the script still refreshes under the lock and only loses the skip.
+
+**What it does not cover.**
+
+- It orders the tabs that take the lock, and the lock is the client's: a tab with the page open is
+  ordered against a restored one only if its client uses the same refresh URL. A live client tab
+  may hold the lock for up to its own timeout (30 seconds by default), and the page waits for it.
+- The extra presentation can cost a session the plain lock would have kept: when the server holds
+  the first request longer than the grace window before it rotates the token, the extra one
+  is read first and the held one is then a replay. No extra presentation is made after the latest
+  moment (the window minus 2 seconds, or two thirds of a short window), so a tab that arrives
+  after it gets none; the same holds with a window below 3 seconds or without `localStorage`. Known
+  cases that remain make three presentations of one cookie: the holder is closed,
+  the next holder, or a client refresh, is slow, and an extra presentation follows; or the holder's
+  request and the extra presentation both fail (a refusal or a network error), and the plain request that follows
+  presents the cookie a third time: the holder's own, or the next holder's when that tab was
+  closed. A client refresh waits only for an extra presentation whose tab still holds its lock: if
+  that tab is closed while its request is in transit, the lock is released at once, the client sends
+  and rotates the token, and the server then reads the old cookie of the request still in transit as
+  a replay and revokes the family. The client cannot detect it.
+- A refresh that never answers keeps the holder on the blank page with no deadline: the script's
+  request has no timeout of its own, so the browser's or the server's decides. The tabs queued
+  behind it leave after the extra presentation succeeds, and otherwise stay until it is decided.
+  When the tab making the extra presentation is closed before its answer arrives, the holder stays
+  waiting for its own request.
+  The same holds when the holder was refused and the extra presentation never answers: every tab
+  waits for it.
+- A tab whose own request is in flight leaves only on the success of that request, or of the extra
+  presentation of the same attempt for the holder, never on one an earlier tab recorded, however
+  late it becomes visible. So a tab making the extra presentation stays until its own answer
+  arrives, even when the holder succeeded first. When the holder's request answers after the extra
+  presentation was sent and the extra one never answers, the holder and the tabs that were already
+  waiting leave on the holder's success and that one tab keeps waiting. Once it is granted it holds the
+  refresh lock, and its extra-presentation lock, until its request ends: a tab that loads later and
+  a client refresh (which gives up after its own timeout and keeps the session) both wait for it.
+  The lock is not released early
+  because the next tab's refresh would rotate the successor away from the grace pointer, and the
+  pending request, read after that, would be answered as reuse and revoke the family. The extra
+  presentation is made under its own lock, named like the refresh lock with `:hedge:` and the id of
+  the attempt. A client refresh that is granted the refresh lock lists the locks held at that
+  moment and waits for each of those before it sends, inside the bound of its own wait; a browser
+  that cannot list locks skips that wait.
+- A host rate limit on `silent-refresh` counts the page, the script and the plain request of one
+  navigation separately.
+- A script request that connects and never answers keeps the browser's load event from firing, and
+  the page's deadline does not run until it does; `async` does not change that (Chrome 158). The
+  browser's own network timeout then decides when the page gives up. A script that is blocked by
+  the policy, or that fails, does not have this effect.
+- The refresh route is limited to 10 requests a minute per IP. The skip keeps most tabs from
+  spending one, but more than 10 tabs that each need a real refresh in one minute will see `429`s
+  and take the plain handler.
+- A soft navigation inside the app (a client-side route change) is not a document navigation and is
+  not affected.
+- The cancellation of the page's deadline and the late-answer cases were measured through the built
+  handlers in Chromium 148, Firefox 150.0.2 and WebKit 26.4 (Playwright build), and the rest of the
+  restored-tab behaviour in Chrome 158. Safari itself was not measured, nor was a browser's own
+  session restore or the visible flash of the page.
+- Hosts whose policy uses `'strict-dynamic'` without `'self'` need the script allowed some other
+  way.
 
 > [!NOTE]
 > Authenticating a WebSocket (single-use upgrade tickets, tenant binding on a socket, a proxy that rewrites `Host`) is covered in [WebSocket upgrades](./docs/websocket-upgrades.md).
@@ -1303,8 +1481,10 @@ What the bearer client does, and what it guarantees:
   expired token cause one refresh, which sends `{ refreshToken }` in the body. The new pair is
   written to the store, and that write has finished, before any request is retried.
 - **The store is cleared only when the refresh token is refused or the store refuses the new pair.**
-  A 401, or a 403 for a blocked account, calls `onRefreshFailed({ reason: 'rejected' })`, clears it
-  and calls `onSessionExpired`, once. Any other failure calls `onRefreshFailed`
+  A 401, or a 403 whose code ends the session (a blocked account, one pending deletion or awaiting
+  approval, or an unverified email), calls `onRefreshFailed({ reason: 'rejected' })`, clears it and
+  calls `onSessionExpired`, once; that holds while the access token is still valid, on an explicit
+  `refresh()` and when a route answers `401`. Any other failure calls `onRefreshFailed`
   with `'unavailable'` or `'unreachable'` and keeps the pair. Only a rejected rotation keeps the status
   it was answered with: a failure that decided nothing about the session reaches `getMe()` and `refresh()` as
   status `0`, `429` or `5xx`, so a `403` or `404` from a proxy never reads as a refused session. A store whose `set` throws makes the
@@ -2130,6 +2310,11 @@ The platform user port has its own kit, `runPlatformUserPortConformance`, with a
 (`createInMemoryPlatformUserStore`, which takes a function that builds your own `AuthException` for a
 taken address) to compare against. A host whose ids are not UUIDs sets
 `missingId` on the adapter to an id that no account holds, in the shape its ids have.
+The authentication event port has one too, `runAuthEventPortConformance`, with an in-memory store
+(`createInMemoryAuthEventStore`, for tests and not for production) to compare against. Hand it
+`{ repository, reset }`. Point it at a disposable test database: it writes events dated 2001 to 2019, so
+a store with a TTL, or with partitions on `at` that drop or refuse old rows, loses them; the case
+`purge.platform-scope` deletes every platform event dated before its day; and `reset` empties the database.
 
 ```ts
 import { runWorkspacePortConformance } from '@bymax-one/nest-auth/testing'
@@ -2686,6 +2871,19 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **The calls work without `list`.** Only the four directory fields of the answer depend on it. A `list` that exists and fails fails the call after the write: the closing event is `succeeded` and the change may already be stored, so a repeat of `suspendWorkspace` or `reactivateWorkspace` succeeds and a repeat of `restoreWorkspace` answers `409`. An owner's user row that names no tenant fails the same way, and a repeat of `suspendWorkspace` or `reactivateWorkspace` answers `500 auth.internal` too.
 - **Exports.** `AdminWorkspaceChange` is exported from `@bymax-one/nest-auth/admin` next to `AdminWorkspaceSummary`; the admin services are documented in this section and are not in a table of exports.
 
+### Reading the event log: `AuthEventsAdminService`
+
+`AuthEventsAdminService` reads the authentication event log of one tenant for a back office. It is registered with the admin module whatever the host binds; a read answers `501 auth.feature_not_configured` unless `events.enabled` is on and the host bound `BYMAX_AUTH_EVENT_REPOSITORY` with its `list` method. A dashboard actor reads its own tenant and a platform actor reads any tenant; the system caller is refused with `403 auth.forbidden`.
+
+- **`listEvents(params, actor)`** returns one page of `AuthEventView`, newest first. `tenantId`, `from` and `to` are required; `from` is inclusive and `to` exclusive, both ISO-8601 instants with a `Z` offset, and the window is at most `events.maxWindowMs`. `types`, `reasons`, `userId`, `email`, `ip`, `sessionFamily` and `plane` narrow the read; `limit` is at most `events.maxLimit` and defaults to `events.defaultLimit`. Every bound is refused with `400 auth.validation`, never clamped, and so is an own key that is not a parameter, an own symbol key, an own accessor, and a parameter the call only inherits.
+- **A caller paging keeps the same `from` and `to`.** The cursor is sealed to the tenant, the window and every filter, so a `to` that moves restarts the read at the first page; the store's cursor reaches the caller signed but readable, so it must carry nothing the caller may not see (no address, no email); `limit` may change between pages.
+- **Every read is audited, and the audit comes first.** The method records `auth.events.read` through `onAdminAction` before the store is asked, with the tenant, the window and the page size, and never a filter value. A host with no `onAdminAction` hook gets `503 auth.audit_unavailable`, and one whose hook throws gets `503 auth.audit_failed`; the store is not asked in either case.
+- **A view carries a network and a handle, never the address.** `ipMasked` is the address with its host part hidden (`198.51.100.x`) and `ipHandle` is a keyed hash of the address the store holds, so two events of one address share a handle. Under `events.storeIp: 'masked'` the store holds the network, so the handle groups by network, and every row stored without an address shares the handle of `unknown`. The `ip` filter is reduced to the stored form before the store sees it; `ip: 'unknown'` is `400`. A caller who may filter by `ip` can confirm a guessed address: under `storeIp: 'full'` the host part behind `ipMasked` is found by trying candidate addresses, and `storeIp: 'masked'` prevents it. After a host switches `storeIp`, rows written under the other mode do not match an `ip` filter.
+- **`email` is normalized as login does** (trimmed, lowercased). With `events.storeEmail: 'none'` the store holds no address, so the filter matches nothing.
+- **A row the store returns outside the tenant, the window or a filter is left out, counted in the audit record and logged as `AUTH_EVENTS_STORE_OUT_OF_SCOPE`, with no value.** A page can therefore hold fewer rows than `limit`. A store that answers a malformed page, fails, or does not answer within `events.timeoutMs` gives `503 auth.service_unavailable`.
+- **`describeConfig()`** reports, with one bounded probe of the store, whether the store is configured and reachable and every bound the reads enforce (`AuthEventsConfig`). The probe asks for one row and discards the answer unread.
+- **The audit hook sees tenant ids and counts, and the caller sees e-mail addresses in full.** The controller must not log the results.
+
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 
 `@bymax-one/nest-auth/rate-limit` tells a host's own limiter which routes this library already limits, and describes those limits for an administration screen.
@@ -3118,6 +3316,7 @@ Conditionally registered controllers (mfa, sessions, platform, invitations, oaut
 | POST   | `/platform/mfa/disable`        | `JwtPlatformGuard`                                       | Disable the admin's MFA, proving a fresh OTP                  |
 | POST   | `/platform/mfa/recovery-codes` | `JwtPlatformGuard`                                       | Replace the admin's recovery codes                            |
 | POST   | `/password/change`             | `JwtAuthGuard` + `UserStatusGuard`                       | Change the password, proving the current one                  |
+| POST   | `/password/set`                | `JwtAuthGuard` + `UserStatusGuard`                       | Create the first password of an account that has none         |
 | GET    | `/oauth/:provider`             | Public + `@SkipMfa()`                                    | Initiate OAuth authorization redirect                         |
 | GET    | `/oauth/:provider/callback`    | Public + `@SkipMfa()`                                    | Handle OAuth callback, exchange code, issue tokens            |
 | GET    | `/oauth/handoff`               | Public + `@SkipMfa()`                                    | Redeem a central-callback handoff code and sign in            |
@@ -3212,6 +3411,24 @@ it here to keep its session.
 | `POST /password/resend-otp`      | `{ email }`                                                                      |
 | `POST /password/reset-password`  | `{ email, newPassword }` **plus exactly one** of `token`, `otp`, `verifiedToken` |
 | `POST /password/change`          | `{ currentPassword, newPassword }` — optional `refreshToken`, see below          |
+| `POST /password/set`             | `{ newPassword }` — optional `refreshToken`, see below                           |
+
+**Create a password for an account that has none.** An account that signed up through a provider
+holds no password. `POST /password/set` gives it one: the caller holds a live session whose sign-in
+is recent, and the
+route answers `204`. The account view of every sign-in, refresh and `GET /me` carries
+`hasPassword`, so a client knows which form to show. An account that already has a password
+answers `409 auth.password_already_set` before the re-authentication is asked, and the stored hash
+is never replaced; changing one is `POST /password/change`. The write is a compare-and-set through
+the optional `IUserRepository.setPasswordIfAbsent({ id, tenantId, passwordHash })`, which stores
+the hash only while none is stored and answers whether it did. A host without the method answers
+`501 auth.feature_not_configured`; the conditional write is what keeps two concurrent calls from
+both storing a hash. Like a change, a
+set ends every other session of the account and keeps the caller's, then sends the
+password-changed notice and records the event. The notice goes out before a refused session sweep
+raises, on `POST /password/change` as well. The same account asks no current password to change its
+address: `POST /email/change` accepts a missing `currentPassword` for an account with no password
+and asks the recent sign-in instead.
 
 Three constraints are worth stating because they are not visible from the field names:
 
@@ -3396,7 +3613,7 @@ chosen at the throw site — `AuthException` takes no status argument. A client 
 |  `401` | `auth.invalid_credentials` · `auth.token_invalid` · `auth.refresh_token_invalid` · `auth.mfa_invalid_code` · `auth.mfa_temp_token_invalid` · `auth.otp_invalid` · `auth.oauth_failed` · `auth.platform_auth_required` · `auth.api_key_invalid` · `auth.token_expired` · `auth.token_revoked` · `auth.token_missing` · `auth.otp_expired` · `auth.otp_max_attempts`                                                                                                                                                                                                    |
 |  `403` | `auth.account_inactive` · `auth.account_suspended` · `auth.account_banned` · `auth.account_pending_deletion` · `auth.pending_approval` · `auth.email_not_verified` · `auth.mfa_required` · `auth.mfa_enrollment_required` · `auth.insufficient_role` · `auth.forbidden` · `auth.untrusted_origin` · `auth.reauthentication_required` · `auth.api_key_scope_insufficient` · `auth.invitation_email_mismatch` · `auth.registration_closed` · `auth.workspace_limit_reached` · `auth.insufficient_workspace_role` · `auth.workspace_suspended` · `auth.tenant_suspended` |
 |  `404` | `auth.session_not_found` · `auth.email_change_not_pending` · `auth.api_key_not_found` · `auth.workspace_not_found` · `auth.user_not_found` · `auth.tenant_not_found`                                                                                                                                                                                                                                                                                                                                                                                                  |
-|  `409` | `auth.email_already_exists` · `auth.mfa_already_enabled` · `auth.mfa_state_conflict` · `auth.oauth_email_mismatch` · `auth.last_owner` · `auth.already_member` · `auth.workspace_pending_deletion` · `auth.api_key_limit_reached` · `auth.last_admin` · `auth.account_state_conflict` · `auth.tenant_conflict` · `auth.workspace_status_conflict`                                                                                                                                                                                                                     |
+|  `409` | `auth.email_already_exists` · `auth.password_already_set` · `auth.mfa_already_enabled` · `auth.mfa_state_conflict` · `auth.oauth_email_mismatch` · `auth.last_owner` · `auth.already_member` · `auth.workspace_pending_deletion` · `auth.api_key_limit_reached` · `auth.last_admin` · `auth.account_state_conflict` · `auth.tenant_conflict` · `auth.workspace_status_conflict`                                                                                                                                                                                       |
 |  `429` | `auth.account_locked` · `auth.too_many_requests`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 |  `501` | `auth.feature_not_configured`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 |  `500` | `auth.internal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -3527,12 +3744,12 @@ Everything the server entry exports that the sections above do not describe. The
 Separate factories, so a frontend that does not use one ships none of it. Each takes the same
 configuration as `createAuthClient` (pass the same `authFetch` to share one refresh).
 
-| Factory                    | Calls                                                                                                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createMfaClient()`        | `setup({ password? })`, `verifyEnable(code)`, `disable(code)`, `regenerateRecoveryCodes(code)`                                                                                                                |
-| `createSessionsClient()`   | `list()`, `revoke(sessionHash)`, `revokeOthers(refreshToken?)`                                                                                                                                                |
-| `createAccountClient()`    | `requestEmailChange({ newEmail, currentPassword })`, `confirmEmailChange({ token })`, `getPendingEmailChange()`, `cancelEmailChange()`, `resendEmailChange()` → `{ pending }`, `deleteAccount({ password? })` |
-| `createInvitationClient()` | `invite({ email, role, tenantName? })`, `revoke({ email })`, `accept({ token, name, password })` → `AuthResult`                                                                                               |
+| Factory                    | Calls                                                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMfaClient()`        | `setup({ password? })`, `verifyEnable(code)`, `disable(code)`, `regenerateRecoveryCodes(code)`                                                                                                                                                                |
+| `createSessionsClient()`   | `list()`, `revoke(sessionHash)`, `revokeOthers(refreshToken?)`                                                                                                                                                                                                |
+| `createAccountClient()`    | `setPassword({ newPassword, refreshToken? })`, `requestEmailChange({ newEmail, currentPassword? })`, `confirmEmailChange({ token })`, `getPendingEmailChange()`, `cancelEmailChange()`, `resendEmailChange()` → `{ pending }`, `deleteAccount({ password? })` |
+| `createInvitationClient()` | `invite({ email, role, tenantName? })`, `revoke({ email })`, `accept({ token, name, password })` → `AuthResult`                                                                                                                                               |
 
 `createAuthClient()` also has `verifyEmail()`, `changePassword()`, `verifyResetOtp()`, `getWsTicket()`,
 `updateProfile(name)` and `oauthUrl(provider, { tenantId?, workspaceInvitation? })`, which builds the URL

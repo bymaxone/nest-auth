@@ -38,6 +38,70 @@ describe('createAccountClient', () => {
     ])
   })
 
+  it('requests an address change with no password for an account that has none', async () => {
+    const { client, sent } = build()
+    await client.requestEmailChange({ newEmail: 'new@example.test' })
+    expect(sent[0]?.body).toEqual({ newEmail: 'new@example.test' })
+  })
+
+  it('creates a password with the new password and the refresh token when one is given', async () => {
+    const { client, sent } = build()
+    await expect(
+      client.setPassword({ newPassword: 'gliding-walnut-forecast', refreshToken: 'refresh-1' })
+    ).resolves.toBeUndefined()
+    expect(sent).toEqual([
+      {
+        url: `${BASE}/auth/password/set`,
+        method: 'POST',
+        body: { newPassword: 'gliding-walnut-forecast', refreshToken: 'refresh-1' }
+      }
+    ])
+  })
+
+  it('sends no refresh token key when none is given', async () => {
+    const { client, sent } = build()
+    await client.setPassword({ newPassword: 'gliding-walnut-forecast' })
+    expect(sent[0]?.body).toEqual({ newPassword: 'gliding-walnut-forecast' })
+  })
+
+  it('rejects with the server error when the account already has a password', async () => {
+    const { client } = build(
+      () =>
+        new Response(
+          JSON.stringify({ error: { code: 'auth.password_already_set', message: 'set' } }),
+          { status: 409, headers: { 'content-type': 'application/json' } }
+        )
+    )
+    await expect(
+      client.setPassword({ newPassword: 'gliding-walnut-forecast' })
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'auth.password_already_set'
+    })
+  })
+
+  it('keeps the original 401, and the session, when the refresh behind it is unavailable', async () => {
+    const original = globalThis.fetch
+    const calls: string[] = []
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      return new Response(null, { status: String(input).includes('refresh') ? 503 : 401 })
+    })
+    const onSessionExpired = jest.fn()
+    try {
+      const client = createAccountClient({ baseUrl: BASE, onSessionExpired })
+
+      await expect(
+        client.setPassword({ newPassword: 'gliding-walnut-forecast' })
+      ).rejects.toMatchObject({ status: 401 })
+      expect(calls[0]).toBe(`${BASE}/auth/password/set`)
+      expect(calls.some((url) => url.includes('refresh'))).toBe(true)
+      expect(onSessionExpired).not.toHaveBeenCalled()
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
   it('confirms an address change with the token', async () => {
     const { client, sent } = build()
     await expect(client.confirmEmailChange({ token: 'a'.repeat(64) })).resolves.toBeUndefined()

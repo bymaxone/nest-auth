@@ -7,6 +7,7 @@
 
 import type { Logger } from '@nestjs/common'
 
+import { sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
@@ -18,7 +19,12 @@ import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import type { SessionService } from '../services/session.service'
 import { sendDetached } from './detached-send'
 import { sendWithLocale } from './email-locale'
-import { NO_REQUEST, type AccountEventClient } from './record-account-event'
+import {
+  NO_REQUEST,
+  recordAccountEvent,
+  recordAfterSweeps,
+  type AccountEventClient
+} from './record-account-event'
 import { revokeEverySession, revokeOtherSessions, type RevocationRow } from './session-revocation'
 import { checked, pinned } from './settle'
 
@@ -135,5 +141,62 @@ export async function sendPasswordChangedNotice(
     // NAMES the recipient it refused (`550 user@example.com: recipient rejected`) with no
     // quoted body involved, which makes it the likeliest exposure of the set.
     (err) => logDelivery(fx.logger, 'password_changed_notice', err)
+  )
+}
+
+/**
+ * The hash of the live session a presented refresh token stands for, or `undefined` when the
+ * request carried none. Refuses a token that names no live session of the account; a token that
+ * rotated away while the password was being verified stands for the session that replaced it.
+ */
+export async function resolveCurrentSession(
+  sessions: SessionService,
+  userId: string,
+  tenantId: string,
+  currentRefreshToken: string | undefined
+): Promise<string | undefined> {
+  if (currentRefreshToken === undefined || currentRefreshToken.length === 0) return undefined
+  return await pinned(
+    sessions.resolveLiveSession({ userId, tenantId, sessionHash: sha256(currentRefreshToken) })
+  )
+}
+
+/**
+ * What follows a stored password, for the change and the first set alike: every other session
+ * ends, the owner is told, and the event is stored.
+ *
+ * The notice and the event follow whatever the sweep does, and the sweep's own error is raised
+ * after them: the password did change, so the owner must hear it and the log must say so even when
+ * a session could not be ended. The rows follow the sweep and the notice, so a store that hangs or
+ * refuses never delays them.
+ */
+export async function afterPasswordWritten(
+  fx: PasswordEffects,
+  user: AuthUser,
+  keptHash: string | undefined,
+  client: AccountEventClient | undefined
+): Promise<void> {
+  await pinned(
+    recordAfterSweeps(
+      () =>
+        recordAccountEvent(
+          fx.events,
+          'password_changed',
+          { userId: user.id, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
+          client
+        ),
+      async (rows) => {
+        // The sweep bumps the epoch itself, which is what reaches the stateless access tokens that
+        // a session sweep alone leaves valid until they expire.
+        let refused: { error: unknown } | undefined
+        try {
+          rows.push(await pinned(endOtherSessions(fx, user.id, user.tenantId, keptHash, client)))
+        } catch (error: unknown) {
+          refused = { error }
+        }
+        await pinned(sendPasswordChangedNotice(fx, user))
+        if (refused) throw refused.error
+      }
+    )
   )
 }

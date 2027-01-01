@@ -39,6 +39,12 @@ export interface AuthUserClient {
   mfaEnabled: boolean
 
   /**
+   * Whether the account has a password of its own. An account created through a provider has none
+   * until it sets one, so a screen offers "create a password" instead of "change password".
+   */
+  hasPassword: boolean
+
+  /**
    * URL of the user's avatar image, when available.
    * Optional because not every consumer application stores avatars.
    */

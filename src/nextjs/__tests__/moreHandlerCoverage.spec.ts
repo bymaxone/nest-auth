@@ -73,9 +73,9 @@ describe('createLogoutHandler — factory validation', () => {
 })
 
 describe('createClientRefreshHandler — fetch throw path', () => {
-  // Fetch throw → 401. Complements the other cases by exercising the
+  // Fetch throw → 502. Complements the other cases by exercising the
   // catch branch of the handler.
-  it('returns 401 when fetch throws a network error', async () => {
+  it('returns 502 when fetch throws a network error', async () => {
     const fetchSpy = jest
       .spyOn(globalThis, 'fetch' as never)
       .mockRejectedValueOnce(new Error('ECONNRESET') as never) as jest.SpyInstance
@@ -87,7 +87,8 @@ describe('createClientRefreshHandler — fetch throw path', () => {
     })
 
     const response = await handler(request as never)
-    expect(response.status).toBe(401)
+    expect(response.status).toBe(502)
+    expect(await response.text()).toBe('')
     expect(response.headers.get('cache-control')).toMatch(/no-store/)
     fetchSpy.mockRestore()
   })

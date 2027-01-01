@@ -20,8 +20,45 @@ interface LockManagerLike {
   request: (
     name: string,
     options: { signal: AbortSignal },
-    callback: () => Promise<unknown>
+    callback: () => Promise<unknown> | unknown
   ) => Promise<unknown>
+  /** Absent in an engine that does not list locks; then no extra presentation is known. */
+  query?: () => Promise<{ held?: ReadonlyArray<{ name?: string }> }>
+}
+
+/** The held locks of the extra presentations of this endpoint, none when they cannot be listed. */
+async function listedHedges(locks: LockManagerLike, name: string): Promise<string[]> {
+  try {
+    const snapshot = await locks.query?.()
+    return (snapshot?.held ?? [])
+      .map((lock) => lock.name)
+      .filter((n): n is string => typeof n === 'string' && n.startsWith(`${name}:hedge:`))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * List the extra presentations of the endpoint that are in flight and wait until each has ended.
+ *
+ * The page script of `serializeTabRefresh` lets one waiting tab present the cookie a second time
+ * while it holds only a lock named `<main lock>:hedge:<id>`. A refresh sent now would rotate the
+ * token before that presentation arrives, which the server then reads as a replay of a rotated
+ * token. Only locks held at the moment of the query are waited on, and a lock is held only while
+ * its tab is open: when that tab closes with its request still in transit, the lock is released
+ * at once and nothing here can tell. An engine without `query`, a
+ * `query` that fails and a request the lock manager refuses all mean no extra presentation is
+ * known, so this never rejects.
+ */
+async function awaitExtraPresentations(
+  locks: LockManagerLike,
+  name: string,
+  signal: AbortSignal
+): Promise<void> {
+  const held = await listedHedges(locks, name)
+  await Promise.allSettled(
+    held.map(async (hedge) => locks.request(hedge, { signal }, () => undefined))
+  )
 }
 
 /**
@@ -56,14 +93,18 @@ export function refreshLockName(endpoint: string): string | undefined {
 }
 
 /**
- * Run a refresh while holding the lock of its endpoint.
+ * Run a refresh while holding the lock of its endpoint, after the extra presentations of the page
+ * script that its tabs hold a lock for. An extra presentation whose tab closed with its request in
+ * transit holds none, so the refresh can still rotate the token before that request arrives.
  *
  * @param endpoint - The refresh URL, which names the lock.
- * @param waitMs - How long to wait for the lock, `0` to wait without a bound. The refresh itself
- *   keeps its own timeout, which starts once the lock is held.
+ * @param waitMs - How long to wait for the lock and for the extra presentations of the page script
+ *   that are in flight when it is granted, listing them included, `0` to wait without a bound
+ *   (a listing that never settles then waits too). The refresh itself keeps
+ *   its own timeout, which starts once it is sent.
  * @param run - The refresh. Called directly when there is no lock to take, or when taking it fails
  *   for a reason other than the wait running out.
- * @param onExpired - What the call answers when the wait runs out before the lock is granted. It
+ * @param onExpired - What the call answers when the wait runs out before the refresh may be sent. It
  *   may throw. The refresh is not sent in that case: an unlocked one is the race this prevents.
  * @returns What `run` or `onExpired` produced. A rejection of `run` is passed on unchanged.
  */
@@ -80,9 +121,16 @@ export async function underRefreshLock<T>(
 
   const controller = new AbortController()
   const timer = waitMs > 0 ? setTimeout(() => controller.abort(), waitMs) : undefined
+  // Created before the request, so an abort between the grant and the callback is not missed.
+  const aborted = new Promise<void>((resolve) =>
+    controller.signal.addEventListener('abort', () => resolve())
+  )
   let granted = false
   try {
-    return (await locks.request(name, { signal: controller.signal }, () => {
+    return (await locks.request(name, { signal: controller.signal }, async () => {
+      await Promise.race([awaitExtraPresentations(locks, name, controller.signal), aborted])
+      // The bound ran out while the extra presentations were listed or waited on: nothing is sent.
+      if (controller.signal.aborted) throw new DOMException('The wait ran out.', 'AbortError')
       granted = true
       clearTimeout(timer)
       return run()

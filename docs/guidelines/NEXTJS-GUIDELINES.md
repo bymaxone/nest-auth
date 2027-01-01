@@ -833,7 +833,7 @@ The handler:
 2. Forwards all cookies to the NestJS backend `POST /auth/refresh`.
 3. Includes `Cookie`, `X-Tenant-Domain`, and `Content-Type` headers.
 4. **On success:** Redirects to the original destination with `Set-Cookie` headers from the backend, processed through `dedupeSetCookieHeaders()`.
-5. **On failure:** Redirects to `/auth/login?reason=expired` and explicitly clears all three auth cookies with their correct paths.
+5. **On refusal:** Redirects to `/auth/login?reason=expired` and explicitly clears all three auth cookies with their correct paths. When the upstream could not answer (a failed request, `429` or `5xx`) the cookies are kept: a destination carrying the retry counter is redirected to with the counter spent, any other goes to `/auth/login?reason=expired`.
 6. **Open redirect protection:** Validates that the `redirect` parameter starts with `/`, does not start with `//`, and after URL resolution the origin matches the request origin.
 
 ### 6.4 Client-Side Refresh

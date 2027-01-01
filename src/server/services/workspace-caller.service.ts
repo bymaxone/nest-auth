@@ -16,6 +16,7 @@ import type {
   IUserRepository,
   SafeAuthUser
 } from '../interfaces/user-repository.interface'
+import { passwordHashOrNull } from '../utils/has-password'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { ReauthenticationService } from './reauthentication.service'
@@ -63,7 +64,7 @@ export class WorkspaceCallerService {
       this.reauthentication.assertReauthenticated(
         'dashboard',
         user.id,
-        user.passwordHash,
+        passwordHashOrNull(user),
         password,
         caller.tenantId,
         caller.sid

@@ -101,6 +101,7 @@ describe('cancelling and resending a pending address change', () => {
       mockPasswordService as never,
       store as AuthRedisService,
       mockBruteForce as never,
+      { assertReauthenticated: jest.fn() } as never,
       hooksRefOf({ onEmailChangeLifecycle })
     )
   }

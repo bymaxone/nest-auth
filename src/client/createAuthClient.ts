@@ -30,6 +30,7 @@ import { capabilitiesCall, type CapabilitiesCall } from './capabilitiesCall'
 import { type AuthFetch, type AuthFetchConfig, createAuthFetch } from './createAuthFetch'
 import { dashboardCalls, type DashboardCalls } from './dashboardCalls'
 import { underRefreshLock } from './refreshLock'
+import { throwIfTransient } from './transientRefresh'
 
 /** The request timeout when the configuration gives none, and the wait for the refresh lock. */
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -540,10 +541,13 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
 function meCalls({ authFetch, url }: AuthTransport): Pick<AuthClient, 'getMe' | 'updateProfile'> {
   const me = (): string => url(AUTH_DASHBOARD_ROUTES.me)
   return {
-    getMe: async (init) =>
-      parseJsonOrThrow<AuthUserClient>(
-        await authFetch(me(), { method: 'GET', signal: init?.signal ?? null })
-      ),
+    // A 401 the wrapper left because the refresh could not answer is not the server's word on the
+    // session, so it surfaces as the refresh's failure and not as an expired session.
+    getMe: async (init): Promise<AuthUserClient> => {
+      const response = await authFetch(me(), { method: 'GET', signal: init?.signal ?? null })
+      throwIfTransient(response)
+      return parseJsonOrThrow<AuthUserClient>(response)
+    },
     updateProfile: async (name) =>
       parseJsonOrThrow<AuthUserClient>(
         await authFetch(me(), { method: 'PATCH', body: jsonBody({ name }) })

@@ -52,6 +52,7 @@ const EXPECTED_PASSWORD_ROUTES = {
   forgotPassword: 'password/forgot-password',
   resetPassword: 'password/reset-password',
   changePassword: 'password/change',
+  setPassword: 'password/set',
   verifyOtp: 'password/verify-otp',
   resendOtp: 'password/resend-otp'
 }
@@ -153,6 +154,7 @@ const EXPECTED_ROUTES = {
     forgotPassword: 'password/forgot-password',
     resetPassword: 'password/reset-password',
     changePassword: 'password/change',
+    setPassword: 'password/set',
     verifyOtp: 'password/verify-otp',
     resendOtp: 'password/resend-otp'
   },

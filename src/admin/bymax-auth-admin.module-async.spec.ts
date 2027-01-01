@@ -22,6 +22,7 @@ import { completeEmailProvider } from '../server/__tests__/complete-email-provid
 
 import { BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
 import { AuthAuditExportService } from './audit-export.service'
+import { AuthEventsAdminService } from './auth-events-admin.service'
 import { PlatformAdminService } from './platform-admin.service'
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -297,6 +298,7 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
       AuthAdminService,
       AuthAccountAdminService,
       AuthAuditExportService,
+      AuthEventsAdminService,
       PlatformAdminService,
       TenantAdminService,
       WorkspaceAdminService

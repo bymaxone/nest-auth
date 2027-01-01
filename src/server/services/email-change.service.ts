@@ -37,6 +37,7 @@ import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
+import { passwordHashOrNull } from '../utils/has-password'
 import { settleReproof } from '../utils/lockout-verdict'
 import { normalizeEmail } from '../utils/normalize-email'
 import { recordAccountEvent, recordAfter } from '../utils/record-account-event'
@@ -59,6 +60,7 @@ import {
   type EmailChangeContext
 } from './email-change-record'
 import { PasswordService } from './password.service'
+import { ReauthenticationService } from './reauthentication.service'
 import { TenantGateService } from './tenant-gate.service'
 
 /** How often a request reads the account index again after a concurrent request replaced it. */
@@ -103,6 +105,7 @@ export class EmailChangeService implements OnModuleInit {
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
+    @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
     @Inject(AuthHooksRef) @Optional() private readonly hooksRef?: AuthHooksRef,
     @Inject(AuthEventsRecorder)
     @Optional()
@@ -150,11 +153,15 @@ export class EmailChangeService implements OnModuleInit {
    * @param userId - The authenticated caller, from their own claims — never the body.
    * @param tenantId - The tenant that caller belongs to, from the same claims; scopes the
    *   account read, because a repository id is unique only within a tenant.
-   * @param dto - The new address and the current password.
+   * @param dto - The new address and, for an account with a password, the current password.
    * @param context - Request metadata for `onEmailChangeLifecycle`.
-   * @throws {@link AuthException} `INVALID_CREDENTIALS` when the account has no local password
-   *   or the submitted one is wrong — the same code a failed login returns, so a thief holding
-   *   an access token learns nothing they did not already know.
+   * @param sid - The caller's session id; an account with no password proves itself by the recent
+   *   real sign-in of that session.
+   * @throws {@link AuthException} `INVALID_CREDENTIALS` when the subject no longer exists, or the
+   *   account has a password and the submitted one is missing or wrong — the same code a failed
+   *   login returns, so a thief holding an access token learns nothing they did not already know.
+   * @throws {@link AuthException} `REAUTHENTICATION_REQUIRED` when the account has no password and
+   *   its session has no recent real sign-in.
    * @throws {@link AuthException} `EMAIL_ALREADY_EXISTS` when the address is the account's own
    *   or belongs to another account in the tenant.
    */
@@ -162,18 +169,16 @@ export class EmailChangeService implements OnModuleInit {
     userId: string,
     tenantId: string,
     dto: ChangeEmailDto,
-    context?: HookContext
+    context?: HookContext,
+    sid?: string
   ): Promise<void> {
     const newEmail = normalizeEmail(dto.newEmail)
 
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
-    // A verified token whose subject no longer exists, and an account with no local password,
-    // answer identically: the caller cannot prove a credential this account does not have.
-    if (!user?.passwordHash) {
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
-    }
+    if (!user) throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
 
-    await pinned(this.reproveCaller(userId, tenantId, user.passwordHash, dto.currentPassword))
+    const currentHash = passwordHashOrNull(user)
+    await pinned(this.proveCaller(user, currentHash, tenantId, dto.currentPassword, sid))
 
     await pinned(this.assertAddressIsFree(user, newEmail))
 
@@ -185,7 +190,7 @@ export class EmailChangeService implements OnModuleInit {
       // Binds the token to the password in force right now, exactly as a reset token is bound.
       // An attacker who plants a change request and waits loses it the moment the victim
       // changes their password — which is the first thing a victim does.
-      passwordFingerprint: sha256(user.passwordHash)
+      passwordFingerprint: currentHash === null ? '' : sha256(currentHash)
     }
     const stored = await pinned(
       this.storeOverPending(userId, user.tenantId, sha256(rawToken), record)
@@ -253,6 +258,36 @@ export class EmailChangeService implements OnModuleInit {
     })
 
     await pinned(this.notifyAndRecord(user, oldEmail, context.newEmail, request))
+  }
+
+  /**
+   * Proves the caller is the account holder: the password when the account has one, else the recent
+   * real sign-in of the caller's own session.
+   *
+   * A missing password is a wrong one: it pays the same KDF, counts the same failure and answers
+   * the same code, so the caller learns nothing from leaving it out.
+   */
+  private async proveCaller(
+    user: AuthUser,
+    currentHash: string | null,
+    tenantId: string,
+    currentPassword: string | undefined,
+    sid: string | undefined
+  ): Promise<void> {
+    if (currentHash !== null) {
+      await pinned(this.reproveCaller(user.id, tenantId, currentHash, currentPassword ?? ''))
+      return
+    }
+    await pinned(
+      this.reauthentication.assertReauthenticated(
+        'dashboard',
+        user.id,
+        null,
+        undefined,
+        tenantId,
+        sid
+      )
+    )
   }
 
   /**
@@ -657,10 +692,9 @@ export class EmailChangeService implements OnModuleInit {
   /**
    * Refuses a token whose binding no longer matches the account's password.
    *
-   * {@link requestChange} refuses an account with no password, so it never writes the empty
-   * string; one can still arrive from an older writer or another implementation, and it names an
-   * account that had no password. It is accepted while the account still has none and refused once
-   * it has one, as a token whose password changed. A record with no fingerprint, or a non-string
+   * {@link requestChange} writes the empty string for an account that had no password. It is
+   * accepted while the account still has none and refused once it has one, as a token whose
+   * password changed. A record with no fingerprint, or a non-string
    * one, cannot reach here: it fails {@link parseEmailChangeContext} and the token is refused before
    * this runs.
    *

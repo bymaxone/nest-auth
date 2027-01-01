@@ -14,7 +14,8 @@ import {
   IDENTITY_HEADERS_BASELINE,
   REASON_EXPIRED,
   REASON_PARAM,
-  REFRESH_ATTEMPT_PARAM
+  REFRESH_ATTEMPT_PARAM,
+  SPENT_REFRESH_ATTEMPTS
 } from './constants'
 
 /**
@@ -38,6 +39,29 @@ export function readRefreshAttemptCounter(request: NextRequest, maxAllowed: numb
   // boundary that `< 0` would leave in play.
   if (!Number.isFinite(parsed) || parsed <= -1) return 0
   return Math.min(parsed, maxAllowed)
+}
+
+/**
+ * `true` when the counter on the URL is the value the silent-refresh handler writes after a
+ * transient upstream failure.
+ *
+ * Read apart from {@link readRefreshAttemptCounter} because that function clamps to the
+ * configured maximum, and a maximum that is not a finite number (`Infinity`, `NaN`) is never
+ * reached by any counter. This check does not depend on the setting, so the loop it ends stays
+ * ended whatever `maxRefreshAttempts` is.
+ */
+export function isRefreshSpent(request: NextRequest): boolean {
+  const raw = request.nextUrl.searchParams.get(REFRESH_ATTEMPT_PARAM)
+  if (raw === null) return false
+  return Number.parseInt(raw, 10) >= SPENT_REFRESH_ATTEMPTS
+}
+
+/**
+ * `true` when the retry budget of this navigation is used up: the counter has reached
+ * `maxAllowed`, or it is spent (see {@link isRefreshSpent}).
+ */
+export function isRefreshExhausted(request: NextRequest, maxAllowed: number): boolean {
+  return readRefreshAttemptCounter(request, maxAllowed) >= maxAllowed || isRefreshSpent(request)
 }
 
 /** `true` when the current URL carries the `reason=expired` signal. */

@@ -40,7 +40,8 @@ export const MOCK_USER: AuthUserClient = {
   role: 'member',
   tenantId: 'tenant-1',
   status: 'active',
-  mfaEnabled: false
+  mfaEnabled: false,
+  hasPassword: true
 }
 
 /**
