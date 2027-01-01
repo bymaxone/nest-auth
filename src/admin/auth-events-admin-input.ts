@@ -15,7 +15,7 @@ import { MAX_SEALED_CURSOR } from './auth-events-admin-cursor'
 import { isMaskedAddress } from './auth-events-admin-masked'
 import { maskAddress } from './mask-address'
 
-/** The keys a read accepts. Any other key is refused, so a misspelled filter never widens a read. */
+/** The keys a read accepts. Any other own key is refused, so a misspelled filter never widens a read. */
 const KEYS: ReadonlySet<string> = new Set([
   'tenantId',
   'from',
@@ -189,8 +189,8 @@ function readSealedCursor(value: unknown): string | undefined {
  * @param raw - What the caller passed, including the tenant, which the service reads itself.
  * @param bounds - The read side of the `events` options.
  * @returns The query.
- * @throws {@link AuthException} `auth.validation` for a symbol key, a key that is not a parameter, an accessor
- *   (whether enumerable or not), a parameter the call only inherits, a value that is malformed or over its
+ * @throws {@link AuthException} `auth.validation` for an own symbol key, an own key that is not a parameter, an own
+ *   accessor (whether enumerable or not), a parameter the call only inherits, a value that is malformed or over its
  *   bound, a window that is empty or wider than `maxWindowMs`, or an `ip` of `unknown`.
  */
 export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuery {

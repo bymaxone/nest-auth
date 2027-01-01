@@ -43,10 +43,11 @@ function malformed(): AuthException {
 }
 
 /**
- * Every property of a call's input as a name and its value, each read once.
+ * Every own property of a call's input as a name and its value, each read once.
  *
- * Refused: a symbol key, a name not in `names`, an accessor (enumerable or not), and a name in `names`
- * that the input only inherits, since an inherited filter would be dropped and widen the read.
+ * Refused: an own symbol key, an own name not in `names`, an own accessor (enumerable or not), and a name
+ * in `names` that the input only inherits, since an inherited filter would be dropped and widen the read.
+ * An inherited name that is not in `names` is ignored, so a class may keep helper getters on its prototype.
  *
  * @param input - What the caller passed.
  * @param names - The names the call takes.
