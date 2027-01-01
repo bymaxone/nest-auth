@@ -107,7 +107,8 @@ export interface ListAuthEventsInput {
  */
 export interface ListAuthEventsAcrossTenantsInput extends Omit<ListAuthEventsInput, 'tenantId'> {
   /**
-   * Only these tenants: one to 50 distinct ids of 1 to 128 characters. Absent means every tenant and the platform plane.
+   * Only these tenants: one to 50 distinct ids of 1 to 128 characters. Absent, or `undefined`, means every tenant and the
+   * platform plane, so a host that derives the list from its own data must refuse when that list is missing.
    * A read that names tenants never returns an event of another one.
    */
   tenantIds?: readonly string[]

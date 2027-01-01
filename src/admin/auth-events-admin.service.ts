@@ -1,6 +1,6 @@
 /**
- * @fileoverview The read side of the authentication event log for an operator console: the events of one tenant, newest
- * first, through the host's event repository.
+ * @fileoverview The read side of the authentication event log for an operator console: the events of one tenant or, for a
+ * platform actor, of several, newest first, through the host's event repository.
  *
  * It registers no controller and no guard. Every read takes the caller as an actor from the host's own verified token, is
  * audited through `onAdminAction` before the store is asked, and returns no address: the view carries the network of the
@@ -246,7 +246,7 @@ export class AuthEventsAdminService {
     return {
       ...query.filter,
       ...(scope.kind === 'tenant' ? { tenantId: scope.tenantId } : {}),
-      ...(scope.kind === 'tenants' ? { tenantIds: scope.tenantIds } : {}),
+      ...(scope.kind === 'tenants' ? { tenantIds: [...scope.tenantIds] } : {}),
       limit: query.limit,
       ...(cursor === undefined ? {} : { cursor })
     }

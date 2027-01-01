@@ -163,6 +163,37 @@ describe('AuthEventsAdminService.listEventsAcrossTenants', () => {
     expect(page.items.map((item) => item.id)).toEqual(['e2'])
   })
 
+  it('reads every tenant when `tenantIds` is an own `undefined`, like an absent key', async () => {
+    const r = rig({ items: [record(1), record(2, { tenantId: '' })] })
+    const page = await r.service.listEventsAcrossTenants(
+      { ...WINDOW_ONLY, tenantIds: undefined } as never,
+      PLATFORM
+    )
+    expect(r.calls[0]).not.toHaveProperty('tenantIds')
+    expect(page.items.map((item) => item.id)).toEqual(['e1', 'e2'])
+  })
+
+  // Scenario: a store that edits the tenant list it was handed, then answers rows of tenants that were not named.
+  // Expected: those rows are left out, and the cursor still opens for the tenants the caller named.
+  it('keeps the tenants it checks and seals apart from the list the store was handed', async () => {
+    const r = rig({ nextCursor: 'store-1' })
+    r.answer.value = async () => {
+      ;(r.calls[0]?.tenantIds as string[]).push('', 't9')
+      return {
+        items: [record(1, { tenantId: '' }), record(2, { tenantId: 't9' })],
+        nextCursor: 'store-1'
+      }
+    }
+    const one = await r.service.listEventsAcrossTenants(ACROSS, PLATFORM)
+    expect(one.items).toHaveLength(0)
+    r.answer.value = { items: [], nextCursor: null }
+    await r.service.listEventsAcrossTenants(
+      { ...ACROSS, cursor: one.nextCursor as string },
+      PLATFORM
+    )
+    expect(r.calls[1]?.cursor).toBe('store-1')
+  })
+
   it('keeps at most `limit` rows and counts the rest as dropped', async () => {
     const r = rig({ items: [record(1), record(2), record(3)] })
     const page = await r.service.listEventsAcrossTenants({ ...ACROSS, limit: 2 }, PLATFORM)
