@@ -30,7 +30,8 @@ describe('AuthEventsAdminService.describeConfig', () => {
       maxLimit: 80,
       defaultLimit: 20,
       timeoutMs: 1234,
-      retentionDays: 90
+      retentionDays: 90,
+      maxExportRows: 10_000
     })
     expect(Object.keys(config.reasons)).toEqual(Object.keys(AUTH_EVENT_VOCABULARY))
     expect(config.reasons.login_failed).toEqual([...AUTH_EVENT_VOCABULARY.login_failed])

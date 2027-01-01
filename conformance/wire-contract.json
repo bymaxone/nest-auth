@@ -2530,5 +2530,119 @@
         ]
       }
     ]
+  },
+  "authEvents": {
+    "$comment": [
+      "The closed vocabulary of the authentication event log: each event type and the reasons it may carry. A reason outside the list of its type is stored as null by the recorder, so `null` is always a valid reason, and a type with no reasons only ever carries `null`.",
+      "`nullReason` says which: `only` for a type with no reasons, `allowed` for a type with reasons. `vias` are the values of a record's `via`, or null. The table is the constants the library reads, and a backend that stores or filters the log must accept exactly these."
+    ],
+    "types": {
+      "login": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "login_failed": {
+        "reasons": [
+          "invalid_credentials",
+          "account_blocked",
+          "email_not_verified",
+          "locked_out"
+        ],
+        "nullReason": "allowed"
+      },
+      "logout": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "register": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "lockout": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "refresh_token_reuse": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "mfa_challenge_failed": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "mfa_enabled": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "mfa_disabled": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "mfa_reset": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "password_changed": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "password_reset": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "email_verified": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "email_changed": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "sessions_revoked": {
+        "reasons": [
+          "logout",
+          "session_revoked",
+          "other_sessions_revoked",
+          "all_sessions_revoked",
+          "account_unavailable",
+          "password_changed",
+          "password_reset",
+          "mfa_enabled",
+          "mfa_disabled",
+          "session_evicted",
+          "refresh_reuse",
+          "account_deleted"
+        ],
+        "nullReason": "allowed"
+      },
+      "oauth_login": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "account_deleted": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "account_deletion_scheduled": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "account_deletion_cancelled": {
+        "reasons": [],
+        "nullReason": "only"
+      },
+      "unlock": {
+        "reasons": [],
+        "nullReason": "only"
+      }
+    },
+    "vias": [
+      "password",
+      "oauth",
+      "mfa",
+      "invitation",
+      "id_token",
+      "admin"
+    ]
   }
 }

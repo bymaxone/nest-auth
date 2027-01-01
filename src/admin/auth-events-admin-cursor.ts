@@ -13,8 +13,11 @@ import { timingSafeEqual } from 'node:crypto'
 import { hmacSha256 } from '@bymax-one/nest-auth'
 import type { AuthEventsFilter } from '@bymax-one/nest-auth'
 
-/** Which events a read covers. */
-export type EventScope = { readonly kind: 'tenant'; readonly tenantId: string }
+/** Which events a read covers: one tenant, a list of tenants, or every tenant and the platform plane. */
+export type EventScope =
+  | { readonly kind: 'tenant'; readonly tenantId: string }
+  | { readonly kind: 'tenants'; readonly tenantIds: readonly string[] }
+  | { readonly kind: 'all' }
 
 /** The form version, so a later change of what is sealed makes an earlier cursor restart at the first page. */
 const VERSION = 1
@@ -41,6 +44,18 @@ export const MAX_SEALED_CURSOR = Math.ceil(
 
 const DIGEST = /^[0-9a-f]{64}$/
 
+/** The scope as structured data, its tenants sorted so the order the caller named them in does not matter. */
+function canonicalScope(scope: EventScope): object {
+  switch (scope.kind) {
+    case 'tenant':
+      return { kind: scope.kind, tenantId: scope.tenantId }
+    case 'tenants':
+      return { kind: scope.kind, tenantIds: [...scope.tenantIds].sort() }
+    case 'all':
+      return { kind: scope.kind }
+  }
+}
+
 /** What the seal covers, as structured data: a field's content never moves the boundary of another. */
 function canonical(
   scope: EventScope,
@@ -52,7 +67,7 @@ function canonical(
   return JSON.stringify({
     domain: DOMAIN,
     version: VERSION,
-    scope: { kind: scope.kind, tenantId: scope.tenantId },
+    scope: canonicalScope(scope),
     window: [fromMs, toMs],
     types: filter.types === undefined ? null : [...filter.types].sort(),
     reasons: filter.reasons === undefined ? null : [...filter.reasons].sort(),

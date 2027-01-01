@@ -689,6 +689,11 @@ export interface IAuthHooks {
    * library's own records of it cleared and the repository row gone. The place to erase what the
    * host keeps about the account elsewhere.
    *
+   * The authentication event log is not among the records cleared: the account's events keep its
+   * `userId` and whatever address and email `events.storeIp` and `events.storeEmail` stored. `purge`
+   * selects by tenant and age, never by user, so a host that must erase or anonymise one account's
+   * events does it in its own event store, and this hook is the place to start it.
+   *
    * Not awaited, and never rolls the deletion back: by the time it runs the identity no longer
    * exists, so a throw or a rejection is logged as `AUTH_HOOK_FAILED` and the caller is still
    * answered as deleted. A host that must not lose this step records the snapshot durably before

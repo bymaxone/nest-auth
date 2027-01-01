@@ -34,11 +34,14 @@ function call(
 }
 
 describe('locked page — what the route answers', () => {
-  const on = createSilentRefreshHandler({
-    ...BASE,
-    serializeTabRefresh: { graceWindowSeconds: 30 }
+  // Built in a hook, not in the describe body: a handler that throws on construction must fail
+  // the tests that use it rather than the collection of the whole file.
+  let on: ReturnType<typeof createSilentRefreshHandler>
+  let off: ReturnType<typeof createSilentRefreshHandler>
+  beforeAll(() => {
+    on = createSilentRefreshHandler({ ...BASE, serializeTabRefresh: { graceWindowSeconds: 30 } })
+    off = createSilentRefreshHandler({ ...BASE })
   })
-  const off = createSilentRefreshHandler({ ...BASE })
 
   it('answers every request with the plain redirect when the option is off', async () => {
     const res = await call(off, '?redirect=/dashboard&script=refresh-lock&plain=1')

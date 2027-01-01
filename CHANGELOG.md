@@ -51,6 +51,27 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `off`. The conformance file `wire-contract.json` lists `tenants` among the members; its `schemaVersion` and `version` do not
   change. **Apply to a derived backend:** a client that compares the whole capabilities object, or pins its ETag, sees a new
   member and a new digest.
+- `AuthEventsAdminService.exportEvents` walks the authentication event log of one tenant, or of the platform plane for a platform
+  actor, newest first, as an async iterable that pages the store itself up to `events.maxExportRows`. An abort of its `signal`
+  throws the signal's reason at the next pull, where the audit closes `failed`; a `break` after the abort closes it `succeeded`
+  with `completed: false`, and a signal already aborted at the first pull records nothing. `purgeEvents` and `purgeEventsAcrossTenants` delete up to `limit`
+  (1 to 10,000) events older than `before` for a platform actor and report `deleted` and `isComplete`; a store failure answers
+  `503` with the outcome unknown and is never retried. Each is audited (`auth.events.exported`, `auth.events.purged`) before the
+  store is asked. The port now states that `purge` deletes as many as `limit` allows. **Apply to a derived backend:** a store that
+  caps a purge batch under `limit` of its own must stop doing so, or a purge reports itself complete too early.
+- `AuthEventsAdminService` counts the authentication events: `countByReason` and `countByIp`, and `countByReasonAcrossTenants` and
+  `countByIpAcrossTenants` for a platform actor. `countByIp` shows the busiest addresses as a network and a keyed handle, never the
+  address, asks the store for one more than `topN` (1 to 50) and reports `isComplete`; `distinctAccounts` counts an account as its
+  plane, tenant and user id together, never a bare user id. Each call is audited as `auth.events.read`
+  before the store is asked. `describeConfig` also reports `maxExportRows`. **Apply to a derived backend:** nothing is required; a
+  store passes `runAuthEventPortConformance` to be sure of the order, the empty answer and the account count of `countByIp`.
+- `AuthEventsAdminService.listEventsAcrossTenants` on the admin entry point: a platform actor reads the event log of up to 50
+  tenants, or of every tenant and the platform plane, newest first. Each view also carries the `tenantId` of its row (the empty
+  string for the platform plane). A dashboard actor and the system caller are refused with `403` before the store is asked. The
+  cursor is sealed to the kind of read and the tenants it named, and the audit record carries the scope and a tenant count, never a
+  tenant id. New types: `AuthEventViewAcrossTenants` and `ListAuthEventsAcrossTenantsInput`; `AuthEventsPage` is generic over its
+  view.
+  **Apply to a derived backend:** nothing is required.
 
 ### Changed
 
@@ -110,6 +131,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - `@bymax-one/nest-auth/testing` gains a conformance kit for the authentication event port: `runAuthEventPortConformance`, `authEventPortConformanceCases`, `authEventConformanceCaseNames`, `AuthEventCaseSkipped`, the `AuthEvent*` option, report, case and adapter types, and `createInMemoryAuthEventStore`, a reference store to compare against (for tests, not for production). A host that writes its own `IAuthEventRepository` passes `{ repository, reset? }` and runs the cases with any test runner; `reset` is needed only by the case that purges across every tenant, and `requireAll` turns that skip into a failure.
   **Apply to a derived backend:** nothing is required until the host runs the kit, and then its store has to keep every rule the port states. `append` stores each field as given (a null stays null, `''` is the platform tenant, an address keeps its case, a user agent is not cut) and copies the record; appends that overlap are all kept. A read is scoped by one tenant, by up to 50 tenant ids, by the platform plane or by none, and `email` and `ip` are compared exactly. `from` is inclusive, `to` is exclusive and an instant keeps its milliseconds. Pages come newest first, rows that share an instant keep one order, the cursor is opaque, never empty and at most 1,024 characters, it survives an `append` or a `purge` between pages, and the last page has none. `purge` deletes the rows strictly before `before` (all tenants when `tenantId` is absent, the platform's rows for `''`), at most `limit`, and answers how many it deleted; the counts then agree with the reads. `countByReason` has one row per type and reason (a null reason stays null) and `countByIp` one row per stored address, busiest first, cut at `topN`, with the accounts of that address counted once (an account is its plane, tenant and user id together, so one id in two tenants is two accounts) and an event with no account counted for none; both are exact beyond a page. The kit runs against a test database: it writes events dated 2001 to 2019, so a store that expires rows with a TTL, or that drops or refuses old partitions on `at`, loses them; its `purge.platform-scope` case deletes every platform event dated before its day, and `reset` empties the database.
+- The wire contract gains an `authEvents` section: the event types of the authentication event log, the reasons each one may carry, whether a type only ever carries a null reason (`nullReason`), and the values of `via`. **Apply to a derived backend:** a backend that stores or filters the log accepts exactly these types and reasons; the library stores a reason outside the list of its type as null.
 - The authentication event port, session revocations: the module now records `sessions_revoked`, one
   row for each revocation `onSessionsRevoked` is told of, on the dashboard and the platform plane, with the same
   options and `events.types` as the earlier types. The row carries the reason and the session family where the

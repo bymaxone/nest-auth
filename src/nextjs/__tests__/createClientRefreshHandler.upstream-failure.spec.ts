@@ -10,7 +10,12 @@ import { createClientRefreshHandler } from '..'
 import { stubOf } from '../../server/__tests__/stub-of'
 import { makeMockRequest } from './_testHelpers'
 
-const handler = createClientRefreshHandler({ apiBase: 'https://api.example.com' })
+// Built in a hook, not when the module loads: a handler that throws on construction must fail the
+// tests that use it rather than the collection of the whole file.
+let handler: ReturnType<typeof createClientRefreshHandler>
+beforeAll(() => {
+  handler = createClientRefreshHandler({ apiBase: 'https://api.example.com' })
+})
 
 /** An upstream answer that carries a body AND a cookie, so a handler that leaks either shows. */
 const upstream = (status: number, headers: Record<string, string> = {}): Response => {

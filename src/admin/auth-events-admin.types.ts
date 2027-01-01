@@ -45,10 +45,19 @@ export interface AuthEventView {
   via: AuthEventVia | null
 }
 
+/**
+ * One event of a read across tenants: the view of {@link AuthEventView} and the tenant the event belongs to. A platform
+ * plane event belongs to no tenant and carries the empty string.
+ */
+export interface AuthEventViewAcrossTenants extends AuthEventView {
+  /** The tenant the event belongs to; the empty string for the platform plane. */
+  tenantId: string
+}
+
 /** One page of events, newest first. */
-export interface AuthEventsPage {
+export interface AuthEventsPage<View extends AuthEventView = AuthEventView> {
   /** The events of the page. A store row outside what was asked is left out, so a page can hold fewer than `limit` rows. */
-  items: AuthEventView[]
+  items: View[]
   /** The cursor of the next page, or `null` after the last one. */
   nextCursor: string | null
 }
@@ -92,6 +101,99 @@ export interface ListAuthEventsInput {
   limit?: number
 }
 
+/**
+ * The parameters of a read across tenants: those of {@link ListAuthEventsInput} with a list of tenants in place of one.
+ * Only a platform actor may make it.
+ */
+export interface ListAuthEventsAcrossTenantsInput extends Omit<ListAuthEventsInput, 'tenantId'> {
+  /**
+   * Only these tenants: one to 50 distinct ids of 1 to 128 characters. Absent, or `undefined`, means every tenant and the
+   * platform plane, so a host that derives the list from its own data must refuse when that list is missing.
+   * A read that names tenants never returns an event of another one.
+   */
+  tenantIds?: readonly string[]
+}
+
+/**
+ * The parameters of a count of one tenant's events. The window is bound as in {@link ListAuthEventsInput}.
+ */
+export interface CountAuthEventsInput {
+  /**
+   * The tenant to count. A dashboard actor may count only their own. `''` is the platform plane, which no tenant owns, and
+   * only a platform actor may count it.
+   */
+  tenantId: string
+  /** The first instant, inclusive: an ISO-8601 string with a `Z` offset. */
+  from: string
+  /** The last instant, exclusive. `to - from` is at most `maxWindowMs`, and `from` is before `to`. */
+  to: string
+  /** Only these types: at most one of each, from the vocabulary. */
+  types?: readonly AuthEventType[]
+}
+
+/** The parameters of a count across tenants: those of {@link CountAuthEventsInput} with a list of tenants. */
+export interface CountAuthEventsAcrossTenantsInput extends Omit<CountAuthEventsInput, 'tenantId'> {
+  /** Only these tenants: one to 50 distinct ids. Absent means every tenant and the platform plane. */
+  tenantIds?: readonly string[]
+}
+
+/**
+ * The parameters of a count of addresses. `types` defaults to `login_failed` and `lockout`, among the types the host
+ * records.
+ */
+export interface CountAuthEventsByIpInput extends CountAuthEventsInput {
+  /** How many addresses to show: 1 to 50; absent means 10. */
+  topN?: number
+}
+
+/** The parameters of a count of addresses across tenants. */
+export interface CountAuthEventsByIpAcrossTenantsInput extends CountAuthEventsAcrossTenantsInput {
+  /** How many addresses to show: 1 to 50; absent means 10. */
+  topN?: number
+}
+
+/** One row of a count by reason. */
+export interface AuthEventReasonCountView {
+  /** The type of the events counted. */
+  type: AuthEventType
+  /** Their reason, or `null` for a type that carries none. */
+  reason: string | null
+  /** How many events. */
+  count: number
+}
+
+/** A count by reason. */
+export interface AuthEventReasonCounts {
+  /** One row for each type and reason that has events, in the order the store answered. */
+  items: AuthEventReasonCountView[]
+}
+
+/**
+ * One row of a count by address. The address is never returned: `ipMasked` names the network and `ipHandle` tells two
+ * addresses that mask alike apart.
+ */
+export interface AuthEventIpCountView {
+  /** The network of the address, as in {@link AuthEventView.ipMasked}. */
+  ipMasked: string
+  /** A stable, non-reversible handle of the address the store holds, as in {@link AuthEventView.ipHandle}. */
+  ipHandle: string
+  /** How many events the address has. */
+  count: number
+  /**
+   * How many distinct accounts those events name. An account is its plane, tenant and user id together, never a bare
+   * user id: the same id in two tenants, or on two planes, is two accounts.
+   */
+  distinctAccounts: number
+}
+
+/** A count by address. */
+export interface AuthEventIpCounts {
+  /** The busiest addresses first, at most `topN`. */
+  items: AuthEventIpCountView[]
+  /** `false` when the store held more addresses than `topN`, so the list is a cut of the whole. */
+  isComplete: boolean
+}
+
 /** What {@link AuthEventsAdminService.describeConfig} reports. */
 export interface AuthEventsConfig {
   /** An event repository is bound and `events.enabled` is on. */
@@ -112,4 +214,52 @@ export interface AuthEventsConfig {
   timeoutMs: number
   /** How long the host keeps events, in days. Declared by the host and not enforced by the library. */
   retentionDays: number
+  /** The most rows one export returns. */
+  maxExportRows: number
+}
+
+/** The parameters of a purge of one tenant's events. */
+export interface PurgeAuthEventsInput {
+  /** The tenant to purge; `''` is the platform plane, which no tenant owns. */
+  tenantId: string
+  /** An ISO-8601 instant, not in the future: the events older than it are deleted. */
+  before: string
+  /** The most events to delete: 1 to 10,000. Call again for the rest. */
+  limit: number
+}
+
+/** The parameters of a purge across every tenant and the platform plane. */
+export interface PurgeAuthEventsAcrossTenantsInput {
+  /** An ISO-8601 instant, not in the future: the events older than it are deleted. */
+  before: string
+  /** The most events to delete: 1 to 10,000. Call again for the rest. */
+  limit: number
+}
+
+/** What a purge did. */
+export interface PurgeAuthEventsResult {
+  /** How many events were deleted. */
+  deleted: number
+  /**
+   * `true` when fewer than `limit` went, so no event older than `before` remains in the scope. This follows from the port's
+   * rule that `purge` deletes as many as `limit` allows; a store that stops short of it breaks the reading.
+   */
+  isComplete: boolean
+}
+
+/**
+ * The parameters of an export of one tenant's events: those of {@link ListAuthEventsInput} without a page, since an export
+ * owns its paging, and a signal that ends it.
+ */
+export interface ExportAuthEventsInput extends Omit<ListAuthEventsInput, 'cursor' | 'limit'> {
+  /** Ends the export when aborted: the iterator then throws the signal's reason, and the audit trail records it as failed. */
+  signal?: AbortSignal
+}
+
+/** What an export returns once it has yielded its last row. */
+export interface AuthEventsExportResult {
+  /** How many rows were yielded. */
+  rows: number
+  /** Whether more events matched than `events.maxExportRows` allowed. */
+  truncated: boolean
 }

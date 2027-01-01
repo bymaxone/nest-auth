@@ -15,9 +15,11 @@ import { MAX_SEALED_CURSOR } from './auth-events-admin-cursor'
 import { isMaskedAddress } from './auth-events-admin-masked'
 import { maskAddress } from './mask-address'
 
-/** The keys a read accepts. Any other own key is refused, so a misspelled filter never widens a read. */
-const KEYS: ReadonlySet<string> = new Set([
-  'tenantId',
+/** The most tenants one read across tenants names. */
+const MAX_TENANT_IDS = 50
+
+/** The keys both kinds of read accept. Any other own key is refused, so a misspelled filter never widens a read. */
+const SHARED_KEYS: readonly string[] = [
   'from',
   'to',
   'types',
@@ -29,10 +31,19 @@ const KEYS: ReadonlySet<string> = new Set([
   'plane',
   'cursor',
   'limit'
-])
+]
+
+/** The keys of a read of one tenant. */
+export const TENANT_KEYS: ReadonlySet<string> = new Set([...SHARED_KEYS, 'tenantId'])
+
+/** The keys of a read across tenants: a list of tenants, never one. */
+const ACROSS_KEYS: ReadonlySet<string> = new Set([...SHARED_KEYS, 'tenantIds'])
 
 /** An instant with a `Z` offset and at most millisecond precision, in groups: year to second, then the fraction. */
 const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/
+
+/** A tenant id: one to 128 characters, none a control character or an unpaired surrogate, as the authentication routes accept. */
+const TENANT_TEXT = /^[^\p{Cc}\p{Cs}]{1,128}$/u
 
 /** An email filter: no control character, one to 254 characters, as in RFC 5321. */
 const EMAIL_TEXT = /^[^\p{Cc}\p{Cs}]{1,254}$/u
@@ -58,6 +69,8 @@ export interface EventQuery {
   toMs: number
   /** The tenant the caller named, for the service to check against the actor; `undefined` when it is not a string. */
   tenantId: string | undefined
+  /** The tenants a read across tenants named; `undefined` when it named none. */
+  tenantIds: string[] | undefined
 }
 
 /**
@@ -105,8 +118,17 @@ function distinct<T extends string>(value: unknown, max: number, accept: (item: 
   return out
 }
 
+/** The tenants a read across tenants names: one to 50 distinct ids, or absent for every tenant. */
+export function readTenantIds(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined
+  return distinct(value, MAX_TENANT_IDS, (item) => {
+    if (!TENANT_TEXT.test(item)) throw invalid()
+    return item
+  })
+}
+
 /** The types of a read, from the vocabulary. */
-function readTypes(value: unknown): AuthEventType[] {
+export function readTypes(value: unknown): AuthEventType[] {
   return distinct(value, AUTH_EVENT_TYPES.length, (item) => {
     if (!AUTH_EVENT_TYPES.includes(item as AuthEventType)) throw invalid()
     return item as AuthEventType
@@ -166,9 +188,9 @@ function readLimit(value: unknown, bounds: EventReadBounds): number {
 }
 
 /** The window of a read, as instants. */
-function readWindow(
+export function readWindow(
   read: ReadonlyMap<string, unknown>,
-  bounds: EventReadBounds
+  bounds: Pick<EventReadBounds, 'maxWindowMs'>
 ): { fromMs: number; toMs: number } {
   const fromMs = readInstant(read.get('from'))
   const toMs = readInstant(read.get('to'))
@@ -188,14 +210,16 @@ function readSealedCursor(value: unknown): string | undefined {
  *
  * @param raw - What the caller passed, including the tenant, which the service reads itself.
  * @param bounds - The read side of the `events` options.
+ * @param across - Whether the read spans tenants: it then takes `tenantIds` and refuses `tenantId`.
  * @returns The query.
  * @throws {@link AuthException} `auth.validation` for an own symbol key, an own key that is not a parameter, an own
  *   accessor (whether enumerable or not), a parameter the call only inherits, a value that is malformed or over its
- *   bound, a window that is empty or wider than `maxWindowMs`, or an `ip` of `unknown`.
+ *   bound, a window that is empty or wider than `maxWindowMs`, an `ip` of `unknown`, or a list of tenants that is
+ *   empty, longer than 50, repeats a tenant or holds a malformed id.
  */
-export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuery {
+export function readEventQuery(raw: unknown, bounds: EventReadBounds, across = false): EventQuery {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw invalid()
-  const read = entries(raw, KEYS)
+  const read = entries(raw, across ? ACROSS_KEYS : TENANT_KEYS)
   const { fromMs, toMs } = readWindow(read, bounds)
   const types = read.get('types')
   const parsedTypes = types === undefined ? undefined : readTypes(types)
@@ -207,6 +231,7 @@ export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuer
   const plane = read.get('plane')
   const cursor = readSealedCursor(read.get('cursor'))
   const tenantId = read.get('tenantId')
+  const tenantIds = across ? readTenantIds(read.get('tenantIds')) : undefined
   return {
     filter: {
       from: new Date(fromMs).toISOString(),
@@ -223,6 +248,7 @@ export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuer
     ...(cursor === undefined ? {} : { cursor }),
     fromMs,
     toMs,
-    tenantId: typeof tenantId === 'string' ? tenantId : undefined
+    tenantId: typeof tenantId === 'string' ? tenantId : undefined,
+    tenantIds
   }
 }

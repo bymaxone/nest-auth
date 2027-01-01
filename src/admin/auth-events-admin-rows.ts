@@ -22,15 +22,15 @@ import type { EventScope } from './auth-events-admin-cursor'
 import { normalizeEmailFilter } from './auth-events-admin-input'
 import type { EventQuery } from './auth-events-admin-input'
 import { networkOf } from './auth-events-admin-masked'
-import type { AuthEventView } from './auth-events-admin.types'
+import type { AuthEventView, AuthEventViewAcrossTenants } from './auth-events-admin.types'
 
 /** The domain of the address handle, so it can never equal another HMAC the library computes under the same key. */
 const IP_DOMAIN = 'auth-event-ip:'
 
 /** What a read keeps of the store's answer. */
-export interface ProjectedPage {
+export interface ProjectedPage<View extends AuthEventView = AuthEventView> {
   /** The rows inside the scope and the filters, at most `limit`. */
-  items: AuthEventView[]
+  items: View[]
   /** The rows left out: outside the scope or the filters, malformed, or beyond `limit`. */
   dropped: number
   /** The store's cursor, or `null` after the last page. */
@@ -55,7 +55,7 @@ function instant(value: unknown): number {
 }
 
 /** Whether the reason is null or belongs to the closed vocabulary of the row's type. */
-function reasonInVocabulary(row: Row): boolean {
+export function reasonInVocabulary(row: Row): boolean {
   if (row.reason === null) return true
   const allowed: readonly string[] = AUTH_EVENT_VOCABULARY[row.type as AuthEventType]
   return typeof row.reason === 'string' && allowed.includes(row.reason)
@@ -65,6 +65,7 @@ function reasonInVocabulary(row: Row): boolean {
 function wellFormed(row: Row): boolean {
   return (
     typeof row.id === 'string' &&
+    typeof row.tenantId === 'string' &&
     !Number.isNaN(instant(row.at)) &&
     AUTH_EVENT_TYPES.includes(row.type as AuthEventType) &&
     (row.plane === 'dashboard' || row.plane === 'platform') &&
@@ -78,9 +79,16 @@ function wellFormed(row: Row): boolean {
   )
 }
 
-/** Whether a row is in the scope of the read. */
+/** Whether a row is in the scope of the read. A row of a read across every tenant is in scope whatever its tenant. */
 function inScope(row: Row, scope: EventScope): boolean {
-  return row.tenantId === scope.tenantId
+  switch (scope.kind) {
+    case 'tenant':
+      return row.tenantId === scope.tenantId
+    case 'tenants':
+      return scope.tenantIds.includes(row.tenantId as string)
+    case 'all':
+      return true
+  }
 }
 
 /** Whether a row satisfies every filter the service sent. */
@@ -102,9 +110,19 @@ function matches(row: Row, query: EventQuery): boolean {
   )
 }
 
+/**
+ * The two things a console may show of a stored address: its network, and a handle that tells two addresses apart.
+ *
+ * @param stored - The address the store holds.
+ * @param key - The library's derived key.
+ * @returns The network and the handle; never the address.
+ */
+export function addressView(stored: string, key: string): { ipMasked: string; ipHandle: string } {
+  return { ipMasked: networkOf(stored), ipHandle: hmacSha256(IP_DOMAIN + stored, key) }
+}
+
 /** The view of a row that passed the checks, built field by field. */
 function toView(row: Row, key: string): AuthEventView {
-  const stored = row.ip as string
   return {
     id: row.id as string,
     at: row.at as string,
@@ -113,8 +131,7 @@ function toView(row: Row, key: string): AuthEventView {
     userId: row.userId as string | null,
     email: row.email as string | null,
     reason: row.reason as string | null,
-    ipMasked: networkOf(stored),
-    ipHandle: hmacSha256(IP_DOMAIN + stored, key),
+    ...addressView(row.ip as string, key),
     userAgent: row.userAgent as string,
     sessionFamily: row.sessionFamily as string | null,
     via: row.via as AuthEventVia | null
@@ -122,7 +139,48 @@ function toView(row: Row, key: string): AuthEventView {
 }
 
 /**
- * Reads the store's answer: the rows inside the scope and the filters, as views, and the count of those left out.
+ * Reads the store's answer: the rows inside the scope and the filters, shaped by `view`, and the count of those left out.
+ *
+ * @param answer - What the store returned.
+ * @param query - What was asked.
+ * @param scope - Which events the read covers.
+ * @param view - Builds the view of a row that passed the checks.
+ * @returns The page.
+ * @throws {@link AuthException} `auth.service_unavailable` when the answer is not a page, or its cursor is too long to seal.
+ */
+function project<View extends AuthEventView>(
+  answer: unknown,
+  query: EventQuery,
+  scope: EventScope,
+  view: (row: Row) => View
+): ProjectedPage<View> {
+  const { items, nextCursor } = (answer ?? {}) as { items?: unknown; nextCursor?: unknown }
+  if (!Array.isArray(items)) throw unavailable()
+  if (
+    nextCursor !== null &&
+    (typeof nextCursor !== 'string' ||
+      nextCursor.length === 0 ||
+      nextCursor.length > MAX_STORE_CURSOR)
+  ) {
+    throw unavailable()
+  }
+  const kept: View[] = []
+  for (const item of items as unknown[]) {
+    const row = (item ?? {}) as Row
+    if (
+      kept.length < query.limit &&
+      wellFormed(row) &&
+      inScope(row, scope) &&
+      matches(row, query)
+    ) {
+      kept.push(view(row))
+    }
+  }
+  return { items: kept, dropped: items.length - kept.length, next: nextCursor }
+}
+
+/**
+ * Reads the store's answer to a read of one tenant.
  *
  * @param answer - What the store returned.
  * @param query - What was asked.
@@ -137,27 +195,27 @@ export function projectPage(
   scope: EventScope,
   key: string
 ): ProjectedPage {
-  const { items, nextCursor } = (answer ?? {}) as { items?: unknown; nextCursor?: unknown }
-  if (!Array.isArray(items)) throw unavailable()
-  if (
-    nextCursor !== null &&
-    (typeof nextCursor !== 'string' ||
-      nextCursor.length === 0 ||
-      nextCursor.length > MAX_STORE_CURSOR)
-  ) {
-    throw unavailable()
-  }
-  const kept: AuthEventView[] = []
-  for (const item of items as unknown[]) {
-    const row = (item ?? {}) as Row
-    if (
-      kept.length < query.limit &&
-      wellFormed(row) &&
-      inScope(row, scope) &&
-      matches(row, query)
-    ) {
-      kept.push(toView(row, key))
-    }
-  }
-  return { items: kept, dropped: items.length - kept.length, next: nextCursor }
+  return project(answer, query, scope, (row) => toView(row, key))
+}
+
+/**
+ * Reads the store's answer to a read across tenants: each view also names the tenant of its row.
+ *
+ * @param answer - What the store returned.
+ * @param query - What was asked.
+ * @param scope - Which events the read covers.
+ * @param key - The library's derived key, for the address handle.
+ * @returns The page.
+ * @throws {@link AuthException} `auth.service_unavailable` when the answer is not a page, or its cursor is too long to seal.
+ */
+export function projectAcrossPage(
+  answer: unknown,
+  query: EventQuery,
+  scope: EventScope,
+  key: string
+): ProjectedPage<AuthEventViewAcrossTenants> {
+  return project(answer, query, scope, (row) => ({
+    ...toView(row, key),
+    tenantId: row.tenantId as string
+  }))
 }

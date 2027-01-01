@@ -4,6 +4,8 @@
  * @layer Test
  */
 
+import { createHmac } from 'node:crypto'
+
 import { hmacSha256 } from '@bymax-one/nest-auth'
 import type { AuthEventsFilter } from '@bymax-one/nest-auth'
 
@@ -261,5 +263,43 @@ describe('openCursor and sealCursor', () => {
     expect(
       openCursor(KEY, T1, FILTER, WINDOW, Buffer.from(text).toString('base64url'))
     ).toBeUndefined()
+  })
+
+  // The sealed form changes only together with VERSION: a cursor already handed out is sealed under the old form, and
+  // a changed form would send its holder back to the first page with no sign of why.
+  it.each([
+    [
+      'one tenant',
+      { kind: 'tenant', tenantId: 't1' } as const,
+      '{"kind":"tenant","tenantId":"t1"}'
+    ],
+    [
+      'a list of tenants',
+      { kind: 'tenants', tenantIds: ['t2', 't1'] } as const,
+      '{"kind":"tenants","tenantIds":["t1","t2"]}'
+    ],
+    ['every tenant', { kind: 'all' } as const, '{"kind":"all"}']
+  ])('seals the form it was issued under for %s', (_name, scope, scopeJson) => {
+    const filter = {
+      ...FILTER,
+      types: ['logout', 'login'],
+      reasons: ['x'],
+      userId: 'u1',
+      email: 'e@x',
+      ip: 'h',
+      sessionFamily: 'sf',
+      plane: 'dashboard'
+    } satisfies AuthEventsFilter
+    const form =
+      '{"domain":"auth-event-cursor","version":1,"scope":' +
+      scopeJson +
+      ',"window":[1000,2000],"types":["login","logout"],"reasons":["x"],"userId":"u1","email":"e@x",' +
+      '"ip":"h","sessionFamily":"sf","plane":"dashboard","store":"s1"}'
+    const sealed = sealCursor(KEY, scope, filter, [1000, 2000], 's1')
+    expect(unwrap(sealed)).toEqual({
+      v: 1,
+      c: 's1',
+      m: createHmac('sha256', KEY).update(form, 'utf8').digest('hex')
+    })
   })
 })

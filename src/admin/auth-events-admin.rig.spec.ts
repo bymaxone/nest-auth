@@ -11,6 +11,7 @@ import type {
   AuthEventRecord,
   IAuthEventRepository,
   IAuthHooks,
+  CountAuthEventsParams,
   ListAuthEventsParams
 } from '@bymax-one/nest-auth'
 
@@ -86,21 +87,37 @@ export interface Rig {
   seen: AdminAuditEvent[]
   /** What the store answers next. */
   answer: { value: unknown | (() => Promise<unknown>) }
+  /** The parameters of every count the store saw, by reason and by address. */
+  counted: CountAuthEventsParams[]
+  /** What the store answers to the next count. */
+  countAnswer: { value: unknown | (() => Promise<unknown>) }
 }
 
-/** A repository whose `list` records what it was asked and answers `answer`; every other port method fails the test. */
+/** A repository whose `list` and counts record what they were asked and answer what the rig says; `append` and `purge` fail the test. */
 function eventStore(
   calls: ListAuthEventsParams[],
   signals: (AbortSignal | undefined)[],
-  answer: Rig['answer']
+  answer: Rig['answer'],
+  counts: Pick<Rig, 'counted' | 'countAnswer'>
 ): IAuthEventRepository {
+  const count = async (
+    params: CountAuthEventsParams,
+    options?: { signal?: AbortSignal }
+  ): Promise<never> => {
+    counts.counted.push(params)
+    signals.push(options?.signal)
+    const value = counts.countAnswer.value
+    return (
+      typeof value === 'function' ? await (value as () => Promise<unknown>)() : value
+    ) as never
+  }
   const never = (name: string) => (): never => {
     throw new Error(`the event read called ${name}`)
   }
   return {
     append: never('append'),
-    countByReason: never('countByReason'),
-    countByIp: never('countByIp'),
+    countByReason: count,
+    countByIp: count,
     purge: never('purge'),
     list: jest.fn(async (params: ListAuthEventsParams, options?: { signal?: AbortSignal }) => {
       calls.push(params)
@@ -130,7 +147,8 @@ export function rig(
   const answer: Rig['answer'] = {
     value: { items: over.items ?? [], nextCursor: over.nextCursor ?? null }
   }
-  const store = eventStore(calls, signals, answer)
+  const counts = { counted: [], countAnswer: { value: [] as unknown } }
+  const store = eventStore(calls, signals, answer, counts)
   const hooks: IAuthHooks =
     over.hook === null
       ? {}
@@ -160,7 +178,7 @@ export function rig(
     over.store === false ? undefined : store,
     new AdminAuditRunner(hooks)
   )
-  return { service, calls, signals, seen, answer }
+  return { service, calls, signals, seen, answer, ...counts }
 }
 
 /** The error code of a rejection and its HTTP status; rethrows anything that is not an `AuthException`. */
@@ -175,6 +193,42 @@ export async function refusal(
     return { status: error.getStatus(), code: body.error.code, error }
   }
   throw new Error('The call was not refused.')
+}
+
+/**
+ * A hook that records `requested` at once and holds every later event until `release`, so a spec can tell whether the
+ * code under test waits for the closing event.
+ */
+export function gatedHook(): {
+  hook: IAuthHooks
+  held: () => number
+  release: () => void
+} {
+  const gates: Array<() => void> = []
+  const hook: IAuthHooks = {
+    onAdminAction: (event) =>
+      event.outcome === 'requested'
+        ? undefined
+        : new Promise<void>((resolve) => {
+            gates.push(resolve)
+          })
+  }
+  return { hook, held: () => gates.length, release: () => gates.splice(0).forEach((g) => g()) }
+}
+
+/** Whether `call` has not settled after the other pending work has run. */
+export async function stillPending(call: Promise<unknown>): Promise<boolean> {
+  let settled = false
+  call.then(
+    () => {
+      settled = true
+    },
+    () => {
+      settled = true
+    }
+  )
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  return !settled
 }
 
 describe('the event log rig', () => {
