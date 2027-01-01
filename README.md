@@ -933,8 +933,8 @@ redirected to with the counter set to its largest value, which the proxy reads a
 `maxRefreshAttempts` is, so a public page renders and a protected one goes to `loginPath?reason=expired`, and the proxy does not
 send the browser back to the route; a destination without the counter goes to
 `loginPath?reason=expired`; every cookie stays in all of these.
-A refusal (any other `4xx`, an opaque redirect, a `2xx` that set no cookie) still clears the three
-cookies. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
+A refusal (any other `4xx` without a library code that leaves the session intact, an opaque redirect, a `2xx` that set no cookie) still clears the three
+cookies. A `403` or `404` that carries such a code, a tenant refusal for example, keeps them like an outage. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
 document navigation it usually costs two: the page's refresh, then the plain request. It costs one
 when the page's script does not run or the browser has no `navigator.locks`, and a tab that waits
 behind another can add a presentation of its own. If the server rotated the token and then answered
@@ -2413,6 +2413,13 @@ ticket (with or without the binding), and `ApiKeyGuard` for the tenant that owns
 With `tenants.mode` set to `observe`, the lookup is counted and logged and the
 request goes on. The gate reads Redis and, on a miss, the registry, so an outage of either is counted under
 `registry_unavailable`, logged as `AUTH_STORE_DEGRADED`, and the request goes on.
+
+With `tenants.mode` set to `enforce`, the same lookups refuse: an unregistered tenant answers `404 auth.tenant_not_found`, a
+suspended or pending-deletion tenant `403 auth.tenant_suspended`, and a registry or Redis that cannot answer
+`503 auth.tenant_registry_unavailable`. The generated OpenAPI document lists these answers on the routes the gate guards.
+In `observe` it lists `auth.tenant_not_found` only on the routes that resolve the tenant from the request, and only when
+`registryTenantResolver` is the resolver. A refresh that the gate refuses leaves the session in place: the Next.js refresh
+routes and the browser client report the code and keep the cookies.
 
 `controllers.tenantProbe: true` (off by default) mounts `GET /tenants/probe?host=`, a public, rate-limited answer to
 `{ exists }` for a host name in any letter case, cacheable for 60 seconds. It needs `tenants.mode` other than `off` and

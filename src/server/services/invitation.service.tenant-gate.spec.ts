@@ -17,6 +17,7 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
+import type { TenantsMode } from '../interfaces/tenants-options.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
@@ -24,7 +25,7 @@ const TOKEN = 'a'.repeat(64)
 const DTO = { token: TOKEN, name: 'Jane', password: 'Secure123!' }
 
 async function build(
-  mode: 'off' | 'observe',
+  mode: TenantsMode,
   stored: string | null
 ): Promise<{
   service: InvitationService

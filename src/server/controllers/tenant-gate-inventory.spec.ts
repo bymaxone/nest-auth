@@ -334,7 +334,7 @@ function cookieParsing(
   next()
 }
 
-/** Boots the module over a registry, then sets the resolved mode to `enforce`. */
+/** Boots the module over a registry in `enforce` mode. */
 async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Promise<Booted> {
   return await bootOver(registry, { cacheTtlSeconds, enforce: true })
 }
@@ -346,7 +346,7 @@ interface BootOptions {
   readonly resolver?: ReturnType<typeof registryTenantResolver>
 }
 
-/** Boots the module over a registry; `enforce` sets the resolved mode after the option check. */
+/** Boots the module over a registry, in `enforce` mode or in `observe` mode. */
 async function bootOver(registry: ITenantRegistry, boot: BootOptions): Promise<Booted> {
   const { cacheTtlSeconds } = boot
   const redis = new RedisMock()
@@ -360,7 +360,10 @@ async function bootOver(registry: ITenantRegistry, boot: BootOptions): Promise<B
       rateLimit: { enabled: false },
       environment: 'test' as const,
       secureCookies: false,
-      tenants: { mode: 'observe' as const, cacheTtlSeconds },
+      tenants: {
+        mode: boot.enforce ? ('enforce' as const) : ('observe' as const),
+        cacheTtlSeconds
+      },
       ...(boot.resolver === undefined ? {} : { tenantIdResolver: boot.resolver }),
       oauth: {
         google: {
@@ -385,14 +388,6 @@ async function bootOver(registry: ITenantRegistry, boot: BootOptions): Promise<B
   app.useGlobalFilters(new AuthExceptionFilter())
   app.use(cookieParsing)
   await app.init()
-  // The option validator refuses `enforce`, so it is set on the resolved options, which the gate
-  // reads on every call.
-  const options = app.get<ResolvedOptions>(BYMAX_AUTH_OPTIONS)
-  if (boot.enforce)
-    Object.defineProperty(options, 'tenants', {
-      value: { ...options.tenants, mode: 'enforce' },
-      configurable: true
-    })
   const mails = Object.values(mailer).filter((member): member is jest.Mock =>
     jest.isMockFunction(member)
   )

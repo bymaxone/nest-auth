@@ -410,7 +410,7 @@ async function bootScenario(
     {
       tokenDelivery: 'bearer',
       ...scenario.options,
-      tenants: { mode: mode === 'enforce' ? 'observe' : mode, cacheTtlSeconds: 0 }
+      tenants: { mode, cacheTtlSeconds: 0 }
     },
     {
       controllers: scenario.controllers,
@@ -426,15 +426,6 @@ async function bootScenario(
       ]
     }
   )
-  if (mode === 'enforce') {
-    // The option validator refuses `enforce`, so it is set on the resolved options, which the gate
-    // reads on every call.
-    const options = boot.app.get<ResolvedOptions>(BYMAX_AUTH_OPTIONS)
-    Object.defineProperty(options, 'tenants', {
-      value: { ...options.tenants, mode: 'enforce' },
-      configurable: true
-    })
-  }
   const harness: Harness = { boot, control, app: boot.app, mode, email, changeTokens }
   const armed = await scenario.arrange(harness)
   control.lookups = 0

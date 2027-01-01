@@ -17,16 +17,10 @@ export const TENANTS_MAX_DELETION_DELAY_DAYS = 365
 /** A host label: lower case ASCII letters, digits and inner hyphens, 1 to 63 characters. */
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u
 
-/**
- * Wider than the public {@link TenantsMode}: the option validator refuses `'enforce'`, so only
- * resolved options can carry it.
- */
-export type ResolvedTenantsMode = TenantsMode | 'enforce'
-
 /** The tenants group with every field present. */
 export interface ResolvedTenantsOptions {
   /** Whether and how the registry is consulted. */
-  readonly mode: ResolvedTenantsMode
+  readonly mode: TenantsMode
   /** Every label a tenant may not take: the built-in list plus the host's own, each once. */
   readonly reservedLabels: readonly string[]
   /** Seconds a registry answer is cached; `0` disables the cache. */
@@ -47,7 +41,7 @@ const DEFAULT_TENANTS = { mode: 'off', cacheTtlSeconds: 30, minDeletionDelayDays
  * @throws {Error} Naming the offending field.
  */
 export function resolveTenants(user: BymaxAuthModuleOptions['tenants']): ResolvedTenantsOptions {
-  requireOneOf('tenants.mode', user?.mode, ['off', 'observe'])
+  requireOneOf('tenants.mode', user?.mode, ['off', 'observe', 'enforce'])
   requireInteger('tenants.cacheTtlSeconds', user?.cacheTtlSeconds, 0, TENANTS_MAX_CACHE_TTL_SECONDS)
   requireInteger(
     'tenants.minDeletionDelayDays',
@@ -66,9 +60,9 @@ export function resolveTenants(user: BymaxAuthModuleOptions['tenants']): Resolve
 /** Requires `value`, when set, to be one of `allowed`. */
 function requireOneOf(path: string, value: unknown, allowed: readonly string[]): void {
   if (value !== undefined && (typeof value !== 'string' || !allowed.includes(value))) {
-    throw new Error(
-      `[BymaxAuthModule] ${path} must be ${allowed.map((a) => `'${a}'`).join(' or ')}.`
-    )
+    const quoted = allowed.map((a) => `'${a}'`)
+    const last = quoted.pop()
+    throw new Error(`[BymaxAuthModule] ${path} must be ${quoted.join(', ')} or ${last}.`)
   }
 }
 
