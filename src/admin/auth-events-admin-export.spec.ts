@@ -173,7 +173,41 @@ describe('AuthEventsAdminService.exportEvents', () => {
       expect(items.map((v) => v.id)).toEqual(['e1'])
       expect(h.seen[1]?.details).toMatchObject({ rows: 1, dropped: 1 })
       expect(warn).toHaveBeenCalledWith('AUTH_EVENTS_STORE_OUT_OF_SCOPE')
+      expect(warn).toHaveBeenCalledTimes(1)
       warn.mockRestore()
+    })
+
+    it('does not warn when no page leaves a row out', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      const pages = [page([record(1), record(2)], 'c1'), page([record(3)], null)]
+      const h = harness({ answer: (_c, i) => pages[i], maxLimit: 2 })
+      await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(h.calls).toHaveLength(2)
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it('completes when the rows left out total exactly the cap', async () => {
+      const out = [1, 2, 3].map((n) => record(n, { tenantId: 't9' }))
+      const h = harness({ answer: page(out, null), max: 3 })
+      const { items, result } = await drain(h.service.exportEvents(INPUT, MEMBER))
+      expect(items).toEqual([])
+      expect(result).toEqual({ rows: 0, truncated: false })
+      expect(h.seen[1]?.details).toMatchObject({ rows: 0, dropped: 3, completed: true })
+    })
+
+    it('refuses the page whose rows left out pass the cap by one', async () => {
+      const out = [1, 2, 3, 4].map((n) => record(n, { tenantId: 't9' }))
+      const h = harness({ answer: page(out, null), max: 3 })
+      expect((await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))).status).toBe(503)
+      expect(h.seen[1]).toMatchObject({ outcome: 'failed', details: { dropped: 4 } })
+    })
+
+    it('answers a malformed page with the refusal itself, not one wrapped around it', async () => {
+      const h = harness({ answer: { items: 'not a list', nextCursor: null } })
+      const refused = await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))
+      expect(refused.status).toBe(503)
+      expect(refused.error.cause).toBeUndefined()
     })
   })
 
