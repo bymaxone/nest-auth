@@ -23,6 +23,9 @@
  *   - 429, 5xx (the upstream status) or 502 (the upstream did not
  *     answer, or its status is above 599) with an empty body when the refresh was not decided —
  *     the caller keeps the session and tries again later.
+ *   - 403 or 404 with a body holding only the error code when the upstream
+ *     refused for a reason that says nothing about the credential (a
+ *     tenant refusal, a refused origin) — the caller keeps the session.
  *   - 403 Forbidden with an empty body for a cross-site request, before the
  *     upstream is called.
  *   - 405 Method Not Allowed for non-POST methods. Keeps the handler
@@ -52,6 +55,11 @@ import { AUTH_PROXY_ROUTES } from '@bymax-one/nest-auth/shared'
 
 import { assertValidApiBase, buildRefreshUrl } from './helpers/buildRefreshUrl'
 import { dedupeSetCookieHeaders, getSetCookieHeaders } from './helpers/dedupeSetCookieHeaders'
+import {
+  canLeaveSessionIntact,
+  leavesSessionIntact,
+  readLibraryErrorCode
+} from './helpers/refreshRefusal'
 import { isCrossSiteRequest } from './helpers/routeHandlerUtils'
 
 const BAD_GATEWAY_STATUS = 502
@@ -101,8 +109,12 @@ export type ClientRefreshHandler = (request: NextRequest) => Promise<Response>
  *      answers `502` when the request to the upstream fails or its
  *      status is above `599`, which a `Response` cannot carry. None of
  *      these decided anything about the session, so the client keeps it.
- *   5. Returns `401` with an empty body for every other failure (a
- *      `4xx` from the upstream, a 2xx upstream that failed to emit
+ *   5. Passes a `403` or `404` on with its status and a body holding only
+ *      the error code when the upstream body carries a library code that
+ *      does not end the session (a tenant refusal, a refused origin): the
+ *      client keeps the session. Returns `401` with an empty body for
+ *      every other failure (any other `4xx` from the upstream, a `403` or
+ *      `404` with no library code or with a session-ending one, a 2xx upstream that failed to emit
  *      cookies, or an upstream 3xx that `fetch` exposed as an opaque
  *      redirect): treated as a refusal. Never leaks
  *      upstream error bodies to the browser.
@@ -151,7 +163,7 @@ export function createClientRefreshHandler(
       return buildUndecidedResponse(BAD_GATEWAY_STATUS)
     }
 
-    const failure = failureOf(upstream)
+    const failure = await failureOf(upstream)
     if (failure !== null) return failure
 
     const rawSetCookies = getSetCookieHeaders(upstream.headers)
@@ -175,7 +187,7 @@ export function createClientRefreshHandler(
  * decided nothing about the session, so its status goes on and the client keeps the user signed
  * in; every other failure is treated as a refusal.
  */
-function failureOf(upstream: Response): Response | null {
+async function failureOf(upstream: Response): Promise<Response | null> {
   if (upstream.type === 'opaqueredirect') return buildUnauthorisedResponse()
   // `fetch` accepts a status above 599 and `Response` refuses to carry one, so it is passed on as
   // the gateway's own failure.
@@ -183,7 +195,23 @@ function failureOf(upstream: Response): Response | null {
   if (upstream.status === TOO_MANY_REQUESTS_STATUS || upstream.status >= SERVER_ERROR_STATUS) {
     return buildUndecidedResponse(upstream.status, upstream.headers.get('retry-after'))
   }
-  return upstream.ok ? null : buildUnauthorisedResponse()
+  if (upstream.ok) return null
+  if (!canLeaveSessionIntact(upstream.status)) return buildUnauthorisedResponse()
+  const code = await readLibraryErrorCode(upstream)
+  return code !== null && leavesSessionIntact(upstream.status, code)
+    ? buildRefusalResponse(upstream.status, code)
+    : buildUnauthorisedResponse()
+}
+
+/**
+ * The answer for a refusal that says nothing about the credential: the upstream status and a body
+ * built from the matched code alone. The upstream body and headers never reach the browser.
+ */
+function buildRefusalResponse(status: number, code: string): Response {
+  return new Response(JSON.stringify({ error: { code } }), {
+    status,
+    headers: { 'Cache-Control': 'no-store, no-cache', 'Content-Type': 'application/json' }
+  })
 }
 
 /**

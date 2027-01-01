@@ -4,11 +4,14 @@
  * @layer Utility
  */
 
+import type { Request } from 'express'
+
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { TenantGateService } from '../services/tenant-gate.service'
 import { assertRotatableTenant, type RefreshSession } from './refresh-session'
+import { resolveTenantId, type TenantObserver } from './resolve-tenant-id'
 import { pinned } from './settle'
 
 /**
@@ -37,6 +40,46 @@ export async function assertTenantUsable(
 }
 
 /**
+ * The observer {@link resolveTenantId} is given for a flow that resolves its own tenant: the gate
+ * when there is one, none when there is no gate and the mode is not `enforce`, and an observer that
+ * refuses with `FEATURE_NOT_CONFIGURED` when there is no gate in `enforce`.
+ *
+ * @param options - Resolved module options.
+ * @param gate - The tenant gate, or `null` when the host built the caller without one.
+ * @returns The observer to pass to `resolveTenantId`.
+ */
+export function tenantObserver(
+  options: Pick<ResolvedOptions, 'tenants'>,
+  gate: TenantObserver | null
+): TenantObserver | null {
+  if (gate !== null || options.tenants.mode !== 'enforce') return gate
+  return {
+    assertUsable: (tenantId) => assertTenantUsable(options, null, tenantId)
+  }
+}
+
+/**
+ * Resolves the tenant a request belongs to and asks the gate about it: {@link resolveTenantId} with
+ * the observer {@link tenantObserver} builds, so a flow under `enforce` with no gate is refused.
+ *
+ * @param options - Resolved module options.
+ * @param gate - The tenant gate, or `null` when the host built the caller without one.
+ * @param dtoTenantId - The tenant the caller named in the request body, if any.
+ * @param req - The request, handed to the configured resolver.
+ * @returns The resolved tenant.
+ * @throws {@link AuthException} as {@link resolveTenantId} does, and `FEATURE_NOT_CONFIGURED` for no
+ *   gate in `enforce`.
+ */
+export function resolveTenantIdFor(
+  options: Pick<ResolvedOptions, 'tenants' | 'tenantIdResolver'>,
+  gate: TenantObserver | null,
+  dtoTenantId: string | null | undefined,
+  req: Request
+): Promise<string> {
+  return resolveTenantId(dtoTenantId, req, options.tenantIdResolver, tenantObserver(options, gate))
+}
+
+/**
  * Judges the tenant of a dashboard refresh before anything is written: the seed's, the grace
  * record's when the live key is gone, then the gate's question about whichever record will mint
  * the next session.
@@ -46,15 +89,18 @@ export async function assertTenantUsable(
  *
  * A record that names no user is the placeholder `readSeedSession` returns when neither the live
  * key nor a grace pointer is there. Nothing can be rotated from it, so the gate is not asked.
- * Outside `enforce` the gate refuses nothing.
+ * Outside `enforce` the gate refuses nothing, and in `enforce` with no gate the refresh is refused.
  *
+ * @param options - Resolved module options.
  * @param gate - The tenant gate, or `null` when the host built the service without one.
  * @param seed - The session read for the presented token, or the placeholder.
  * @param grace - The record the grace pointer holds, or `null` when there is no pointer.
  * @throws {@link AuthException} with `REFRESH_TOKEN_INVALID` for a record that names a user and
- *   no tenant, or with the gate's tenant refusal in `enforce`.
+ *   no tenant, with the gate's tenant refusal in `enforce`, or with `FEATURE_NOT_CONFIGURED` for no
+ *   gate in `enforce`.
  */
 export async function assertRefreshTenantUsable(
+  options: Pick<ResolvedOptions, 'tenants'>,
   gate: Pick<TenantGateService, 'assertUsable'> | null,
   seed: RefreshSession,
   grace: RefreshSession | null
@@ -62,6 +108,6 @@ export async function assertRefreshTenantUsable(
   assertRotatableTenant(seed)
   if (grace !== null) assertRotatableTenant(grace)
   const session = grace ?? seed
-  if (gate === null || session.userId === '') return
-  await pinned(gate.assertUsable(session.tenantId))
+  if (session.userId === '') return
+  await pinned(assertTenantUsable(options, gate, session.tenantId))
 }

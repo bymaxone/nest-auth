@@ -129,6 +129,7 @@ describe('AuthCapabilitiesService', () => {
       },
       profile: { enabled: false },
       preferences: { enabled: false },
+      tenants: { registry: false },
       routePrefix: 'auth'
     })
     expect(etag).toMatch(/^[0-9a-f]{64}$/)
@@ -521,7 +522,7 @@ const DECISION: Readonly<Record<keyof ResolvedOptions, 'exposed' | 'withheld'>> 
   invitations: 'withheld',
   apiKeys: 'withheld',
   events: 'withheld',
-  tenants: 'withheld',
+  tenants: 'exposed',
   accountDeletion: 'withheld',
   workspaces: 'exposed',
   registration: 'exposed',
@@ -545,6 +546,25 @@ const DECISION: Readonly<Record<keyof ResolvedOptions, 'exposed' | 'withheld'>> 
   enforceTenantBinding: 'withheld',
   isTrustedProxy: 'withheld'
 }
+
+describe('tenants.registry', () => {
+  // Scenario: each mode of the tenant gate. Expected: `registry` is true when the gate looks
+  // tenants up (`observe` or `enforce`) and false when it does not. Why: a client draws its tenant
+  // screens from it, and the cookie and bearer sign-in paths both read the same value.
+  it.each([
+    ['off', false],
+    ['observe', true],
+    ['enforce', true]
+  ] as const)('is %s -> %s', (mode, registry) => {
+    expect(describeOf(optionsOf({ tenants: { mode } })).tenants).toEqual({ registry })
+  })
+
+  it('moves the etag with the value', () => {
+    expect(describeOf(optionsOf({ tenants: { mode: 'off' } })).etag).not.toBe(
+      describeOf(optionsOf({ tenants: { mode: 'observe' } })).etag
+    )
+  })
+})
 
 describe('what the value takes from the options', () => {
   it('has a decision for every option, and no decision for a name that is not one', () => {

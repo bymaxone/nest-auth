@@ -434,7 +434,7 @@ export class TokenManagerService {
     const graceTtl = this.options.jwt.refreshGraceWindowSeconds
     const { seed, epoch, grace } = await this.readSeedSession('dashboard', oldHash, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
-    await pinned(assertRefreshTenantUsable(this.tenantGate, seed, grace))
+    await pinned(assertRefreshTenantUsable(this.options, this.tenantGate, seed, grace))
     const newSession = buildRefreshSession(
       seed.userId,
       seed.tenantId,

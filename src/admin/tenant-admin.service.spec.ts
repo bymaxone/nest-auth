@@ -10,6 +10,7 @@ import type { ITenantRegistry } from '@bymax-one/nest-auth'
 import type { ResolvedOptions } from '../server/config/resolved-options'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
 import { AdminAuditRunner } from './admin-audit-runner'
+import type { TenantsMode } from '../server/interfaces/tenants-options.interface'
 import { TenantAdminActions } from './tenant-admin.actions'
 import { TenantStatusActions } from './tenant-status.actions'
 import { TenantAdminService } from './tenant-admin.service'
@@ -48,7 +49,7 @@ async function seeded(): Promise<ITenantRegistry> {
 
 function serviceOf(
   registry: ITenantRegistry | undefined,
-  mode: 'off' | 'observe' = 'observe'
+  mode: TenantsMode = 'observe'
 ): TenantAdminService {
   return new TenantAdminService(
     optionsOf(mode),
@@ -69,7 +70,7 @@ function build(
 }
 
 /** The tenants group a service reads, with the mode given. */
-function optionsOf(mode: 'off' | 'observe'): Pick<ResolvedOptions, 'tenants'> {
+function optionsOf(mode: TenantsMode): Pick<ResolvedOptions, 'tenants'> {
   return { tenants: { mode, reservedLabels: [], cacheTtlSeconds: 0, minDeletionDelayDays: 0 } }
 }
 

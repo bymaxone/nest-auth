@@ -934,7 +934,7 @@ redirected to with the counter set to its largest value, which the proxy reads a
 send the browser back to the route; a destination without the counter goes to
 `loginPath?reason=expired`; every cookie stays in all of these.
 A refusal (any other `4xx`, an opaque redirect, a `2xx` that set no cookie) still clears the three
-cookies. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
+cookies. The exception is a `403` or `404` whose body carries a library code that leaves the session intact, a tenant refusal for example: it keeps the cookies like an outage. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
 document navigation it usually costs two: the page's refresh, then the plain request. It costs one
 when the page's script does not run or the browser has no `navigator.locks`, and a tab that waits
 behind another can add a presentation of its own. If the server rotated the token and then answered
@@ -1035,7 +1035,7 @@ cancels it in every engine alone), so the 60 seconds apply only when the script 
 scripting off or a script blocked by the host's policy the browser reaches the plain redirect, and a
 user in the blocked-script case sees the blank page for 60 seconds. A browser without
 `navigator.locks` goes to the plain handler at once. The plain
-handler refreshes with whichever cookie the browser holds. A refusal signs the user out there; a
+handler refreshes with whichever cookie the browser holds. A refusal signs the user out there, except a `403` or `404` that carries a library code that leaves the session intact; a
 `429`, a `5xx` or no answer keeps the cookies and takes the spent-counter or the login exit. If `localStorage` is not
 available the script still refreshes under the lock and only loses the skip.
 
@@ -1834,7 +1834,7 @@ const current = next ?? capabilities
 
 A feature reports `enabled: true` only when the controller that serves it is mounted, never from its option alone. `registration` and `emailVerification` follow the auth controller: while it is not mounted they report `enabled: false` and their other members are `null`. `passwordChange` follows the password-reset controller, because one controller serves both routes. `profile` and `preferences` report off until the routes behind them exist. The body carries `schemaVersion: 1`; a member is added without bumping it and an existing one is never reshaped without one.
 
-Withheld on purpose, because each one helps an attacker more than it helps a screen: cookie names and domains, trusted origins, rate-limit windows, lockout thresholds, session and access-token lifetimes, the API-key header and prefix, OAuth client ids and callback URLs, tenant resolution, the platform role hierarchy, whether service API keys or the platform plane are configured, and every secret. A test serializes the value for a configuration whose every secret is a known marker and fails if one appears, and another fails when an option is added without a decision to expose or withhold it.
+Withheld on purpose, because each one helps an attacker more than it helps a screen: cookie names and domains, trusted origins, rate-limit windows, lockout thresholds, session and access-token lifetimes, the API-key header and prefix, OAuth client ids and callback URLs, tenant resolution, the platform role hierarchy, whether service API keys or the platform plane are configured, and every secret. `tenants.registry` is exposed: it is `true` when a tenant registry is bound and `tenants.mode` is not `off`, so a screen can tell whether `tenants/probe` can be relied on, and it says nothing else about the mode. A test serializes the value for a configuration whose every secret is a known marker and fails if one appears, and another fails when an option is added without a decision to expose or withhold it.
 
 ### Reporting to `@bymax-one/nest-core`
 
@@ -2377,9 +2377,9 @@ work on a database that already holds rows. `tenantRegistryPortConformanceCases(
 shows these rules on the data it arranged; it is not a proof of the store. `AuthTenantClient` (from `./shared`) is the wire type
 of a tenant row for a client.
 
-#### Tenant registry in the request path (observe mode)
+#### Tenant registry in the request path
 
-`tenants: { mode: 'observe' }` looks up every tenant a flow decides, through the registry bound to
+`tenants.mode` is `off` (the default: nothing reads the registry), `observe` or `enforce`. `tenants: { mode: 'observe' }` looks up every tenant a flow decides, through the registry bound to
 `BYMAX_AUTH_TENANT_REGISTRY`, and never refuses: an unregistered tenant is logged as
 `AUTH_TENANT_UNREGISTERED` once per tenant per cache window and counted in
 `bymax_auth_tenant_refusals_total{reason="unregistered_observed"}`. A tenant that is suspended or pending deletion is let
@@ -2410,9 +2410,19 @@ With `tenants.mode` other than `off`, the tenant of a credential is asked of the
 `JwtAuthGuard` and `OptionalAuthGuard` under `enforceTenantBinding` (after the host's tenant has matched the token's),
 `AuthTokenVerifierService` and so `WsJwtGuard` under the same flag when given the request, `WsTicketService.redeem` for the tenant of the
 ticket (with or without the binding), and `ApiKeyGuard` for the tenant that owns the key (with or without a resolver).
+Without `enforceTenantBinding`, `JwtAuthGuard` and the verifier do not ask the gate, so the access token of a suspended tenant is
+accepted until it expires while its refresh is refused. A route behind a guard that asks the gate can answer the tenant codes
+though the OpenAPI document does not list them there (`GET /auth/me`, for one).
 With `tenants.mode` set to `observe`, the lookup is counted and logged and the
 request goes on. The gate reads Redis and, on a miss, the registry, so an outage of either is counted under
 `registry_unavailable`, logged as `AUTH_STORE_DEGRADED`, and the request goes on.
+
+With `tenants.mode` set to `enforce`, the same lookups refuse: an unregistered tenant answers `404 auth.tenant_not_found`, a
+suspended or pending-deletion tenant `403 auth.tenant_suspended`, and a registry or Redis that cannot answer
+`503 auth.tenant_registry_unavailable`. Each refusal is counted in `bymax_auth_tenant_refusals_total` under `not_found`, `suspended`, `pending_deletion` or `registry_unavailable`, and the first three are written as `AUTH_TENANT_UNREGISTERED` or `AUTH_TENANT_UNUSABLE` like the observed ones. The generated OpenAPI document lists `auth.tenant_not_found` and `auth.tenant_suspended` on the routes the gate guards, in the `tenant` layer; it does not list the `503`.
+In `observe` it lists `auth.tenant_not_found` only on the routes that resolve the tenant from the request, and only when
+`registryTenantResolver` is the resolver. A refresh that the gate refuses leaves the session in place: the Next.js refresh
+routes and the browser client keep the cookies; the client refresh route and the browser client report the code, the silent refresh route does not.
 
 `controllers.tenantProbe: true` (off by default) mounts `GET /tenants/probe?host=`, a public, rate-limited answer to
 `{ exists }` for a host name in any letter case, cacheable for 60 seconds. It needs `tenants.mode` other than `off` and
@@ -2420,6 +2430,55 @@ request goes on. The gate reads Redis and, on a miss, the registry, so an outage
 A registry that cannot answer, or a row whose `status` is not one of `TENANT_STATUSES`, answers the probe `503 auth.tenant_registry_unavailable` (`no-store`), not `{ exists }`.
 With `mode` other than `off`, the bound registry must implement `findById`, `findByHostLabel` and `findByDomain`; boot
 fails naming the missing method.
+
+A browser or native client asks the same question through the auth client, on the cookie and the bearer client alike:
+`await client.probeTenant('acme.example.com')` resolves `{ exists }`. It sends `GET tenants/probe?host=<encoded host>` with
+`credentials: 'omit'` and no `Authorization` header, and it never starts a refresh. A refused answer throws an
+`AuthClientError` that carries the server's code (`auth.tenant_registry_unavailable` for a `503`); an answer that is not an
+object with a boolean `exists` throws one with status `502`. `GET /capabilities` reports `tenants.registry` (see above), so a
+client can check that the registry is in use before it probes.
+
+**Moving to `enforce`.** In this order:
+
+1. Run `observe` with your own resolver until `bymax_auth_tenant_refusals_total{reason="unregistered_observed"}` stays flat.
+2. Register every tenant you serve, with the tenant id the resolver already returns: `createTenant({ id, displayName, hostLabel? })`
+   through `TenantAdminService`. The id is the one your tokens and accounts carry, so no account changes.
+3. Set `mode: 'enforce'`. From then on the routes the gate guards refuse an unregistered tenant before any account is read.
+
+Before step 3: `POST /account/delete/cancel` is one of the guarded routes, so under `enforce` a suspended tenant
+refuses it (`403 auth.tenant_suspended`); a job of yours that calls `AccountDeletionService.finalizeDue` does not ask the gate and
+still deletes the accounts whose scheduled instant has passed. Hold `finalizeDue` for the accounts of a suspended tenant if they
+must not be deleted meanwhile. And a registry that cannot answer refuses with `503 auth.tenant_registry_unavailable` on those
+routes, so the registry is now part of their availability.
+
+On PostgreSQL the constraints below are what the port expects; the conformance kit in
+`@bymax-one/nest-auth/testing` checks the behaviour, not the DDL:
+
+```sql
+CREATE TABLE tenants (
+  id                     text        PRIMARY KEY CHECK (char_length(id) BETWEEN 1 AND 128),
+  host_label             text        NULL
+                         CHECK (host_label ~ '^[a-z0-9]([a-z0-9-]{1,61})[a-z0-9]$'),
+  display_name           text        NOT NULL,
+  status                 text        NOT NULL CHECK (status IN ('active','suspended','pending_deletion')),
+  created_at             timestamptz NOT NULL,
+  suspended_at           timestamptz NULL,
+  deletion_scheduled_for timestamptz NULL,
+  metadata               jsonb       NOT NULL DEFAULT '{}',
+  version                integer     NOT NULL DEFAULT 1,
+  CHECK ((status = 'pending_deletion') = (deletion_scheduled_for IS NOT NULL))
+);
+CREATE UNIQUE INDEX tenants_host_label_key ON tenants (host_label) WHERE host_label IS NOT NULL;
+CREATE TABLE tenant_domains (
+  domain    text PRIMARY KEY CHECK (domain = lower(domain)),
+  tenant_id text NOT NULL REFERENCES tenants (id) ON DELETE CASCADE
+);
+```
+
+`update(id, expectedVersion, patch)` must apply only when `version = expectedVersion` and raise the version by one (`UPDATE ... WHERE
+id = $1 AND version = $2`; zero rows is `'stale'`). A label or domain another tenant holds is a `TenantConflictError` naming
+`hostLabel` or `domain`. A tenant holds at most 10 domains and at most 20 metadata keys: the service checks both before it calls
+the registry, because a `CHECK` cannot count rows. Renaming `hostLabel` frees the old label at once and leaves no redirect from it.
 
 ### Hooks, account deletion and the threat model
 
@@ -2526,8 +2585,10 @@ auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the
   signed in.
 - **`errorRedirectUrl`.** A failure at the central callback after the origin is validated goes to the origin
   host's error page, with the short code of the failure: `error=oauth_failed` for a provider error or a missing
-  code, and the code of an account refusal as it is (for example `error=account_banned`). The handoff route
-  does the same when `errorRedirectUrl` is set. An invalid state, which names no origin, is answered on the central
+  code, and the code of an account refusal as it is (for example `error=account_banned`). Under `tenants.mode: 'enforce'` the
+  code of a tenant refusal goes the same way, without the `auth.` prefix: `error=tenant_suspended`, `error=tenant_not_found` or
+  `error=tenant_registry_unavailable`; a suspended tenant returns to its own address and meets `auth.tenant_suspended` there. The handoff route
+  does the same when `errorRedirectUrl` is set, and answers `403`, `404` or `503` with the code when it is not. An invalid state, which names no origin, is answered on the central
   host.
 - **Invitations and `events.mode: 'required'`.** A workspace invitation is vetted at the callback and completed at
   the handoff, before the sign-in is recorded. If the event store is down at that moment under `required`, the
@@ -2844,7 +2905,7 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **All six writes are audited** as `auth.tenant.created`, `auth.tenant.updated`, `auth.tenant.suspended`, `auth.tenant.resumed`, `auth.tenant.deletion_scheduled` and `auth.tenant.deletion_cancelled` (`requested`, then `succeeded` or `failed`; a write the registry stored whose cache overwrite failed is `succeeded` with `cacheUpdated: false`, a status write whose first read finds the tenant already in the wanted status records no event, and one whose re-read, after the row moved on, finds it closes `succeeded` with `changed: false`, a status write the row refuses after `requested` (a deletion whose instant passed while the write waited for the audit hook or, in a cancel, for Redis) closes `failed` with `409 auth.tenant_conflict` on `status`, an answer that is not the row the port promises is `failed` with `registryAnswered: true`, and a registry call that rejects with anything but a collision is `failed` with `outcomeUnknown: true`, because the row may have been stored; a collision, a missing tenant and a stale version are plain `failed`) and need `onAdminAction`; with none they answer `503 auth.audit_unavailable`, and a hook that fails on `requested` answers `503 auth.audit_failed` with nothing written. A registry without the method answers `501 auth.feature_not_configured`.
 - **Errors:** `400 auth.validation` for a malformed input; `404 auth.tenant_not_found` for an update of a missing tenant; `409 auth.tenant_conflict` with `details.field` set to `version` (the row moved on: read it again), or to `id`, `hostLabel` or `domain` (already taken), or to `status` (a status write the row's status or instant forbids, answered before `requested` or, when the instant passes while the write waits for the audit hook or, in a cancel, for Redis, after it, closed `failed`); `503 auth.tenant_registry_unavailable` when the registry or the cache cannot answer, or answers a row the port does not promise (the wrong id, a create not at version 1 and `active`, an update not at the expected version plus one, a status write whose status or `deletionScheduledFor` or `suspendedAt` is not the one written); `500 auth.internal` when the row it answers is malformed.
 - **After a `503` or a `500 auth.internal`:** the write may have reached the registry. Read the tenant with `getTenant`. If it is there, an update with the version it now holds rewrites the cache; a repeated `createTenant` answers `409` on `id` and does not.
-- **The cache:** with `tenants.mode: 'observe'` and a `cacheTtlSeconds` above 0 the write overwrites the tenant's cached entries at once, so a lookup that follows is not held back by `cacheTtlSeconds`. The id entry is written only when the cache does not hold a newer version of the row, so two writers that cross end on the newer one, except that a create always replaces the entry: a create whose cache step finishes after a later write of the same new tenant puts version 1 back for up to `cacheTtlSeconds`. A change made outside the library, a tenant re-created by the host under an id whose higher version is still cached included, is seen after at most `cacheTtlSeconds`, 300 seconds at the most. With the mode `off` nothing is cached and nothing is written to Redis.
+- **The cache:** with `tenants.mode` other than `off` and a `cacheTtlSeconds` above 0 the write overwrites the tenant's cached entries at once, so a lookup that follows is not held back by `cacheTtlSeconds`. The id entry is written only when the cache does not hold a newer version of the row, so two writers that cross end on the newer one, except that a create always replaces the entry: a create whose cache step finishes after a later write of the same new tenant puts version 1 back for up to `cacheTtlSeconds`. A change made outside the library, a tenant re-created by the host under an id whose higher version is still cached included, is seen after at most `cacheTtlSeconds`, 300 seconds at the most. With the mode `off` nothing is cached and nothing is written to Redis.
 
 ---
 
@@ -2886,13 +2947,78 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **`describeConfig()`** reports, with one bounded probe of the store, whether the store is configured and reachable and every bound the reads enforce (`AuthEventsConfig`). The probe asks for one row and discards the answer unread.
 - **The audit hook sees tenant ids and counts, and the caller sees e-mail addresses in full.** The controller must not log the results.
 
+#### The vocabulary and who may read it
+
+An event has one of these types. `login_failed` and `sessions_revoked` carry a reason; a reason outside the list of its type is stored as `null`, and every other type only ever carries `null`. The types and reasons are exported as `AUTH_EVENT_VOCABULARY` and the values of `via` as `AUTH_EVENT_VIAS`.
+
+<!-- auth-event-vocabulary:start -->
+
+| Type                         | Reasons                                                                                                                                                                                                                          |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `login`                      | none                                                                                                                                                                                                                             |
+| `login_failed`               | `invalid_credentials`, `account_blocked`, `email_not_verified`, `locked_out`                                                                                                                                                     |
+| `logout`                     | none                                                                                                                                                                                                                             |
+| `register`                   | none                                                                                                                                                                                                                             |
+| `lockout`                    | none                                                                                                                                                                                                                             |
+| `refresh_token_reuse`        | none                                                                                                                                                                                                                             |
+| `mfa_challenge_failed`       | none                                                                                                                                                                                                                             |
+| `mfa_enabled`                | none                                                                                                                                                                                                                             |
+| `mfa_disabled`               | none                                                                                                                                                                                                                             |
+| `mfa_reset`                  | none                                                                                                                                                                                                                             |
+| `password_changed`           | none                                                                                                                                                                                                                             |
+| `password_reset`             | none                                                                                                                                                                                                                             |
+| `email_verified`             | none                                                                                                                                                                                                                             |
+| `email_changed`              | none                                                                                                                                                                                                                             |
+| `sessions_revoked`           | `logout`, `session_revoked`, `other_sessions_revoked`, `all_sessions_revoked`, `account_unavailable`, `password_changed`, `password_reset`, `mfa_enabled`, `mfa_disabled`, `session_evicted`, `refresh_reuse`, `account_deleted` |
+| `oauth_login`                | none                                                                                                                                                                                                                             |
+| `account_deleted`            | none                                                                                                                                                                                                                             |
+| `account_deletion_scheduled` | none                                                                                                                                                                                                                             |
+| `account_deletion_cancelled` | none                                                                                                                                                                                                                             |
+| `unlock`                     | none                                                                                                                                                                                                                             |
+
+<!-- auth-event-vocabulary:end -->
+
+A dashboard controller reads the tenant and the actor from the verified token, never from the body, and sits behind the application's own admin guard:
+
+```ts
+import { Body, Controller, Post, UseGuards } from '@nestjs/common'
+import { CurrentUser, JwtAuthGuard, Roles, RolesGuard } from '@bymax-one/nest-auth'
+import type { DashboardJwtPayload } from '@bymax-one/nest-auth'
+import { AuthEventsAdminService } from '@bymax-one/nest-auth/admin'
+import type { AdminActorInput, ListAuthEventsInput } from '@bymax-one/nest-auth/admin'
+
+@Controller('back-office/auth-events')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
+export class BackOfficeAuthEventsController {
+  constructor(private readonly events: AuthEventsAdminService) {}
+
+  // The tenant and the actor come from the verified token; a tenant in the body is replaced.
+  @Post('search')
+  search(
+    @CurrentUser() caller: DashboardJwtPayload,
+    @Body() body: Omit<ListAuthEventsInput, 'tenantId'>
+  ) {
+    const actor: AdminActorInput = {
+      plane: 'dashboard',
+      userId: caller.sub,
+      role: caller.role,
+      tenantId: caller.tenantId
+    }
+    return this.events.listEvents({ ...body, tenantId: caller.tenantId }, actor)
+  }
+}
+```
+
+> **Warning.** An event log that an ordinary user can reach is an oracle about other people's accounts: it answers who signed in, from which network, and which addresses exist. The library authorizes nothing here beyond the tenant of the actor; the route, the guard and the role are the host's, so put the route behind the strictest admin guard the application has.
+
 #### Reading across tenants: `listEventsAcrossTenants`
 
 - **`listEventsAcrossTenants(params, actor)`** returns one page of `AuthEventViewAcrossTenants` (an `AuthEventView` with the `tenantId` of its row), newest first, for a **platform actor only**. A dashboard actor and the system caller are refused with `403 auth.forbidden` before the store is asked. `params` is `ListAuthEventsAcrossTenantsInput`: the same window, filters and page as `listEvents`, with `tenantIds` in place of `tenantId`; a call that sends `tenantId`, or `tenantIds` to `listEvents`, is `400 auth.validation`.
 - **`tenantIds` is one to 50 distinct ids of 1 to 128 characters, or absent.** Absent, or an own `undefined`, reads every tenant and the platform plane, so a host that derives the list from its own data must refuse when that list is missing. A row of the platform plane carries the empty tenant (`tenantId: ''`), so it is returned only when `tenantIds` is absent.
 - **A caller paging keeps the same `from`, `to` and `tenantIds`.** The cursor is sealed to the kind of read and the tenants it named, in any order, so a read that names other tenants, or none, restarts at the first page.
 - **The audit record names the scope, never a tenant.** `auth.events.read` carries `scope` (`tenants` or `all`) and `tenantCount`, with no tenant id and no filter value; the same `503` applies when the host has no `onAdminAction` hook.
-- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput` and `AuthEventsConfig`.
+- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types of its inputs and results.
 
 ```ts
 import { Body, Controller, Post, UseGuards } from '@nestjs/common'
@@ -2922,6 +3048,53 @@ export class PlatformAuthEventsController {
   }
 }
 ```
+
+#### Counting the events: `countByReason` and `countByIp`
+
+- **`countByReason(params, actor)`** returns one row for each type and reason that has events in the window, `{ items: [{ type, reason, count }] }`; a missing reason stays `null`. **`countByIp(params, actor)`** returns the busiest addresses, `{ items: [{ ipMasked, ipHandle, count, distinctAccounts }], isComplete }`, busiest first. `from` is inclusive and `to` exclusive, with the window bound of `listEvents`; `types` narrows the read; every bound is refused with `400 auth.validation`, never clamped, and so is a key that is not a parameter.
+- **The address is never returned.** Each row carries the network (`ipMasked`) and a keyed handle (`ipHandle`), as `listEvents` does. `distinctAccounts` counts accounts, an account being its plane, tenant and user id together, never a bare user id: the same id in two tenants, or on the dashboard and the platform plane, is two accounts.
+- **`topN` is 1 to 50 and defaults to 10.** The service asks the store for one address more than `topN`, shows `topN`, and sets `isComplete: false` when the store held more. Without `types`, `countByIp` counts `login_failed` and `lockout`, intersected with `events.types`; when none of them is recorded it answers an empty, complete list without asking the store.
+- **The tenant.** `countByReason` and `countByIp` take a `tenantId`: a dashboard actor of that tenant or a platform actor may call, and `''` names the platform plane, for a platform actor alone (`listEvents` does not take `''` and answers `400 auth.validation`; read the events of the platform plane with `listEventsAcrossTenants` and no `tenantIds`, whose rows carry `tenantId: ''`). `countByReasonAcrossTenants` and `countByIpAcrossTenants` take `tenantIds` (one to 50, or absent for every tenant and the platform plane) and are for a platform actor only. A dashboard actor on another tenant, and the system caller, answer `403 auth.forbidden` before the store is asked.
+- **Audit.** Each call is audited as `auth.events.read` through `onAdminAction` before the store is asked, with the scope, the window and `topN`, never a tenant id of a read across tenants, a filter value or an address. A host with no hook gets `503 auth.audit_unavailable`; a store that fails, is slow or answers a shape that is not a count gets `503 auth.service_unavailable`.
+- **A store must pass the conformance kit.** The order of `countByIp` and the answer for a window with no events are the store's: `runAuthEventPortConformance` from `@bymax-one/nest-auth/testing` checks them.
+- `AuthEventsConfig` also reports `maxExportRows`, the resolved `events.maxExportRows`.
+
+#### Exporting the events: `exportEvents`
+
+- **`exportEvents(params, actor)`** returns an `AsyncIterable` of `AuthEventView`, newest first, for one tenant (`tenantId`) or, for a platform actor alone, the platform plane (`tenantId: ''`). It takes the window and the filters of `listEvents` and no `limit` or `cursor`: the export pages the store itself, at most `events.maxLimit` rows at a time. It mounts no route.
+- **Checks happen at the call, reads at the first row.** A body that is not valid, an actor that may not export and a host with no event store are refused when `exportEvents` is called (`400`, `403`, `501`). Nothing is read and nothing is recorded until the first row is pulled.
+- **The size is bounded.** `events.maxExportRows` caps the rows. When the log holds more, the export stops at the cap and the iterator's return value says `truncated: true`; read it with `next()`, since `for await` discards it. A store that repeats a cursor, answers an empty page with a cursor, answers a malformed page, answers more rows than it was asked for (a page that cannot be trusted, refused before any of its rows is yielded), or leaves out more than `events.maxExportRows` rows fails the export with `503 auth.service_unavailable`, closed `failed`; a page the store does not answer within `events.timeoutMs` does the same.
+- **Every export is audited, from its first pull.** `auth.events.exported` is recorded `requested` before the first read (a host without an `onAdminAction` hook answers `503 auth.audit_unavailable` and no row is read) and `succeeded` or `failed` when the walk ends. The details carry the scope, the window, the names of the filters and the row count, `truncated` and `completed`, never a filter value or an address. A consumer that stops early closes `succeeded` with `completed: false`; one that abandons the iterator without closing it leaves only `requested`. A `signal` already aborted at the first pull throws its reason with nothing read and nothing recorded.
+- **An abort is never a short file.** Aborting the optional `signal` ends the export before a page, between rows and while a page is awaited: the iterator throws the signal's `reason` at the next `next()`, never a summary of a cut export, and the record closes `failed` there; `return()` after an abort (a `break`) closes `succeeded` with `completed: false`, and an abort with no further pull leaves only `requested`. An abort that lands after the last row of the last page has nothing left to stop, so the export finishes `succeeded` with `completed: true`. The store receives a signal that aborts with either the caller's or the page timeout.
+- **A row never carries the address.** Each view has `ipMasked` and `ipHandle`, as in `listEvents`. A row the store returns outside the tenant or the filters is left out, counted in the audit record and logged as `AUTH_EVENTS_STORE_OUT_OF_SCOPE`.
+- **An e-mail address and a user agent are chosen by the person who signs in.** A CSV of the events must quote them as the audit export does, so that a cell that starts like a formula becomes text.
+
+```ts
+const walk = events.exportEvents({ tenantId, from, to, types: ['login_failed'] }, actor)
+const lines = ['at,type,reason,email,userAgent']
+let step = await walk.next()
+while (step.done !== true) {
+  const e = step.value
+  lines.push([e.at, e.type, e.reason ?? null, e.email ?? null, e.userAgent].map(csvCell).join(','))
+  step = await walk.next()
+}
+const { rows, truncated } = step.value
+```
+
+#### Purging the events: `purgeEvents` and `purgeEventsAcrossTenants`
+
+- **`purgeEvents({ tenantId, before, limit }, actor)`** deletes at most `limit` events (1 to 10,000) older than `before` from one tenant, or from the platform plane with `tenantId: ''`, for a platform actor alone. **`purgeEventsAcrossTenants({ before, limit }, actor)`** does it across every tenant and the platform plane, for a platform actor alone. `before` is an ISO-8601 instant with a `Z` offset and is not in the future. A dashboard actor and the system caller are refused with `403`.
+- **It returns `{ deleted, isComplete }`.** `isComplete` is `true` when fewer than `limit` went: the store deletes as many as `limit` allows, so none older than `before` is left in that scope. Call again until it is `true`:
+
+```ts
+let result
+do {
+  result = await events.purgeEvents({ tenantId, before, limit: 10_000 }, actor)
+} while (!result.isComplete)
+```
+
+- **After a `503` from the store the outcome is unknown.** A store that throws, answers a malformed number or does not answer within `events.timeoutMs` leaves the audit record `failed` with `outcomeUnknown: true`, and the library never retries. Call again with the same `before`: it only deletes events older than that instant, so repeating it is safe. `503 auth.audit_unavailable` and `503 auth.audit_failed` come before the store is asked, so nothing was deleted; a closing event the hook fails to record is logged and changes neither the answer nor the outcome.
+- **Every purge is audited** as `auth.events.purged`, recorded before the store is asked, with the scope, `before` and `limit`; the deleted count is recorded when it ends.
 
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 
@@ -3077,9 +3250,9 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 | `AUTH_STORE_FAILED`                              | error | a store or repository operation failed                                                                                                                      | A store or repository operation fails and the flow reports it (operation: the named step)                                                                                                                                                                                                                | `operation`, `detail`                |
 | `AUTH_STORE_DEGRADED`                            | warn  | a store or repository operation failed and the flow went on                                                                                                 | A store or repository operation fails and the flow goes on without it (operation: the named step)                                                                                                                                                                                                        | `operation`, `detail`                |
 | `AUTH_RECORD_INVALID`                            | warn  | a stored record is not valid                                                                                                                                | A stored record cannot be parsed (record: stored_invitation, reset_context, session_json)                                                                                                                                                                                                                | `record`                             |
-| `AUTH_TENANT_UNREGISTERED`                       | log   | a request resolved to a tenant the registry does not hold                                                                                                   | With `tenants.mode: 'observe'`, once per tenant per cache window (tenantId: the id the flow decided, from the resolver or, with none, from the request body, cut at 128 characters)                                                                                                                      | `tenantId`                           |
+| `AUTH_TENANT_UNREGISTERED`                       | log   | a request resolved to a tenant the registry does not hold                                                                                                   | With `tenants.mode` `observe` or `enforce`, once per tenant per cache window (tenantId: the id the flow decided, from the resolver or, with none, from the request body, cut at 128 characters)                                                                                                          | `tenantId`                           |
 | `AUTH_TENANT_HOST_UNKNOWN`                       | log   | a request named a host that no tenant owns                                                                                                                  | Once per cache window, whatever the host: the event carries no host, no hash and no tenant id, so while Redis answers a caller cannot grow the log by changing the `Host` header; while it does not, each request writes one `AUTH_STORE_DEGRADED` line. Every lookup is still counted under `not_found` | none                                 |
-| `AUTH_TENANT_UNUSABLE`                           | log   | a request resolved to a tenant that is suspended or pending deletion                                                                                        | With `tenants.mode: 'observe'`, once per tenant, reason and cache window (tenantId: the id the flow decided, cut at 128 characters; reason: `suspended_observed` or `pending_deletion_observed`)                                                                                                         | `tenantId`, `reason`                 |
+| `AUTH_TENANT_UNUSABLE`                           | log   | a request resolved to a tenant that is suspended or pending deletion                                                                                        | With `tenants.mode` `observe` or `enforce`, once per tenant, reason and cache window (tenantId: the id the flow decided, cut at 128 characters; reason: `suspended_observed` or `pending_deletion_observed` in `observe`, `suspended` or `pending_deletion` in `enforce`)                                | `tenantId`, `reason`                 |
 | `AUTH_PROVIDER_MISSING`                          | warn  | no email provider is configured                                                                                                                             | A flow needs the email provider and none is configured (flow: email_verification_otp, password_reset_token, password_reset_otp)                                                                                                                                                                          | `flow`                               |
 | `AUTH_RATE_LIMIT_MARKER_MIXED`                   | warn  | rate limit: two applications disagree on a limit, so a global limiter counts it                                                                             | Two applications of one process share a controller class, and one has the limiter off for a `@AuthRateLimit` handler (written once per handler); logged only with `rateLimit.writeExternalMarker: true`                                                                                                  | `handler`                            |
 | `AUTH_RATE_LIMIT_MARKER_UNREAD`                  | warn  | rate limit: the marker is off and no core limiter reads the port; a limiter that is not core's counts these routes again, set rateLimit.writeExternalMarker | The application limits a `@AuthRateLimit` route, `rateLimit.writeExternalMarker` is `false` and no core limiter is wired in it; written once per process                                                                                                                                                 | none                                 |
@@ -3820,6 +3993,7 @@ before any request. The hash is not a credential; it cannot be turned back into 
 - **It does not mount an admin API for service keys, platform operations or account administration.** `ApiKeyService`, the support-desk operations, `AuthAccountAdminService` and `WorkspaceAdminService` are methods; the routes and who may call them are yours.
 - **It does not rate-limit per service key.** Per-address limits on the auth routes are built in; limits on your own routes and on a verified key are yours (`@nestjs/throttler`).
 - **It does not authenticate a WebSocket on `@nestjs/platform-ws`.** `WsJwtGuard` reads a Socket.IO `handshake`, which the raw `ws` adapter does not provide.
+- **It does not store the event log, authorize its reader or locate an address.** The events go to the store you bind, the route that reads them and its guard are yours, and an address is shown as a network and a handle, never as a place.
 - **It does not depend on Passport, a crypto package, or `@bymax-one/nest-core`.** Cryptography is `node:crypto`; guards verify the JWT through `@nestjs/jwt`.
 
 ---

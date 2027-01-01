@@ -109,6 +109,7 @@ async function build(
   withAccepts = true
 ): Promise<OAuthService> {
   const options = {
+    tenants: { mode: 'off' },
     sessions: { enabled: false },
     secureCookies: true,
     blockedStatuses: ['BANNED'],

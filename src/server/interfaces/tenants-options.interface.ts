@@ -9,8 +9,10 @@
  *
  * - `'off'`: the registry is not consulted by any flow (the default).
  * - `'observe'`: each decided tenant is looked up and an unregistered one is logged and counted, never refused.
+ * - `'enforce'`: a tenant that is not registered, is suspended or is pending deletion is refused, and
+ *   so is a registry that cannot answer.
  */
-export type TenantsMode = 'off' | 'observe'
+export type TenantsMode = 'off' | 'observe' | 'enforce'
 
 /** The `tenants` option group. Every field is optional. */
 export interface TenantsOptions {

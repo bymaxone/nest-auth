@@ -48,6 +48,7 @@ const mockRedis = {
 }
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   jwt: {
     accessExpiresIn: '15m',
     accessCookieMaxAgeMs: 900_000,

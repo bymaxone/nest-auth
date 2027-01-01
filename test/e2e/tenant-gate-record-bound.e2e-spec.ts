@@ -21,6 +21,7 @@ import type { Response as SuperResponse } from 'supertest'
 import { createInMemoryTenantRegistry } from '../../src/testing/in-memory-tenant-registry'
 import { RECORD_BOUND_ROUTES } from '../../src/server/__tests__/record-bound-routes'
 import { generateHotp } from '../../src/server/crypto/totp'
+import { registryTenantResolver } from '../../src/server/utils/registry-tenant-resolver'
 import { AuthMetricsTally } from '../../src/server/observability/auth-metrics-tally'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
@@ -409,7 +410,7 @@ async function bootScenario(
     {
       tokenDelivery: 'bearer',
       ...scenario.options,
-      tenants: { mode: mode === 'enforce' ? 'observe' : mode, cacheTtlSeconds: 0 }
+      tenants: { mode, cacheTtlSeconds: 0 }
     },
     {
       controllers: scenario.controllers,
@@ -425,15 +426,6 @@ async function bootScenario(
       ]
     }
   )
-  if (mode === 'enforce') {
-    // The option validator refuses `enforce`, so it is set on the resolved options, which the gate
-    // reads on every call.
-    const options = boot.app.get<ResolvedOptions>(BYMAX_AUTH_OPTIONS)
-    Object.defineProperty(options, 'tenants', {
-      value: { ...options.tenants, mode: 'enforce' },
-      configurable: true
-    })
-  }
   const harness: Harness = { boot, control, app: boot.app, mode, email, changeTokens }
   const armed = await scenario.arrange(harness)
   control.lookups = 0
@@ -504,6 +496,22 @@ describe.each(SCENARIOS)('$route and the tenant gate', (scenario) => {
 
     expect(harness.control.lookups).toBe(1)
     expect(observed(harness.app) - before).toBe(1)
+  })
+
+  // Scenario: `observe` with the registry resolver, over a request whose host no tenant owns.
+  // Expected: the route answers its success response, because its tenant comes from the record it
+  // reads and never from the host. The resolver is attached after the credential is arranged,
+  // because the arrangement names a tenant in its body, which the registry resolver refuses.
+  it('observe, registry resolver, unknown host: no tenant code', async () => {
+    const booted = await bootScenario(scenario, 'observe')
+    harness = booted.harness
+    const options = harness.app.get<ResolvedOptions>(BYMAX_AUTH_OPTIONS)
+    Object.defineProperty(options, 'tenantIdResolver', {
+      value: registryTenantResolver({ baseDomain: 'app.example.com' }),
+      configurable: true
+    })
+
+    booted.armed.succeeded(await booted.armed.send())
   })
 
   // Scenario: no record behind the credential. Expected: no registry call, and the answer is the

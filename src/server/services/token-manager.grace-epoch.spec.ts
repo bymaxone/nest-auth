@@ -28,6 +28,7 @@ const redis = {
 }
 const jwt = { sign: jest.fn() }
 const options = {
+  tenants: { mode: 'off' },
   jwt: {
     accessExpiresIn: '15m',
     accessCookieMaxAgeMs: 900_000,

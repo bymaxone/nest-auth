@@ -74,6 +74,7 @@ const tokens = {
 /** The service over the doubles. */
 async function build(): Promise<OAuthService> {
   const options = {
+    tenants: { mode: 'off' },
     oauth: { idTokenNonce: 'client' },
     sessions: { enabled: false },
     secureCookies: true,

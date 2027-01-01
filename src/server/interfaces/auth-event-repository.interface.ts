@@ -101,7 +101,10 @@ export interface ListAuthEventsParams extends AuthEventsFilter, AuthEventsScope 
 /** Input to {@link IAuthEventRepository.countByReason} and {@link IAuthEventRepository.countByIp}. */
 export interface CountAuthEventsParams
   extends Pick<AuthEventsFilter, 'from' | 'to' | 'types'>, AuthEventsScope {
-  /** For `countByIp`, how many addresses to return at most. */
+  /**
+   * For `countByIp`, how many addresses to return at most. A caller may ask for up to 51: the 50 it shows plus one to
+   * tell the list is complete.
+   */
   topN?: number
 }
 
@@ -172,6 +175,10 @@ export interface IAuthEventRepository {
    * Deletes events older than `before` and returns how many. Called by the host's retention job.
    * The library calls it only from an audited administrative action. A `tenantId` of `''` deletes
    * the platform plane's events only; no `tenantId` deletes across every tenant.
+   *
+   * It deletes as many matching events as `limit` allows: it never stops short of `limit` while an older event remains in
+   * the scope. The library reads an answer below `limit` as "nothing older is left", so a store that caps a batch under
+   * `limit` of its own makes a purge report itself complete too early.
    */
   purge(params: { tenantId?: string; before: Date; limit: number }): Promise<number>
 }

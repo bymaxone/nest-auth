@@ -26,6 +26,7 @@ import type { AuthUser, IUserRepository } from '../interfaces/user-repository.in
 import { logEvent } from '../observability/log-event'
 import { markingPlane, onPlane } from '../observability/observed-outcome'
 import { recordLogin } from '../utils/announce-login'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import type { LockoutVerdict } from '../utils/lockout-verdict'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
@@ -196,10 +197,10 @@ export class MfaChallengeService {
     mfa: MfaConfig
   ): Promise<AuthResult | PlatformAuthResult> {
     const { userId, context, tenantId, epoch: expectedEpoch } = scope
-    // The verifier gives a dashboard token a tenant and a platform token none. The gate answers
-    // before the lockout counter is read, so a refused tenant leaves the counter and the temp
-    // token untouched.
-    if (tenantId !== undefined) await pinned(this.tenantGate?.assertUsable(tenantId))
+    // A dashboard token has a tenant and a platform token none. The gate answers before the lockout
+    // counter is read, so a refused tenant leaves the counter and the temp token untouched.
+    if (tenantId !== undefined)
+      await pinned(assertTenantUsable(this.options, this.tenantGate, tenantId))
     await pinned(this.assertNotLocked(scope))
 
     // The epoch is the one the temp token was stamped with, taken before the account was read at

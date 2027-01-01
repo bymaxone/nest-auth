@@ -41,6 +41,7 @@ const USER = {
 }
 
 const OPTIONS = {
+  tenants: { mode: 'off' },
   jwt: { secret: 'test-jwt-secret-for-hmac-that-is-at-least-32-chars-long' },
   hmacKey: 'a'.repeat(64),
   previousHmacKeys: [],

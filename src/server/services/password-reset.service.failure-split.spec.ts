@@ -62,6 +62,7 @@ const HMAC_KEY = createHash('sha256')
   .digest('hex')
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   passwordReset: {
     method: 'otp' as const,
     tokenTtlSeconds: 3600,

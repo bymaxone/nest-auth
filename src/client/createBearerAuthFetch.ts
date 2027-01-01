@@ -34,10 +34,10 @@ import {
   refreshHeaders,
   resolveRequestUrl,
   shouldSkipRefreshOnUrl,
-  TERMINAL_REFRESH_CODES,
   type AuthFetch,
   type RefreshFailure
 } from './createAuthFetch'
+import { refusedRefresh } from './refreshOutcome'
 import { claimStore, type StorePlane } from './storePlane'
 import {
   type AuthTokens,
@@ -136,6 +136,8 @@ export interface BearerTransport<R extends AuthTokens = BearerAuthResult> {
   readonly url: (path: string) => string
   /** The store the wrapper reads. */
   readonly store: AuthTokenStore
+  /** The request timeout in milliseconds, `0` for none. */
+  readonly timeoutMs: number
 }
 
 /**
@@ -321,17 +323,15 @@ async function jsonOf(response: Response): Promise<unknown> {
  * Why a refresh answer that is not a 2xx produced no session, read as the cookie wrapper reads it.
  *
  * @param response - The refresh response, unconsumed.
- * @returns `rejected` for a 401 or a 403 whose code is in `TERMINAL_REFRESH_CODES`; `unavailable` otherwise.
+ * @returns `rejected` for a 401 or a 403 whose code is terminal; `unavailable` otherwise, with the code of a tenant refusal.
  */
 async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
   const { status } = response
   // Read before the drain: `clone()` throws on a disturbed body.
-  const code = status === 403 ? await readErrorCode(response) : undefined
+  const code = status === 403 || status === 404 ? await readErrorCode(response) : undefined
   void drain(response)
-  if (status === 401 || (code !== undefined && TERMINAL_REFRESH_CODES.has(code))) {
-    return { ok: false, reason: 'rejected', status }
-  }
-  return { ok: false, reason: 'unavailable', status }
+  if (status === 401) return { ok: false, reason: 'rejected', status }
+  return refusedRefresh(status, code)
 }
 
 /**
@@ -618,7 +618,7 @@ export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
   })
 
   // The caller names the shape its plane's server answers with; the rotation only needs the pair.
-  return { authFetch, rotate: rotate as BearerTransport<R>['rotate'], url, store }
+  return { authFetch, rotate: rotate as BearerTransport<R>['rotate'], url, store, timeoutMs }
 }
 
 /**

@@ -84,6 +84,7 @@ const mockTokenManager = {
 const mockSessionService = { createSession: jest.fn() }
 
 const MOCK_OPTIONS = {
+  tenants: { mode: 'off' },
   sessions: { enabled: false },
   secureCookies: true,
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],

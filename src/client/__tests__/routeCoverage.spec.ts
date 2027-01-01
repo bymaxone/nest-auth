@@ -45,9 +45,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   [`GET ${AUTH_OAUTH_ROUTES.callback}`]:
     'the provider redirects the browser here; no script calls it',
   [`GET ${AUTH_OAUTH_ROUTES.handoff}`]:
-    'the central callback redirects the browser here; no script calls it',
-  [`GET ${AUTH_DASHBOARD_ROUTES.tenantProbe}`]:
-    'a pre-sign-in check of a host, called by the host application itself; the client has no tenant concept'
+    'the central callback redirects the browser here; no script calls it'
 }
 
 /** The verbs a template is exempt under. */

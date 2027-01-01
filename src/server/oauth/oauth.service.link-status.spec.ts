@@ -62,6 +62,7 @@ const tokenManager = {
 }
 const sessionService = { createSession: jest.fn() }
 const OPTIONS = {
+  tenants: { mode: 'off' },
   oauth: { idTokenNonce: 'client' },
   sessions: { enabled: false },
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],

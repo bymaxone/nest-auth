@@ -71,6 +71,26 @@ async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   return undefined
 }
 
+/** A token manager built with no tenant gate, over the given tenants mode. */
+async function buildWithoutGate(mode: 'off' | 'observe' | 'enforce'): Promise<TokenManagerService> {
+  const module = await Test.createTestingModule({
+    providers: [
+      TokenManagerService,
+      { provide: JwtService, useValue: jwt },
+      {
+        provide: BYMAX_AUTH_OPTIONS,
+        useValue: {
+          ...options,
+          tenants: { mode, reservedLabels: [], cacheTtlSeconds: 30, minDeletionDelayDays: 1 }
+        }
+      },
+      { provide: AuthRedisService, useValue: redis },
+      hooksRefProvider({})
+    ]
+  }).compile()
+  return module.get(TokenManagerService)
+}
+
 describe('TokenManagerService refresh and the tenant gate', () => {
   let service: TokenManagerService
 
@@ -150,5 +170,40 @@ describe('TokenManagerService refresh and the tenant gate', () => {
 
     expect(gate.assertUsable).toHaveBeenCalledTimes(1)
     expect(gate.assertUsable).toHaveBeenCalledWith('tenant-grace')
+  })
+})
+
+describe('TokenManagerService refresh with no tenant gate', () => {
+  beforeEach(() => {
+    jest.resetAllMocks()
+    jwt.sign.mockReturnValue('jwt')
+    redis.get.mockResolvedValue(null)
+    redis.getUserTokenEpoch.mockResolvedValue(0)
+    redis.get.mockImplementation(async (key: string) =>
+      key === `rt:${HELD_HASH}` ? sessionOf('user-1', 'tenant-live') : null
+    )
+    redis.rotateRefreshSession.mockResolvedValue({ kind: 'rotated' })
+  })
+
+  it('refuses with FEATURE_NOT_CONFIGURED and never runs the rotation script in enforce', async () => {
+    // Scenario: a live session, tenants.mode 'enforce', no TenantGateService built.
+    // Expected: FEATURE_NOT_CONFIGURED and the rotation script is not run.
+    const service = await buildWithoutGate('enforce')
+
+    expect(await codeOf(service.reissueTokens('old-refresh', '1.2.3.4', 'Browser'))).toBe(
+      AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
+    )
+
+    expect(redis.rotateRefreshSession).not.toHaveBeenCalled()
+  })
+
+  it.each(['off', 'observe'] as const)('still rotates when the mode is %s', async (mode) => {
+    // Scenario: a live session, no gate, a non-enforce mode.
+    // Expected: the rotation script runs and no refusal is raised.
+    const service = await buildWithoutGate(mode)
+
+    expect(await codeOf(service.reissueTokens('old-refresh', '1.2.3.4', 'Browser'))).toBeUndefined()
+
+    expect(redis.rotateRefreshSession).toHaveBeenCalledTimes(1)
   })
 })

@@ -57,6 +57,7 @@ function optionsOf(
   resolver: (() => string | Promise<string>) | undefined
 ): ResolvedOptions {
   return partial<ResolvedOptions>({
+    tenants: partial<ResolvedOptions['tenants']>({ mode: 'off' }),
     secureCookies: true,
     ...(central === undefined
       ? {}

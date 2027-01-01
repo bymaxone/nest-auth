@@ -63,8 +63,7 @@ const mockRedis = {
   revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined),
   revokeAllUserTokens: jest.fn().mockResolvedValue(undefined),
   readSessionOwner: jest.fn().mockResolvedValue({ userId: 'user-1', tenantId: 'tenant-1' }),
-  // The grace arm writes its recovered session through one atomic script; the default is the
-  // ordinary "the account still has an index, the write landed".
+  // The grace arm writes its recovered session in one atomic script; the default is a write that landed.
   writeRecoveredSession: jest.fn().mockResolvedValue(true),
   writeNewSession: jest.fn().mockResolvedValue(true)
 }
@@ -85,6 +84,7 @@ const HMAC_KEY = createHash('sha256')
   .digest('hex')
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   jwt: {
     accessExpiresIn: '15m',
     accessCookieMaxAgeMs: 900_000,

@@ -204,15 +204,18 @@ function stubCollaborators(): Pick<
  * @param workspaces - Workspace settings to add or override.
  * @param authEvents - The authentication event recorder, when the deployment has one.
  * @param tenantGate - The tenant gate, when the deployment has one.
+ * @param tenantsMode - The `tenants.mode` to resolve the options with, when not the default.
  */
 export function build(
   sessionsEnabled = false,
   hooks: Harness['hooks'] = {},
   workspaces: Parameters<typeof workspaceOptions>[0] = {},
   authEvents: Pick<AuthEventsRecorder, 'settle'> | null = null,
-  tenantGate: Pick<TenantGateService, 'assertUsable'> | null = null
+  tenantGate: Pick<TenantGateService, 'assertUsable'> | null = null,
+  tenantsMode?: 'off' | 'observe' | 'enforce'
 ): Harness {
   const options = workspaceOptions(workspaces)
+  if (tenantsMode !== undefined) Object.assign(options.tenants, { mode: tenantsMode })
   Object.assign(options.sessions, { enabled: sessionsEnabled })
   const redis = new AuthRedisService(
     new RedisMock({ port: (port += 1) }) as Partial<Redis> as Redis,

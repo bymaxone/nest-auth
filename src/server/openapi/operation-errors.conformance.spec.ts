@@ -20,6 +20,7 @@ import { join } from 'node:path'
 import { RequestMethod } from '@nestjs/common'
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants'
 
+import { TENANT_GATE_INVENTORY } from '../__tests__/tenant-gate-inventory'
 import { AUTH_RATE_LIMIT_KEY } from '../decorators/auth-rate-limit.decorator'
 import { REQUEST_ENCODING_KEY } from '../decorators/request-encoding.decorator'
 import { OPERATIONS } from './auth-openapi-fragment'
@@ -163,7 +164,7 @@ function deriveOperations(
 ): Record<string, Record<string, unknown>> {
   const derived: Record<string, Record<string, unknown>> = {}
   for (const route of routes(controllers)) {
-    const responses = errorResponses(rowOf(route.handler), true, 'none')
+    const responses = errorResponses(rowOf(route.handler), true, 'none', 'tenant')
     derived[`${route.verb} ${route.path}`] = Object.fromEntries(
       Object.entries(responses).map(([status, response]) => [
         status,
@@ -205,12 +206,47 @@ function toJson(value: unknown, indent: string, used: number): string {
   return `{\n${lines.join(',\n')}\n${indent}}`
 }
 
+/** The layers the tenant inventory decides, which route metadata does not carry. */
+const TENANT_LAYERS: ReadonlySet<string> = new Set(['tenant', 'tenantHost'])
+
 describe('OpenAPI operation errors — table against routes', () => {
+  // The routes the tenant gate can refuse are the ones the inventory files under A or B as wired.
+  // Which of them resolve the tenant from the request is measured by the inventory spec, which
+  // drives each one in `observe` with an unknown host.
+  it('names the tenant layer on exactly the routes the tenant gate refuses', async () => {
+    const refused = Object.entries(TENANT_GATE_INVENTORY)
+      .filter(([, row]) => row.bucket !== 'D' && row.wired)
+      .map(([route]) => route)
+      .sort()
+    const named = routes(await loadControllers())
+      .filter((route) => rowOf(route.handler).includes('tenant'))
+      .map((route) => `${route.verb} ${route.path}`)
+      .sort()
+
+    expect(named).toEqual(refused)
+  })
+
+  it('names the request-resolved layer only on routes whose tenant the request names', async () => {
+    const requestNamed = new Set(
+      Object.entries(TENANT_GATE_INVENTORY)
+        .filter(([, row]) => row.bucket === 'A' && row.wired)
+        .map(([route]) => route)
+    )
+    const marked = routes(await loadControllers())
+      .filter((route) => rowOf(route.handler).includes('tenantHost'))
+      .map((route) => `${route.verb} ${route.path}`)
+
+    expect(marked.length).toBeGreaterThan(0)
+    expect(marked.filter((route) => !requestNamed.has(route))).toEqual([])
+  })
+
   // Each row names exactly the layers the route's metadata says it runs: a guard added to a handler
   // without its codes, or a layer left on a row after its guard was removed, is a red test.
   it('names on every row exactly the layers its route runs', async () => {
     const mismatches = routes(await loadControllers()).flatMap((route) => {
-      const declared = rowOf(route.handler).filter(isLayer).sort()
+      const declared = rowOf(route.handler)
+        .filter((source) => isLayer(source) && !TENANT_LAYERS.has(source))
+        .sort()
       const actual = layersOf(route)
       return JSON.stringify(declared) === JSON.stringify(actual)
         ? []

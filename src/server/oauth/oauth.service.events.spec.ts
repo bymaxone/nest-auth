@@ -113,6 +113,7 @@ const mockSessionService = {
 }
 
 const MOCK_OPTIONS = {
+  tenants: { mode: 'off' },
   oauth: { idTokenNonce: 'client' },
   sessions: { enabled: false },
   secureCookies: true,

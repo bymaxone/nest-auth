@@ -34,6 +34,7 @@ function optionsFor(tokenDelivery: ResolvedOptions['tokenDelivery']): ResolvedOp
     tokenDelivery,
     cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' },
     rateLimit: { enabled: true },
+    tenants: { mode: 'off' },
     openapi: { errorBodies: 'nested' }
   } as unknown as ResolvedOptions
 }

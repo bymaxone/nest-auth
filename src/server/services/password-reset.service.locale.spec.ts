@@ -26,6 +26,7 @@ import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 jest.mock('../utils/sleep', () => ({ sleep: jest.fn().mockResolvedValue(undefined) }))
 
 const OPTIONS = {
+  tenants: { mode: 'off' },
   passwordReset: {
     method: 'token' as const,
     tokenTtlSeconds: 3600,

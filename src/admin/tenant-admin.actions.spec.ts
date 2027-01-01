@@ -650,6 +650,33 @@ describe('TenantAdminActions — updateTenant', () => {
     expect(row).toMatchObject({ hostLabel: null, domains: ['b.example.com'] })
   })
 
+  describe('frees the old host label at once and keeps no redirect from it', () => {
+    // Scenario: a tenant changes its label. Expected: the old label resolves to nothing from the
+    // same instant, the new one to the tenant, and another tenant may take the old label.
+    it('resolves the old label to nothing and the new label to the tenant', async () => {
+      const h = await created()
+
+      await h.service.updateTenant('acme-id', 1, { hostLabel: 'acme-new' }, PLATFORM)
+
+      await expect(h.registry.findByHostLabel('acme')).resolves.toBeNull()
+      await expect(h.registry.findByHostLabel('acme-new')).resolves.toMatchObject({
+        id: 'acme-id'
+      })
+    })
+
+    it('lets another tenant take the label that was released', async () => {
+      const h = await created()
+      await h.service.updateTenant('acme-id', 1, { hostLabel: 'acme-new' }, PLATFORM)
+
+      await h.service.createTenant(
+        { id: 'beta-id', displayName: 'Beta', hostLabel: 'acme' },
+        PLATFORM
+      )
+
+      await expect(h.registry.findByHostLabel('acme')).resolves.toMatchObject({ id: 'beta-id' })
+    })
+  })
+
   // Scenario: no such tenant. Expected: 404, failed recorded, no cache write.
   it('answers 404 for a tenant that does not exist', async () => {
     const h = harness()

@@ -73,7 +73,12 @@ async function serviceWith(target: FakePlugin): Promise<OAuthService> {
       { provide: SessionService, useValue: {} },
       {
         provide: BYMAX_AUTH_OPTIONS,
-        useValue: { sessions: { enabled: false }, secureCookies: true, blockedStatuses: [] }
+        useValue: {
+          sessions: { enabled: false },
+          secureCookies: true,
+          blockedStatuses: [],
+          tenants: { mode: 'off' }
+        }
       }
     ]
   }).compile()

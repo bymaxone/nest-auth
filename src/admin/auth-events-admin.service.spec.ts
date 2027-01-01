@@ -70,6 +70,8 @@ describe('AuthEventsAdminService.listEvents', () => {
       ].sort()
     )
     expect(page.nextCursor).toBeNull()
+    expect(JSON.stringify(page)).not.toContain('198.51.100.1')
+    expect(JSON.stringify(page)).not.toContain('198.51.100.2')
   })
 
   it('gives two rows of one address one handle, and keeps a stored masked address as it is', async () => {

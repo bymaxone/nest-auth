@@ -100,6 +100,7 @@ async function buildService(recorder: AuthEventsRecorder | null): Promise<EmailC
         provide: BYMAX_AUTH_OPTIONS,
         useValue: {
           hmacKey: 'test-hmac-key',
+          tenants: { mode: 'off' },
           emailChange: { tokenTtlSeconds: 3600 },
           blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED']
         }
