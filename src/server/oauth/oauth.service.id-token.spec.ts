@@ -64,6 +64,7 @@ const tokenManager = {
 const sessionService = { createSession: jest.fn() }
 // The nonce is the app's own here: the server-issued nonce has its own spec.
 const OPTIONS = {
+  tenants: { mode: 'off' },
   oauth: { idTokenNonce: 'client' },
   sessions: { enabled: false },
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],

@@ -48,6 +48,44 @@ function build(
   return { service, gate, lockout, tokenManager, records }
 }
 
+/** The challenge service built with no tenant gate, over the given tenants mode. */
+function buildWithoutGate(mode: 'off' | 'observe' | 'enforce', locked: boolean) {
+  const lockout = { isLockedOut: jest.fn().mockResolvedValue(locked) }
+  const tokenManager = {
+    verifyMfaTempToken: jest.fn().mockResolvedValue({
+      userId: 'user-1',
+      context: 'dashboard',
+      tenantId: 'tenant-1',
+      epoch: 0,
+      jti: 'jti'
+    }),
+    consumeMfaTempToken: jest.fn()
+  }
+  const records = { loadAccount: jest.fn() }
+  const service = new MfaChallengeService(
+    {
+      hmacKey: 'k',
+      previousHmacKeys: [],
+      tenants: {
+        mode,
+        reservedLabels: [],
+        cacheTtlSeconds: 30,
+        minDeletionDelayDays: 1
+      }
+    } as never,
+    {} as never,
+    null,
+    tokenManager as never,
+    lockout as never,
+    records as never,
+    {} as never,
+    {} as never,
+    null,
+    null
+  )
+  return { service, lockout, tokenManager, records }
+}
+
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   try {
     await promise
@@ -86,4 +124,33 @@ describe('MfaChallengeService and the tenant gate', () => {
 
     expect(gate.assertUsable).not.toHaveBeenCalled()
   })
+
+  it('refuses with FEATURE_NOT_CONFIGURED and reads nothing when enforce has no gate', async () => {
+    // Scenario: dashboard temp token, tenants.mode 'enforce', no TenantGateService built.
+    // Expected: FEATURE_NOT_CONFIGURED; lockout, account read and temp-token consume are untouched.
+    const { service, lockout, tokenManager, records } = buildWithoutGate('enforce', false)
+
+    expect(await codeOf(service.challenge('temp', '123456', '203.0.113.7', 'jest', MFA))).toBe(
+      AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
+    )
+
+    expect(lockout.isLockedOut).not.toHaveBeenCalled()
+    expect(records.loadAccount).not.toHaveBeenCalled()
+    expect(tokenManager.consumeMfaTempToken).not.toHaveBeenCalled()
+  })
+
+  it.each(['off', 'observe'] as const)(
+    'admits past the tenant step with no gate when the mode is %s',
+    async (mode) => {
+      // Scenario: no gate and a non-enforce mode, over a locked account.
+      // Expected: the flow reaches the lockout check and answers ACCOUNT_LOCKED.
+      const { service, lockout } = buildWithoutGate(mode, true)
+
+      expect(await codeOf(service.challenge('temp', '123456', '203.0.113.7', 'jest', MFA))).toBe(
+        AUTH_ERROR_CODES.ACCOUNT_LOCKED
+      )
+
+      expect(lockout.isLockedOut).toHaveBeenCalled()
+    }
+  )
 })

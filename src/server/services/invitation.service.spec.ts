@@ -160,6 +160,7 @@ const mockSessionService = {
 const HMAC_KEY = 'invitation-spec-hmac-key'
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   hmacKey: HMAC_KEY,
   roles: {
     hierarchy: {
@@ -167,9 +168,7 @@ const mockOptions = {
       member: [] as string[]
     }
   },
-  invitations: {
-    tokenTtlSeconds: 86_400
-  },
+  invitations: { tokenTtlSeconds: 86_400 },
   sessions: {
     enabled: false
   },

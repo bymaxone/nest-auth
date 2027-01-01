@@ -72,6 +72,11 @@ import {
 } from './helpers/buildRefreshUrl'
 import { dedupeSetCookieHeaders, getSetCookieHeaders } from './helpers/dedupeSetCookieHeaders'
 import {
+  canLeaveSessionIntact,
+  leavesSessionIntact,
+  readLibraryErrorCode
+} from './helpers/refreshRefusal'
+import {
   assertSafeCookieDomain,
   assertSafeCookieName,
   assertSafeCookiePath,
@@ -322,9 +327,10 @@ function isTransientRefreshStatus(status: number): boolean {
  * Forward the incoming cookies to the upstream refresh endpoint.
  *
  * @returns `ok` with the `Set-Cookie` headers of a successful refresh; `transient` when the
- *   request failed or the upstream answered 429 or 5xx, which says nothing about whether the
- *   session is still valid; `refused` for everything else: an opaque redirect, any other non-2xx
- *   answer, and a 2xx with no cookies (the browser would keep the stale access cookie and the
+ *   request failed or the upstream answered 429 or 5xx, or a 403 or 404 whose body carries a
+ *   library code that does not end the session (a tenant refusal, a refused origin), none of which
+ *   says whether the session is still valid; `refused` for everything else: an opaque redirect,
+ *   any other non-2xx answer (a 403 or 404 without a library code included), and a 2xx with no cookies (the browser would keep the stale access cookie and the
  *   proxy would send it straight back here).
  */
 async function forwardRefresh(refreshUrl: string, request: NextRequest): Promise<RefreshOutcome> {
@@ -349,7 +355,11 @@ async function forwardRefresh(refreshUrl: string, request: NextRequest): Promise
   // the explicit check is the load-bearing semantics if `manual` is ever changed to `follow`.
   if (upstream.type === 'opaqueredirect') return { kind: 'refused' }
   if (isTransientRefreshStatus(upstream.status)) return { kind: 'transient' }
-  if (!upstream.ok) return { kind: 'refused' }
+  if (!upstream.ok) {
+    if (!canLeaveSessionIntact(upstream.status)) return { kind: 'refused' }
+    const code = await readLibraryErrorCode(upstream)
+    return leavesSessionIntact(upstream.status, code) ? { kind: 'transient' } : { kind: 'refused' }
+  }
   const setCookies = getSetCookieHeaders(upstream.headers)
   return setCookies.length === 0 ? { kind: 'refused' } : { kind: 'ok', setCookies }
 }

@@ -33,6 +33,7 @@ import {
   storeEmailChange
 } from '../redis/email-change.script'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
@@ -344,7 +345,7 @@ export class EmailChangeService implements OnModuleInit {
 
     // A refused tenant answers here, with the record still in place, so the link works once the
     // tenant resumes.
-    await pinned(this.tenantGate?.assertUsable(context.tenantId))
+    await pinned(assertTenantUsable(this.options, this.tenantGate, context.tenantId))
 
     // Atomic compare-and-delete: a link works exactly once, whatever happens after, and of two
     // confirmations of one token exactly one takes it. The index goes with it, but only while it

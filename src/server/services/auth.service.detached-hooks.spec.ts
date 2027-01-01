@@ -36,6 +36,16 @@ const USER = {
 const RESULT = { user: { id: 'user-1' }, accessToken: 'a', rawRefreshToken: 'r' }
 const REQUEST = { ip: '1.2.3.4', headers: { 'user-agent': 'jest' } } as Partial<Request> as Request
 
+const OPTIONS = Object.assign({} as ResolvedOptions, {
+  tenants: { mode: 'off' },
+  registration: 'open',
+  emailVerification: { required: false, otpTtlSeconds: 600 },
+  blockedStatuses: ['BANNED'],
+  hmacKey: 'key',
+  previousHmacKeys: [],
+  sessions: { enabled: false }
+})
+
 /** Every collaborator is a mock that answers the way a successful flow needs. */
 function build(
   hooks: Record<string, jest.Mock>,
@@ -49,14 +59,6 @@ function build(
     updateLastLogin: jest.fn().mockResolvedValue(undefined),
     updateEmailVerified: jest.fn().mockResolvedValue(undefined)
   }
-  const options = Object.assign({} as ResolvedOptions, {
-    registration: 'open',
-    emailVerification: { required: false, otpTtlSeconds: 600 },
-    blockedStatuses: ['BANNED'],
-    hmacKey: 'key',
-    previousHmacKeys: [],
-    sessions: { enabled: false }
-  })
   const passwords = {
     hash: jest.fn().mockResolvedValue('hash'),
     compare: jest.fn().mockResolvedValue(true),
@@ -71,7 +73,7 @@ function build(
     getRemainingLockoutSeconds: jest.fn().mockResolvedValue(0)
   }
   return new AuthService(
-    options,
+    OPTIONS,
     userRepo as never,
     null,
     hooksRefOf(hooks),

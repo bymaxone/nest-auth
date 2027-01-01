@@ -41,9 +41,9 @@ const EVERYTHING: RegisteredControllers = {
  * delivery, per dashboard delivery. A change to any operation, response or scheme changes the hash.
  */
 const BEARER_FRAGMENT_SHA256 = {
-  cookie: '8290d22d49b5351d5aebf355aea99a8ee910b86326e69528e8683d19e161e1af',
-  bearer: 'c31669a9451123c54b6699844ed528cb28cfe6a71d96c8aacc4f65eae3f78314',
-  both: '1f54dd28290f1da4c0c525d824709301f48199d0b862947d639f9f62905abd33'
+  cookie: '4f594c83d6c36fbd95c47437d9f38bb73064b0366ab2a804c5418fb8372bfcf3',
+  bearer: '5a396b193cc6e64aa1f8fa0daf00be13fe102fafe89074dcc37575e09b7a80ad',
+  both: 'b8ab1f3c0ff3a10c02dfcb66df17b4edcefac9a5acbf36765087a7ba89560b4b'
 } as const
 
 function optionsFor(
@@ -56,6 +56,7 @@ function optionsFor(
     tokenDelivery,
     cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' },
     rateLimit: { enabled: true, clientIpSource: 'peer' },
+    tenants: { mode: 'off' },
     openapi: { errorBodies: 'nested' },
     ...(platform === undefined
       ? {}
@@ -96,9 +97,13 @@ describe('the platform plane in the OpenAPI document', () => {
   )
 
   describe('in cookie delivery', () => {
-    const fragment = buildAuthOpenApiFragment(optionsFor('bearer', 'cookie'), EVERYTHING)
+    let fragment: ReturnType<typeof buildAuthOpenApiFragment>
     const access = { [AUTH_SECURITY_SCHEMES.platformAccessCookie]: [] }
     const refresh = { [AUTH_SECURITY_SCHEMES.platformRefreshCookie]: [] }
+
+    beforeAll(() => {
+      fragment = buildAuthOpenApiFragment(optionsFor('bearer', 'cookie'), EVERYTHING)
+    })
 
     // Scenario: the schemes of a cookie deployment. Expected: two apiKey cookies under the
     // configured names, and no platform bearer scheme.
@@ -166,13 +171,27 @@ describe('the platform plane in the OpenAPI document', () => {
     // Scenario: the rule that lets the fragment add `encoding` to the platform controller alone.
     // Expected: every platform MFA row that lists `origin` already lists `encoding`, so the platform
     // MFA routes need no addition and the 415 they document is the one the guard sends.
-    it.each(Object.entries(OPERATION_ERRORS.platformMfa))(
-      'lists encoding wherever it lists origin on %s',
-      (_handler, row) => {
-        expect(row.includes('origin')).toBe(true)
-        expect(row).toContain('encoding')
-      }
-    )
+    it.each([
+      'PlatformMfaController.setup',
+      'PlatformMfaController.verifyEnable',
+      'PlatformMfaController.disable',
+      'PlatformMfaController.regenerateRecoveryCodes'
+    ])('lists encoding wherever it lists origin on %s', (handler) => {
+      const row = (OPERATION_ERRORS.platformMfa as Record<string, readonly string[]>)[handler] ?? []
+
+      expect(row.includes('origin')).toBe(true)
+      expect(row).toContain('encoding')
+    })
+
+    // Scenario: the table above names every platform MFA handler. Expected: no handler is missing.
+    it('names every platform MFA handler in the table above', () => {
+      expect(Object.keys(OPERATION_ERRORS.platformMfa).sort()).toEqual([
+        'PlatformMfaController.disable',
+        'PlatformMfaController.regenerateRecoveryCodes',
+        'PlatformMfaController.setup',
+        'PlatformMfaController.verifyEnable'
+      ])
+    })
 
     // Scenario: a safe route never takes the encoding check. Expected: `me` lists no 415.
     it('lists no 415 on a safe route', () => {

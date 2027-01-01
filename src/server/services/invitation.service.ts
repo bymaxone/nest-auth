@@ -25,6 +25,7 @@ import type { InvitationPublication } from '../redis/publish-invitation.script'
 import { releaseIndex } from '../redis/release-index.script'
 import { withdrawInvitation } from '../redis/withdraw-invitation.script'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
@@ -105,19 +106,18 @@ export class InvitationService {
   /**
    * Asks the tenant gate about the tenant of an invitation, without spending the invitation.
    *
-   * The record is read with a plain `GET`, so only `consumeInvitation` spends it, and that is the
-   * step that refuses a missing or unreadable record. Such a record is not judged here. With the
-   * gate off nothing is read.
+   * The record is read with a plain `GET`, so only `consumeInvitation` spends it, and that step
+   * refuses a missing or unreadable record, which is not judged here. With the gate off nothing is read.
    *
    * @param tokenKey - The Redis key of the invitation.
    * @throws The gate's tenant refusal in `enforce`.
    */
   private async assertInvitedTenantUsable(tokenKey: string): Promise<void> {
-    if (this.tenantGate === null || this.options.tenants.mode === 'off') return
+    if (this.options.tenants.mode === 'off') return
     const raw = await pinned(this.redis.get(tokenKey))
-    if (!raw) return
-    const invitation = this.parseInvitation(raw)
-    if (invitation !== null) await pinned(this.tenantGate.assertUsable(invitation.tenantId))
+    const invitation = raw ? this.parseInvitation(raw) : null
+    if (invitation === null) return
+    await pinned(assertTenantUsable(this.options, this.tenantGate, invitation.tenantId))
   }
 
   /** The host's hooks, read from the module's binding when a hook is needed. */

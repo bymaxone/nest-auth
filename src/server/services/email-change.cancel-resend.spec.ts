@@ -93,6 +93,7 @@ describe('cancelling and resending a pending address change', () => {
     service = new EmailChangeService(
       {
         hmacKey: HMAC_KEY,
+        tenants: { mode: 'off' },
         emailChange: { tokenTtlSeconds: 3600 },
         blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED']
       } as never,

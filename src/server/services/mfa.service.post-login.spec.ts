@@ -128,6 +128,7 @@ const mockSessionService = {
 
 // TEST FIXTURE ONLY: a derived key the service never checks against a real secret here.
 const mockOptions = {
+  tenants: { mode: 'off' },
   jwt: { secret: 'nest-auth-test-jwt-secret-32chars+' },
   hmacKey: 'f'.repeat(64),
   previousHmacKeys: [],

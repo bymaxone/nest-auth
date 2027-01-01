@@ -157,32 +157,56 @@ describe('flags at boot', () => {
 })
 
 describe('documented-set options at boot', () => {
-  describe.each(Object.entries(ENUM_OPTIONS))('%s', (path, allowed) => {
-    // Scenario: each documented value. Expected: resolves.
-    it.each(allowed)('takes %s', (value) => {
-      expect(() => resolveOptions(optionsAt(path, value))).not.toThrow()
-    })
-
-    // Scenario: a typo, a different case, an empty string, a number and a boolean. Expected: refused,
-    // never folded to a documented value, naming the type and not the content.
-    it.each([
-      ['a typo', 'preupload'],
-      ['a different case', allowed[0]?.toUpperCase()],
-      ['an empty string', ''],
-      ['a number', 5],
-      ['a boolean', true]
-    ])('refuses %s', (_label, value) => {
-      let message = ''
-      try {
-        resolveOptions(optionsAt(path, value))
-      } catch (error) {
-        message = error instanceof Error ? error.message : ''
-      }
-
-      expect(message).toContain(`${path} must be one of`)
-      expect(message).not.toContain('preupload')
-    })
+  // Scenario: the table is read while the file collects, so an emptied table registers no case at all.
+  // Expected: the keys are listed here, independently of the table, and the table carries exactly them.
+  it('documents these options, and only these, as sets', () => {
+    expect(Object.keys(ENUM_OPTIONS).sort()).toEqual(
+      [
+        'tokenDelivery',
+        'environment',
+        'cookies.sameSite',
+        'platform.tokenDelivery',
+        'platform.mfa',
+        'passwordReset.method',
+        'oauth.idTokenNonce',
+        'openapi.errorBodies',
+        'workspaces.memberEmailVisibility',
+        'events.mode',
+        'events.storeEmail',
+        'events.storeIp',
+        'tenants.mode'
+      ].sort()
+    )
   })
+
+  for (const [path, allowed] of Object.entries(ENUM_OPTIONS)) {
+    describe(path, () => {
+      // Scenario: each documented value. Expected: resolves.
+      it.each(allowed)('takes %s', (value) => {
+        expect(() => resolveOptions(optionsAt(path, value))).not.toThrow()
+      })
+
+      // Scenario: a typo, a different case, an empty string, a number and a boolean. Expected: refused,
+      // never folded to a documented value, naming the type and not the content.
+      it.each([
+        ['a typo', 'preupload'],
+        ['a different case', allowed[0]?.toUpperCase()],
+        ['an empty string', ''],
+        ['a number', 5],
+        ['a boolean', true]
+      ])('refuses %s', (_label, value) => {
+        let message = ''
+        try {
+          resolveOptions(optionsAt(path, value))
+        } catch (error) {
+          message = error instanceof Error ? error.message : ''
+        }
+
+        expect(message).toContain(`${path} must be one of`)
+        expect(message).not.toContain('preupload')
+      })
+    })
+  }
 
   // Scenario: the misspelling 'prodution'. Expected: refused, and the documented value makes cookies Secure.
   it('refuses environment "prodution" and keeps production secure', () => {

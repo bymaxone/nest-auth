@@ -167,6 +167,7 @@ const HMAC_KEY = createHash('sha256')
   .digest('hex')
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   jwt: { secret: JWT_SECRET },
   hmacKey: HMAC_KEY,
   previousHmacKeys: [],
@@ -176,10 +177,7 @@ const mockOptions = {
   sessions: { enabled: false, defaultMaxSessions: 5, evictionStrategy: 'fifo' }
 }
 
-const mockReq = {
-  ip: '1.2.3.4',
-  headers: { 'user-agent': 'TestBrowser' }
-} as unknown as Request
+const mockReq = { ip: '1.2.3.4', headers: { 'user-agent': 'TestBrowser' } } as unknown as Request
 
 // ---------------------------------------------------------------------------
 // Suite

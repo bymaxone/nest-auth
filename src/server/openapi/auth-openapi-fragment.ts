@@ -26,7 +26,7 @@ import {
 import type { DerivedObjectSchema } from './derive-request-schemas'
 import { REQUEST_SCHEMAS } from './generated/request-schemas'
 import { OPERATION_DESCRIPTIONS } from './operation-descriptions'
-import { OPERATION_ERRORS, errorResponses } from './operation-errors'
+import { OPERATION_ERRORS, errorResponses, tenantExposureOf } from './operation-errors'
 import type { ErrorSource } from './operation-errors'
 import { REQUEST_SCHEMAS_BY_CONTROLLER } from './request-schema-mounts'
 import { SUCCESS_RESPONSES } from './success-responses'
@@ -482,7 +482,12 @@ export function buildAuthOpenApiFragment(
         ...(note === undefined ? described : { ...described, description: note }),
         responses: {
           ...SUCCESS_RESPONSES.get(handler),
-          ...errorResponses(sources, options.rateLimit.enabled, options.openapi.errorBodies)
+          ...errorResponses(
+            sources,
+            options.rateLimit.enabled,
+            options.openapi.errorBodies,
+            tenantExposureOf(options)
+          )
         }
       }
     }

@@ -25,6 +25,7 @@ import { hooksRefOf } from '../__tests__/hooks-ref-of'
 const TOKEN = 'a'.repeat(64)
 const RESULT = { user: { id: 'new-user-1' }, accessToken: 'access.jwt', rawRefreshToken: 'raw' }
 const OPTIONS = {
+  tenants: { mode: 'off' },
   hmacKey: 'invitation-hook-spec-key',
   roles: { hierarchy: { admin: ['member'], member: [] as string[] } },
   invitations: { tokenTtlSeconds: 86_400 },

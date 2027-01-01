@@ -18,6 +18,7 @@ import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
+import { tenantObserver } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
@@ -107,7 +108,12 @@ export class AccountDeletionCancelService {
    */
   async cancel(dto: CancelProof, req: Request): Promise<void> {
     const tenantId = await pinned(
-      resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver, this.tenantGate)
+      resolveTenantId(
+        dto.tenantId,
+        req,
+        this.options.tenantIdResolver,
+        tenantObserver(this.options, this.tenantGate)
+      )
     )
     const email = normalizeEmail(dto.email)
     const identifier = hmacSha256(dashboardLockoutSubject(tenantId, email), this.options.hmacKey)

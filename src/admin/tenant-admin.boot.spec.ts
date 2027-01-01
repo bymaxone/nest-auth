@@ -21,6 +21,7 @@ import {
 } from '@bymax-one/nest-auth'
 import { createInMemoryTenantRegistry } from '@bymax-one/nest-auth/testing'
 
+import type { TenantsMode } from '../server/interfaces/tenants-options.interface'
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
 
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
@@ -33,7 +34,7 @@ const HOST = `acme.${BASE_DOMAIN}`
 
 /** Boots the real main module and the admin module over one in-memory registry and one Redis mock. */
 async function boot(
-  mode: 'off' | 'observe',
+  mode: TenantsMode,
   redis: InstanceType<typeof RedisMock>
 ): Promise<{ module: TestingModule; service: TenantAdminService }> {
   const { registry } = createInMemoryTenantRegistry()

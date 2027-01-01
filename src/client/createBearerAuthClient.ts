@@ -190,10 +190,10 @@ export async function logoutWith(
  * @throws {TypeError} When `baseUrl` is not an absolute http(s) URL, or `timeout` is out of range.
  */
 export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAuthClient {
-  const { authFetch, rotate, url, store } = createBearerTransport(config)
+  const { authFetch, rotate, url, store, timeoutMs } = createBearerTransport(config)
   // The typed methods over the bearer wrapper, without `createAuthClient`, whose transport would
   // bring the cookie wrapper into a native app's bundle.
-  const base = clientOver({ authFetch, url })
+  const base = clientOver({ authFetch, url }, timeoutMs)
 
   async function persisted(result: unknown): Promise<BearerAuthResult> {
     await persistAuthResult(store, result as BearerAuthResult)

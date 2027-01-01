@@ -79,6 +79,8 @@ export interface AuthCapabilities {
   profile: { enabled: boolean }
   /** Whether the preference routes are mounted. */
   preferences: { enabled: boolean }
+  /** Whether the server looks tenants up in a registry: `true` in `observe` and `enforce`, `false` in `off`. */
+  tenants: { registry: boolean }
   /** The prefix the library's routes are mounted under. */
   routePrefix: string
 }

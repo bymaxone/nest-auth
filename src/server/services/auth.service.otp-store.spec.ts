@@ -51,6 +51,7 @@ const mockRedis = { setnx: jest.fn(), ttl: jest.fn(), del: jest.fn() }
 const mockOtpService = { generate: jest.fn(), store: jest.fn() }
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   jwt: { secret: JWT_SECRET },
   hmacKey: HMAC_KEY,
   previousHmacKeys: [],

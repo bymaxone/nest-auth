@@ -19,62 +19,14 @@ import { AuthException } from '../errors/auth-exception'
 import { registryTenantResolver } from '../utils/registry-tenant-resolver'
 import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
 import { TenantGateService } from './tenant-gate.service'
-
-function optionsOf(
-  tenants: Record<string, unknown>,
-  extra: Record<string, unknown> = {}
-): ResolvedOptions {
-  const given = {
-    jwt: { secret: 'aB3$kL9#mN2@pQ7!rT5&vX8*zC4^wE6%yH1' },
-    roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
-    rateLimit: { clientIpSource: 'peer' as const },
-    tenants,
-    ...extra
-  }
-  // The groups are loose on purpose: some cases hand the option a value its type forbids.
-  return Reflect.apply(resolveOptions, undefined, [given]) as ResolvedOptions
-}
-
-function fakeRedis(): { redis: AuthRedisService; gets: string[] } {
-  const store = new Map<string, string>()
-  const gets: string[] = []
-  const redis = stubOf<AuthRedisService>({
-    get: jest.fn((key: string) => {
-      gets.push(key)
-      return Promise.resolve(store.get(key) ?? null)
-    }),
-    setIfAbsent: jest.fn((key: string, value: string) => {
-      if (store.has(key)) return Promise.resolve(false)
-      store.set(key, value)
-      return Promise.resolve(true)
-    }),
-    set: jest.fn((key: string, value: string) => {
-      store.set(key, value)
-      return Promise.resolve()
-    }),
-    eval: jest.fn((_script: string, keys: string[], args: string[]) => {
-      store.set(keys[0] ?? '', args[0] ?? '')
-      return Promise.resolve(1)
-    })
-  })
-  return { redis, gets }
-}
-
-async function seeded(status: 'active' | 'suspended' = 'suspended'): Promise<ITenantRegistry> {
-  const { registry } = createInMemoryTenantRegistry()
-  await registry.create({
-    id: 'acme-id',
-    hostLabel: 'acme',
-    domains: ['shop.acme.example'],
-    displayName: 'Acme',
-    status,
-    createdAt: new Date('2026-01-01T00:00:00Z'),
-    suspendedAt: status === 'suspended' ? new Date('2026-02-01T00:00:00Z') : null,
-    deletionScheduledFor: null,
-    metadata: {}
-  })
-  return registry
-}
+import {
+  fakeRedis,
+  gateOf,
+  OBSERVE,
+  optionsOf,
+  requestFor,
+  seeded
+} from './__tests__/tenant-gate-harness'
 
 /** The seeded registry plus a tenant that owns an internationalised domain, stored as its `xn--` form. */
 async function seededWithIdn(): Promise<ITenantRegistry> {
@@ -93,35 +45,16 @@ async function seededWithIdn(): Promise<ITenantRegistry> {
   return registry
 }
 
-function gateOf(
-  options: ResolvedOptions,
-  registry: ITenantRegistry | undefined,
-  tally?: AuthMetricsTally,
-  probe = false
-): { gate: TenantGateService; gets: string[]; redis: AuthRedisService } {
-  const { redis, gets } = fakeRedis()
-  // The probe flag travels in the controllers record the module provides, never in the options.
-  const mounted = stubOf<RegisteredControllers>({ tenantProbe: probe })
-  return { gate: new TenantGateService(options, redis, mounted, registry, tally), gets, redis }
-}
-
 /** Changes a seeded row through the registry's own write, reading its version first. */
 async function updated(registry: ITenantRegistry, id: string, patch: TenantPatch): Promise<void> {
   const row = await registry.findById(id)
   await registry.update?.(id, row?.version ?? 0, patch)
 }
 
-/** What a resolver reads from a request: the host, with the rest of the shape empty. */
-function requestFor(hostname: string): TenantResolverRequest {
-  return { headers: {}, url: '/', hostname }
-}
-
 /** The private binding a gate holds while it serves a resolver. */
 function boundOf(gate: TenantGateService): unknown {
   return Reflect.get(gate, 'bound')
 }
-
-const OBSERVE = { mode: 'observe', cacheTtlSeconds: 30 }
 
 const PROBE_NEEDS_RESOLVER =
   '[BymaxAuthModule] controllers.tenantProbe needs registryTenantResolver as the tenantIdResolver: ' +

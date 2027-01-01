@@ -56,9 +56,14 @@ describe('resolveTenants', () => {
     expect(() => check({ mode: 'off', [field]: value })).toThrow(`tenants.${field}`)
   })
 
-  // Scenario: a mode that is not off or observe, among them the stage that is not shipped yet.
-  it.each([['enforce'], ['ENFORCE'], [true], [1], ['']])('refuses mode %p', (mode) => {
-    expect(() => check({ mode })).toThrow("tenants.mode must be 'off' or 'observe'")
+  // Scenario: a mode that is not one of the three.
+  it.each([['ENFORCE'], ['enforced'], [true], [1], ['']])('refuses mode %p', (mode) => {
+    expect(() => check({ mode })).toThrow("tenants.mode must be 'off', 'observe' or 'enforce'")
+  })
+
+  // Scenario: `enforce` is selectable. Expected: the resolved options carry it.
+  it('accepts enforce', () => {
+    expect(resolveTenants({ mode: 'enforce' }).mode).toBe('enforce')
   })
 
   // Scenario: the host adds labels. Expected: the built-in ones come first, then the host's, each once.

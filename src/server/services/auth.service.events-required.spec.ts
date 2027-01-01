@@ -137,6 +137,7 @@ function infrastructure(crosses: boolean) {
 }
 
 const RESOLVED = {
+  tenants: { mode: 'off' },
   registration: 'open',
   emailVerification: { required: false, otpTtlSeconds: 600 },
   blockedStatuses: ['BANNED'],

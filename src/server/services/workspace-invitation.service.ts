@@ -43,6 +43,7 @@ import type {
   WorkspaceRef
 } from '../interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { redactedChannelError } from '../utils/describe-error'
 import { ownMembership } from '../utils/host-scope'
 import { maskEmail } from '../utils/mask-email'
@@ -92,7 +93,7 @@ export class WorkspaceInvitationService {
     @Inject(GUARDED_WORKSPACE_REPOSITORY) private readonly workspaces: IWorkspaceRepository,
     @Inject(GUARDED_MEMBERSHIP_REPOSITORY) private readonly memberships: IMembershipRepository,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly email: IEmailProvider,
-    @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions,
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Optional()
     @Inject(WorkspaceAuditService)
     private readonly trail?: WorkspaceAuditService,
@@ -266,7 +267,8 @@ export class WorkspaceInvitationService {
    */
   async preview(token: string): Promise<WorkspaceInvitationPreview> {
     const record = await pinned(this.store.readByHash(sha256(token)))
-    if (record !== null) await pinned(this.tenantGate?.assertUsable(record.tenantId))
+    if (record !== null)
+      await pinned(assertTenantUsable(this.options, this.tenantGate ?? null, record.tenantId))
     const probe = lookupOf(record)
     const workspaceRead = started(
       this.workspaces.findById({ tenantId: probe.tenantId, workspaceId: probe.workspaceId })
