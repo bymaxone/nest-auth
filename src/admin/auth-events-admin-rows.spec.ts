@@ -41,6 +41,15 @@ describe('the rows of a page', () => {
     expect(r.seen[1]).toMatchObject({ details: { returned: 1, dropped: 1 } })
   })
 
+  // Scenario: the types filter is sent and the store answers a well-formed row of another type, beside one that matches.
+  // Expected: the other row is left out and counted; it is not dropped for a reason outside its vocabulary.
+  it('applies the types filter on its own', async () => {
+    const r = rig({ items: [record(1, { type: 'login', reason: null }), record(2)] })
+    const page = await r.service.listEvents({ ...QUERY, types: ['login_failed'] }, MEMBER)
+    expect(page.items.map((item) => item.id)).toEqual(['e2'])
+    expect(r.seen[1]).toMatchObject({ details: { returned: 1, dropped: 1 } })
+  })
+
   it('keeps a row whose optional fields are null, and one whose way is in the list', async () => {
     const r = rig({
       items: [

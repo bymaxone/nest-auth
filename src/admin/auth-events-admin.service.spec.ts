@@ -257,7 +257,9 @@ describe('AuthEventsAdminService.listEvents', () => {
   ])('answers 503 when the store answers %s', async (_name, value) => {
     const r = rig()
     r.answer.value = value
-    expect(await refusal(r.service.listEvents(QUERY, MEMBER))).toMatchObject({ status: 503 })
+    const refused = await refusal(r.service.listEvents(QUERY, MEMBER))
+    expect(refused).toMatchObject({ status: 503, code: 'auth.service_unavailable' })
+    expect(refused.error.cause).toBeUndefined()
     expect(r.seen.map((event) => event.outcome)).toEqual(['requested', 'failed'])
   })
 
@@ -271,7 +273,7 @@ describe('AuthEventsAdminService.listEvents', () => {
         record(3, { tenantId: '', plane: 'platform' }),
         record(4, { at: '2026-12-22T00:00:00.000Z' }),
         record(5, { at: '2026-12-21T00:00:00.000Z' }),
-        record(6, { type: 'login' })
+        record(6, { type: 'login', reason: null })
       ]
     })
     const page = await r.service.listEvents({ ...QUERY, types: ['login_failed'] }, MEMBER)
