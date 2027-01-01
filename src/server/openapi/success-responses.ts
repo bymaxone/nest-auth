@@ -66,6 +66,7 @@ const CAPABILITIES = {
     'workspaces',
     'profile',
     'preferences',
+    'tenants',
     'routePrefix'
   ],
   properties: {
@@ -138,6 +139,11 @@ const CAPABILITIES = {
     },
     profile: FLAG,
     preferences: FLAG,
+    tenants: {
+      type: 'object',
+      required: ['registry'],
+      properties: { registry: { type: 'boolean' } }
+    },
     routePrefix: { type: 'string' }
   }
 }

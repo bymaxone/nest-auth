@@ -34,9 +34,7 @@ const MOUNT_PREFIXES = ['', '/auth'] as const
  */
 export const FOREIGN_SUITES: Readonly<Record<string, string>> = {
   'exception-filter.e2e-spec.ts':
-    'plants host exceptions in the repositories, so its codes are whatever the host threw',
-  'tenant-gate-record-bound.e2e-spec.ts':
-    'drives the tenant refusals of the record-bound routes, which the OpenAPI fragment does not declare yet'
+    'plants host exceptions in the repositories, so its codes are whatever the host threw'
 }
 
 /**
