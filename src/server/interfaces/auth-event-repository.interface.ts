@@ -148,7 +148,8 @@ export interface IAuthEventRepository {
    * Reads one page, newest first. Rows that share an instant keep one order, so paging skips none
    * and repeats none. The library passes `from` and `to` as `Date#toISOString` strings.
    *
-   * @returns The rows and the cursor of the next page, `null` on the last.
+   * @returns The rows and the cursor of the next page, `null` on the last. The cursor reaches the caller of the admin read
+   *   signed but readable, so it must carry nothing that caller may not see: no address, no email.
    */
   list(
     params: ListAuthEventsParams,

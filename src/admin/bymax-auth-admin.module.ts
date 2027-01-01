@@ -44,6 +44,8 @@ import {
 import type { AdminStatuses } from './admin-options'
 import { AuthAuditExportService } from './audit-export.service'
 import { AuthAdminService } from './auth-admin.service'
+import { authEventsAdminProviders } from './auth-events-admin-providers'
+import { AuthEventsAdminService } from './auth-events-admin.service'
 import { PlatformAdminActions } from './platform-admin-actions'
 import { PlatformAdminCredentials } from './platform-admin-credentials'
 import {
@@ -307,6 +309,7 @@ const EXPORTED_SERVICES = [
   AuthAdminService,
   AuthAccountAdminService,
   AuthAuditExportService,
+  AuthEventsAdminService,
   PlatformAdminService,
   TenantAdminService,
   WorkspaceAdminService
@@ -339,6 +342,7 @@ function assemble(
       TenantStatusActions,
       TenantAdminService,
       ...workspaceAdminProviders(),
+      ...authEventsAdminProviders(),
       ...optionProviders,
       {
         provide: BYMAX_AUTH_ADMIN_DIRECTORY,

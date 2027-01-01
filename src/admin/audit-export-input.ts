@@ -43,12 +43,18 @@ function malformed(): AuthException {
 }
 
 /**
- * Every property of the input as a name and its value, each read once.
+ * Every own property of a call's input as a name and its value, each read once.
  *
- * Refused: a symbol key, a name this export does not take, an accessor, and a name this export takes
- * that the input only inherits, since an inherited filter would be dropped and widen the export.
+ * Refused: an own symbol key, an own name not in `names`, an own accessor (enumerable or not), and a name
+ * in `names` that the input only inherits, since an inherited filter would be dropped and widen the read.
+ * An inherited name that is not in `names` is ignored, so a class may keep helper getters on its prototype.
+ *
+ * @param input - What the caller passed.
+ * @param names - The names the call takes.
+ * @returns A map of each own name to its value.
+ * @throws {@link AuthException} `auth.validation` for any of the refusals above.
  */
-function entries(input: object, names: ReadonlySet<string>): Map<string, unknown> {
+export function entries(input: object, names: ReadonlySet<string>): Map<string, unknown> {
   const read = new Map<string, unknown>()
   for (const key of Reflect.ownKeys(input)) {
     const descriptor = Object.getOwnPropertyDescriptor(input, key)

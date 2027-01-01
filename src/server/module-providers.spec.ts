@@ -7,6 +7,7 @@
 import type { Provider } from '@nestjs/common'
 
 import {
+  BYMAX_AUTH_EVENT_REPOSITORY,
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_TENANT_REGISTRY,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
@@ -18,7 +19,8 @@ import { ADMIN_CAPABILITY_TOKENS } from './utils/admin-capabilities'
 const OPTIONAL = [
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
-  BYMAX_AUTH_TENANT_REGISTRY
+  BYMAX_AUTH_TENANT_REGISTRY,
+  BYMAX_AUTH_EVENT_REPOSITORY
 ] as const
 
 const supplied = (token: symbol): Provider => ({ provide: token, useValue: {} })
