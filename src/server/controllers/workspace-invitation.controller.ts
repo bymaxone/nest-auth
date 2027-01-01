@@ -69,7 +69,8 @@ import type { InvitationPage } from '../utils/workspace-invitation-page'
  * Every route but the preview needs a verified dashboard access token and passes
  * {@link WorkspaceGuard}, which checks the caller's membership and the permission the route
  * declares. The preview is public: it answers what a token is for, and every token that cannot be
- * previewed gets the same answer.
+ * previewed gets the same answer, except that in `enforce` a token that exists answers with the
+ * tenant gate's refusal when its tenant is unusable.
  *
  * @remarks
  * Route prefix (`/workspaces`) is relative — the consuming application applies a global prefix.
@@ -209,7 +210,8 @@ export class WorkspaceInvitationController {
    * @param dto - The token.
    * @returns The workspace, the inviter, the role, the masked address and whether an account exists.
    * @throws {AuthException} `auth.invalid_invitation_token` for every token that cannot be
-   *   previewed, whatever the reason.
+   *   previewed, whatever the reason; in `enforce`, the tenant gate's refusal of the tenant of a
+   *   token that exists.
    */
   @Public()
   @Throttle(AUTH_THROTTLE_CONFIGS.workspaceInvitationPreview)
@@ -230,7 +232,8 @@ export class WorkspaceInvitationController {
    * @returns The workspace the caller joined and the role they hold there.
    * @throws {AuthException} `auth.invalid_invitation_token` for any token that cannot be honoured;
    *   `auth.invitation_email_mismatch` or `auth.email_not_verified` for a caller the invitation
-   *   is not addressed to, with the token left unspent.
+   *   is not addressed to, with the token left unspent; in `enforce`, the tenant gate's refusal of
+   *   the invitation's tenant, with the token left unspent.
    */
   @UseGuards(JwtAuthGuard, UserStatusGuard)
   @Throttle(AUTH_THROTTLE_CONFIGS.workspaceInvitationAccept)
@@ -254,7 +257,8 @@ export class WorkspaceInvitationController {
    * @param res - Response, for the cookies the delivery mode sets.
    * @returns The session in the configured delivery mode, with the workspace joined and the role.
    * @throws {AuthException} `auth.invalid_invitation_token`; `auth.email_already_exists` when the
-   *   address already has an account, which then accepts by signing in; and the password policy.
+   *   address already has an account, which then accepts by signing in; the password policy; and,
+   *   in `enforce`, the tenant gate's refusal of the invitation's tenant, with the token unspent.
    */
   @Public()
   @Throttle(AUTH_THROTTLE_CONFIGS.workspaceInvitationAcceptSignup)

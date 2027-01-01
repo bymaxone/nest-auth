@@ -40,6 +40,7 @@ import { AuthEventsRecorder } from './auth-events.recorder'
 import { isStoredInvitation, type StoredInvitation } from './invitation-record'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
 
 /**
@@ -95,8 +96,29 @@ export class InvitationService {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
+
+  /**
+   * Asks the tenant gate about the tenant of an invitation, without spending the invitation.
+   *
+   * The record is read with a plain `GET`, so only `consumeInvitation` spends it, and that is the
+   * step that refuses a missing or unreadable record. Such a record is not judged here. With the
+   * gate off nothing is read.
+   *
+   * @param tokenKey - The Redis key of the invitation.
+   * @throws The gate's tenant refusal in `enforce`.
+   */
+  private async assertInvitedTenantUsable(tokenKey: string): Promise<void> {
+    if (this.tenantGate === null || this.options.tenants.mode === 'off') return
+    const raw = await pinned(this.redis.get(tokenKey))
+    if (!raw) return
+    const invitation = this.parseInvitation(raw)
+    if (invitation !== null) await pinned(this.tenantGate.assertUsable(invitation.tenantId))
+  }
 
   /** The host's hooks, read from the module's binding when a hook is needed. */
   private get hooks(): IAuthHooks | null {
@@ -597,6 +619,8 @@ export class InvitationService {
    * @returns Full `AuthResult` with access + refresh tokens and the new user record.
    * @throws `AuthException` with `INVALID_INVITATION_TOKEN` if the token is missing or malformed.
    * @throws `AuthException` with `EMAIL_ALREADY_EXISTS` if the email is taken.
+   * @throws The tenant gate's refusal when the invitation's tenant is unknown, suspended or pending
+   *   deletion, or the registry cannot answer, in `enforce`; the invitation is still unspent then.
    */
   async acceptInvitation(
     dto: AcceptInvitationDto,
@@ -605,6 +629,8 @@ export class InvitationService {
     headers: Record<string, string | string[] | undefined>
   ): Promise<AuthResult> {
     const tokenKey = `inv:${sha256(dto.token)}`
+
+    await pinned(this.assertInvitedTenantUsable(tokenKey))
 
     // The breach screen runs BEFORE the token is spent, and the ordering is the point. The
     // consume below is a single-use `GETDEL`, so anything that fails after it destroys the
@@ -624,31 +650,7 @@ export class InvitationService {
     // of the stored record, which only the consume produces.
     await pinned(this.passwordService.assertAcceptable(dto.password, 'password'))
 
-    // Atomically read and delete — single-use enforcement prevents race conditions.
-    const raw = await pinned(this.redis.getdel(tokenKey))
-
-    if (!raw) {
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
-    }
-
-    // Validate JSON structure before trusting any field values.
-    let parsed: unknown
-    try {
-      parsed = parseJson(raw)
-    } catch {
-      // A record that exists but does not parse is corrupted storage, not an expired or
-      // forged invitation — the caller cannot tell the two apart (both answer the same code)
-      // and only this line does.
-      logEvent(this.logger, 'AUTH_RECORD_INVALID', { record: 'stored_invitation' })
-      // Stryker disable next-line CallExpression: equivalent — the warn above is already emitted, and with this throw gone the unparsed record fails `isStoredInvitation` on the next line and raises the identical INVALID_INVITATION_TOKEN.
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
-    }
-
-    if (!isStoredInvitation(parsed)) {
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
-    }
-
-    const invitation = parsed
+    const invitation = await pinned(this.consumeInvitation(tokenKey))
 
     // The record is already gone; drop the index that pointed at it so a later revoke does not
     // report success over an invitation that was accepted. Both carry the same TTL, so this is
@@ -712,6 +714,41 @@ export class InvitationService {
     )
 
     return checked(result)
+  }
+
+  /**
+   * Atomically reads and deletes a stored invitation and validates its shape.
+   *
+   * @param tokenKey - The Redis key of the invitation.
+   * @returns The validated record; it is spent whatever happens next.
+   * @throws {@link AuthException} with `INVALID_INVITATION_TOKEN` for a missing or malformed record.
+   */
+  private async consumeInvitation(tokenKey: string): Promise<StoredInvitation> {
+    // Atomically read and delete — single-use enforcement prevents race conditions.
+    const raw = await pinned(this.redis.getdel(tokenKey))
+
+    if (!raw) {
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
+    }
+
+    // Validate JSON structure before trusting any field values.
+    let parsed: unknown
+    try {
+      parsed = parseJson(raw)
+    } catch {
+      // A record that exists but does not parse is corrupted storage, not an expired or
+      // forged invitation — the caller cannot tell the two apart (both answer the same code)
+      // and only this line does.
+      logEvent(this.logger, 'AUTH_RECORD_INVALID', { record: 'stored_invitation' })
+      // Stryker disable next-line CallExpression: equivalent — the warn above is already emitted, and with this throw gone the unparsed record fails `isStoredInvitation` on the next line and raises the identical INVALID_INVITATION_TOKEN.
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
+    }
+
+    if (!isStoredInvitation(parsed)) {
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
+    }
+
+    return checked(parsed)
   }
 
   /**

@@ -51,6 +51,7 @@ import { AuthEventsRecorder } from './auth-events.recorder'
 import { MembershipService } from './membership.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
 import { WorkspaceAccessService } from './workspace-access.service'
 import { WorkspaceEventsService } from './workspace-events.service'
@@ -123,7 +124,10 @@ export class WorkspaceInvitationAcceptService {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly authEvents: AuthEventsRecorder | null = null
+    private readonly authEvents: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {
     if (options.workspaces === undefined) {
       throw new Error(
@@ -147,10 +151,11 @@ export class WorkspaceInvitationAcceptService {
    * @returns The workspace the caller joined and the role they hold there, which is the role they
    *   already held when they were a member before.
    * @throws {AuthException} `auth.invalid_invitation_token` for a token that cannot be honoured,
-   *   whatever the reason; `auth.invitation_email_mismatch` when the caller's address is not the
-   *   invited one and `auth.email_not_verified` when it is but is not verified, each with the
-   *   token left unspent; `auth.workspace_limit_reached` for a bootstrap invitation the caller may
-   *   not own another workspace of.
+   *   whatever is wrong with the token itself; `auth.invitation_email_mismatch` when the caller's
+   *   address is not the invited one and `auth.email_not_verified` when it is but is not verified,
+   *   each with the token left unspent; `auth.workspace_limit_reached` for a bootstrap invitation
+   *   the caller may not own another workspace of; the tenant gate's refusal of the invitation's
+   *   tenant in `enforce`, with the token left unspent.
    */
   async accept(
     caller: { sub: string; tenantId: string },
@@ -158,6 +163,7 @@ export class WorkspaceInvitationAcceptService {
     context: HookContext
   ): Promise<AcceptedInvitation> {
     const loaded = await pinned(this.load(token))
+    await pinned(this.tenantGate?.assertUsable(loaded.record.tenantId))
     const user = await pinned(this.users.findById({ id: caller.sub, tenantId: caller.tenantId }))
     if (user === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     if (user.tenantId !== loaded.record.tenantId) throw invalidToken()
@@ -252,13 +258,15 @@ export class WorkspaceInvitationAcceptService {
    *   and no membership or session; a refused `login` leaves the membership written, the invitation
    *   spent and no session. Either way the invitee has an account, so a retry answers
    *   `auth.email_already_exists`. A failed epoch read surfaces its own error after `register` is
-   *   stored, with no membership and no session.
+   *   stored, with no membership and no session. In `enforce`, the tenant gate's refusal of the
+   *   invitation's tenant, with nothing written and the token unspent.
    */
   async acceptSignup(
     dto: AcceptWorkspaceInvitationSignupDto,
     request: SignupRequest
   ): Promise<AcceptedSignup> {
     const loaded = await pinned(this.load(dto.token))
+    await pinned(this.tenantGate?.assertUsable(loaded.record.tenantId))
     await pinned(this.assertStillGrantable(loaded.record))
     const { email, tenantId } = loaded.record
     if ((await pinned(this.users.findByEmail({ email, tenantId }))) !== null) {
