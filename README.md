@@ -2884,6 +2884,71 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **`describeConfig()`** reports, with one bounded probe of the store, whether the store is configured and reachable and every bound the reads enforce (`AuthEventsConfig`). The probe asks for one row and discards the answer unread.
 - **The audit hook sees tenant ids and counts, and the caller sees e-mail addresses in full.** The controller must not log the results.
 
+#### The vocabulary and who may read it
+
+An event has one of these types. `login_failed` and `sessions_revoked` carry a reason; a reason outside the list of its type is stored as `null`, and every other type only ever carries `null`. `via` is one of `password`, `oauth`, `mfa`, `invitation`, `id_token`, `admin`. The same lists are exported as `AUTH_EVENT_VOCABULARY` and `AUTH_EVENT_VIAS`, and the wire contract carries them in its `authEvents` section.
+
+<!-- auth-event-vocabulary:start -->
+
+| Type                         | Reasons                                                                                                                                                                                                                          |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `login`                      | none                                                                                                                                                                                                                             |
+| `login_failed`               | `invalid_credentials`, `account_blocked`, `email_not_verified`, `locked_out`                                                                                                                                                     |
+| `logout`                     | none                                                                                                                                                                                                                             |
+| `register`                   | none                                                                                                                                                                                                                             |
+| `lockout`                    | none                                                                                                                                                                                                                             |
+| `refresh_token_reuse`        | none                                                                                                                                                                                                                             |
+| `mfa_challenge_failed`       | none                                                                                                                                                                                                                             |
+| `mfa_enabled`                | none                                                                                                                                                                                                                             |
+| `mfa_disabled`               | none                                                                                                                                                                                                                             |
+| `mfa_reset`                  | none                                                                                                                                                                                                                             |
+| `password_changed`           | none                                                                                                                                                                                                                             |
+| `password_reset`             | none                                                                                                                                                                                                                             |
+| `email_verified`             | none                                                                                                                                                                                                                             |
+| `email_changed`              | none                                                                                                                                                                                                                             |
+| `sessions_revoked`           | `logout`, `session_revoked`, `other_sessions_revoked`, `all_sessions_revoked`, `account_unavailable`, `password_changed`, `password_reset`, `mfa_enabled`, `mfa_disabled`, `session_evicted`, `refresh_reuse`, `account_deleted` |
+| `oauth_login`                | none                                                                                                                                                                                                                             |
+| `account_deleted`            | none                                                                                                                                                                                                                             |
+| `account_deletion_scheduled` | none                                                                                                                                                                                                                             |
+| `account_deletion_cancelled` | none                                                                                                                                                                                                                             |
+| `unlock`                     | none                                                                                                                                                                                                                             |
+
+<!-- auth-event-vocabulary:end -->
+
+A dashboard controller reads the tenant and the actor from the verified token, never from the body, and sits behind the application's own admin guard:
+
+```ts
+import { Body, Controller, Post, UseGuards } from '@nestjs/common'
+import { CurrentUser, JwtAuthGuard, Roles, RolesGuard } from '@bymax-one/nest-auth'
+import type { DashboardJwtPayload } from '@bymax-one/nest-auth'
+import { AuthEventsAdminService } from '@bymax-one/nest-auth/admin'
+import type { AdminActorInput, ListAuthEventsInput } from '@bymax-one/nest-auth/admin'
+
+@Controller('back-office/auth-events')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
+export class BackOfficeAuthEventsController {
+  constructor(private readonly events: AuthEventsAdminService) {}
+
+  // The tenant and the actor come from the verified token; a tenant in the body is replaced.
+  @Post('search')
+  search(
+    @CurrentUser() caller: DashboardJwtPayload,
+    @Body() body: Omit<ListAuthEventsInput, 'tenantId'>
+  ) {
+    const actor: AdminActorInput = {
+      plane: 'dashboard',
+      userId: caller.sub,
+      role: caller.role,
+      tenantId: caller.tenantId
+    }
+    return this.events.listEvents({ ...body, tenantId: caller.tenantId }, actor)
+  }
+}
+```
+
+> **Warning.** An event log that an ordinary user can reach is an oracle about other people's accounts: it answers who signed in, from which network, and which addresses exist. The library authorizes nothing here beyond the tenant of the actor; the route, the guard and the role are the host's, so put the route behind the strictest admin guard the application has.
+
 #### Reading across tenants: `listEventsAcrossTenants`
 
 - **`listEventsAcrossTenants(params, actor)`** returns one page of `AuthEventViewAcrossTenants` (an `AuthEventView` with the `tenantId` of its row), newest first, for a **platform actor only**. A dashboard actor and the system caller are refused with `403 auth.forbidden` before the store is asked. `params` is `ListAuthEventsAcrossTenantsInput`: the same window, filters and page as `listEvents`, with `tenantIds` in place of `tenantId`; a call that sends `tenantId`, or `tenantIds` to `listEvents`, is `400 auth.validation`.
@@ -3865,6 +3930,7 @@ before any request. The hash is not a credential; it cannot be turned back into 
 - **It does not mount an admin API for service keys, platform operations or account administration.** `ApiKeyService`, the support-desk operations, `AuthAccountAdminService` and `WorkspaceAdminService` are methods; the routes and who may call them are yours.
 - **It does not rate-limit per service key.** Per-address limits on the auth routes are built in; limits on your own routes and on a verified key are yours (`@nestjs/throttler`).
 - **It does not authenticate a WebSocket on `@nestjs/platform-ws`.** `WsJwtGuard` reads a Socket.IO `handshake`, which the raw `ws` adapter does not provide.
+- **It does not store the event log, authorize its reader or locate an address.** The events go to the store you bind, the route that reads them and its guard are yours, and an address is shown as a network and a handle, never as a place.
 - **It does not depend on Passport, a crypto package, or `@bymax-one/nest-core`.** Cryptography is `node:crypto`; guards verify the JWT through `@nestjs/jwt`.
 
 ---
