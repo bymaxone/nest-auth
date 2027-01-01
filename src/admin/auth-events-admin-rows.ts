@@ -55,7 +55,7 @@ function instant(value: unknown): number {
 }
 
 /** Whether the reason is null or belongs to the closed vocabulary of the row's type. */
-function reasonInVocabulary(row: Row): boolean {
+export function reasonInVocabulary(row: Row): boolean {
   if (row.reason === null) return true
   const allowed: readonly string[] = AUTH_EVENT_VOCABULARY[row.type as AuthEventType]
   return typeof row.reason === 'string' && allowed.includes(row.reason)

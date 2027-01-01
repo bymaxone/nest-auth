@@ -362,6 +362,26 @@ describe('AuthEventsAdminService counts', () => {
       expect((refused.error as AuthException).cause).toBe(cause)
     })
 
+    it('answers 503 and closes the audit as failed when a row of the answer throws on reading', async () => {
+      const r = rig()
+      const row = { type: 'login_failed', reason: null, ip: '198.51.100.7', distinctUsers: 1 }
+      r.countAnswer.value = [
+        Object.defineProperty(row, 'count', {
+          get: (): number => {
+            throw new Error('boom')
+          },
+          enumerable: true
+        })
+      ]
+      expect((await refusal(r.service.countByReason(QUERY, MEMBER))).code).toBe(
+        'auth.service_unavailable'
+      )
+      expect((await refusal(r.service.countByIp(QUERY, MEMBER))).code).toBe(
+        'auth.service_unavailable'
+      )
+      expect(r.seen.map((e) => e.outcome)).toEqual(['requested', 'failed', 'requested', 'failed'])
+    })
+
     it('answers 503 when it does not answer within timeoutMs', async () => {
       const r = rig({ events: { timeoutMs: 20 } })
       r.countAnswer.value = (): Promise<unknown> => new Promise(() => undefined)
