@@ -83,6 +83,17 @@ describe('projectReasonCounts', () => {
       ])
     ).toHaveLength(3)
   })
+
+  it.each([
+    ['a row that is null', [null]],
+    ['a type outside the vocabulary and no reason', [{ type: 'nope', reason: null, count: 1 }]],
+    ['a type outside the vocabulary and a reason', [{ ...REASON, type: 'nope' }]]
+  ])('answers %s with a refusal of its own, not a failure read from it', (_name, answer) => {
+    expect(caught(() => projectReasonCounts(answer))).toMatchObject({
+      status: 503,
+      cause: undefined
+    })
+  })
 })
 
 describe('projectIpCounts', () => {
