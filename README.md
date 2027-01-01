@@ -2886,7 +2886,7 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 
 #### The vocabulary and who may read it
 
-An event has one of these types. `login_failed` and `sessions_revoked` carry a reason; a reason outside the list of its type is stored as `null`, and every other type only ever carries `null`. `via` is one of `password`, `oauth`, `mfa`, `invitation`, `id_token`, `admin`. The same lists are exported as `AUTH_EVENT_VOCABULARY` and `AUTH_EVENT_VIAS`, and the wire contract carries them in its `authEvents` section.
+An event has one of these types. `login_failed` and `sessions_revoked` carry a reason; a reason outside the list of its type is stored as `null`, and every other type only ever carries `null`. The types and reasons are exported as `AUTH_EVENT_VOCABULARY` and the values of `via` as `AUTH_EVENT_VIAS`.
 
 <!-- auth-event-vocabulary:start -->
 
@@ -2955,7 +2955,7 @@ export class BackOfficeAuthEventsController {
 - **`tenantIds` is one to 50 distinct ids of 1 to 128 characters, or absent.** Absent, or an own `undefined`, reads every tenant and the platform plane, so a host that derives the list from its own data must refuse when that list is missing. A row of the platform plane carries the empty tenant (`tenantId: ''`), so it is returned only when `tenantIds` is absent.
 - **A caller paging keeps the same `from`, `to` and `tenantIds`.** The cursor is sealed to the kind of read and the tenants it named, in any order, so a read that names other tenants, or none, restarts at the first page.
 - **The audit record names the scope, never a tenant.** `auth.events.read` carries `scope` (`tenants` or `all`) and `tenantCount`, with no tenant id and no filter value; the same `503` applies when the host has no `onAdminAction` hook.
-- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `ExportAuthEventsInput`, `AuthEventsExportResult`, `PurgeAuthEventsInput`, `PurgeAuthEventsAcrossTenantsInput`, `PurgeAuthEventsResult`, `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput`, `AuthEventsConfig`, `AuthEventReasonCountView`, `AuthEventReasonCounts`, `AuthEventIpCountView`, `AuthEventIpCounts`, `CountAuthEventsInput`, `CountAuthEventsAcrossTenantsInput`, `CountAuthEventsByIpInput` and `CountAuthEventsByIpAcrossTenantsInput`.
+- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types of its inputs and results.
 
 ```ts
 import { Body, Controller, Post, UseGuards } from '@nestjs/common'
@@ -3004,7 +3004,7 @@ export class PlatformAuthEventsController {
 - **Every export is audited, from its first pull.** `auth.events.exported` is recorded `requested` before the first read (a host without an `onAdminAction` hook answers `503 auth.audit_unavailable` and no row is read) and `succeeded` or `failed` when the walk ends. The details carry the scope, the window, the names of the filters and the row count, `truncated` and `completed`, never a filter value or an address. A consumer that stops early closes `succeeded` with `completed: false`; one that abandons the iterator without closing it leaves only `requested`. A `signal` already aborted at the first pull throws its reason with nothing read and nothing recorded.
 - **An abort is never a short file.** Aborting the optional `signal` ends the export before a page, between rows and while a page is awaited: the iterator throws the signal's `reason` at the next `next()`, never a summary of a cut export, and the record closes `failed` there; `return()` after an abort (a `break`) closes `succeeded` with `completed: false`, and an abort with no further pull leaves only `requested`. An abort that lands after the last row of the last page has nothing left to stop, so the export finishes `succeeded` with `completed: true`. The store receives a signal that aborts with either the caller's or the page timeout.
 - **A row never carries the address.** Each view has `ipMasked` and `ipHandle`, as in `listEvents`. A row the store returns outside the tenant or the filters is left out, counted in the audit record and logged as `AUTH_EVENTS_STORE_OUT_OF_SCOPE`.
-- **An e-mail address and a user agent are chosen by the person who signs in.** A CSV of the events must quote them as the audit export does: the `csvCell` above turns a cell that starts like a formula into text.
+- **An e-mail address and a user agent are chosen by the person who signs in.** A CSV of the events must quote them as the audit export does, so that a cell that starts like a formula becomes text.
 
 ```ts
 const walk = events.exportEvents({ tenantId, from, to, types: ['login_failed'] }, actor)
