@@ -89,8 +89,11 @@ auth.api_key_invalid` (audit reason `tenant_mismatch`). The exception is a resol
   carries `tenantId`.
 - With `tenants.mode` set to `observe`, the guard also asks the tenant gate about the tenant that
   owns the key, with or without a resolver, after that comparison and before the scope check. The
-  request is admitted, and the refusal it would have met is counted and logged. An
-  installation-level key has no tenant and is never asked about.
+  request is admitted, and the refusal it would have met is counted and logged. With `enforce`,
+  the request ends with the gate's refusal (`auth.tenant_not_found`, `auth.tenant_suspended` or
+  `auth.tenant_registry_unavailable`) and the hook event is `denied` with reason `tenant_unusable`,
+  or `store_error` when the gate could not answer. An installation-level key has no tenant and is
+  never asked about.
 
 `ApiKeyService.list` takes `level`, `tenantId` and `workspaceId` for the operator's own screen.
 `ApiKeyService.forTenant(tenantId)` returns a surface confined to one tenant: it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks

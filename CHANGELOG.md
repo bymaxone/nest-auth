@@ -43,8 +43,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `signal`. **Apply to a derived backend:** the route exists only with `controllers.tenantProbe: true`, so a host whose sign-up page
   checks a host name turns it on.
 - The failure of a refresh that the tenant gate refuses carries the library's `code` (`auth.tenant_suspended` or
-  `auth.tenant_not_found`) on the cookie and the bearer client, and keeps the session: the error's status stays `0`, so
-  `AuthProvider` does not sign the user out. **Apply to a derived backend:** a client that switches on the error of a refresh can read
+  `auth.tenant_not_found`) on the cookie and the bearer client, and keeps the session: on `getMe` (through its silent refresh) and on the bearer client the
+  error's status stays `0`, so `AuthProvider` does not sign the user out. The cookie client's explicit `refresh()` is a plain
+  POST and throws with the wire status, `403` or `404`, and the code. **Apply to a derived backend:** a client that switches on the error of a refresh can read
   `error.code` to tell a refused tenant from a network failure; nothing else changes, and the wire contract is unchanged.
 - `GET /capabilities` reports `tenants: { registry: boolean }`, `true` when a tenant registry is bound and `tenants.mode` is not
   `off`. The conformance file `wire-contract.json` lists `tenants` among the members; its `schemaVersion` and `version` do not
