@@ -63,7 +63,15 @@ export type {
   AuthEventsConfig,
   AuthEventsPage,
   AuthEventView,
+  AuthEventIpCountView,
+  AuthEventIpCounts,
+  AuthEventReasonCountView,
+  AuthEventReasonCounts,
   AuthEventViewAcrossTenants,
+  CountAuthEventsAcrossTenantsInput,
+  CountAuthEventsByIpAcrossTenantsInput,
+  CountAuthEventsByIpInput,
+  CountAuthEventsInput,
   ListAuthEventsAcrossTenantsInput,
   ListAuthEventsInput
 } from './auth-events-admin.types'

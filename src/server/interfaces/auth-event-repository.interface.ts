@@ -101,7 +101,10 @@ export interface ListAuthEventsParams extends AuthEventsFilter, AuthEventsScope 
 /** Input to {@link IAuthEventRepository.countByReason} and {@link IAuthEventRepository.countByIp}. */
 export interface CountAuthEventsParams
   extends Pick<AuthEventsFilter, 'from' | 'to' | 'types'>, AuthEventsScope {
-  /** For `countByIp`, how many addresses to return at most. */
+  /**
+   * For `countByIp`, how many addresses to return at most. A caller may ask for up to 51: the 50 it shows plus one to
+   * tell the list is complete.
+   */
   topN?: number
 }
 
