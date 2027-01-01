@@ -119,7 +119,7 @@ function distinct<T extends string>(value: unknown, max: number, accept: (item: 
 }
 
 /** The tenants a read across tenants names: one to 50 distinct ids, or absent for every tenant. */
-function readTenantIds(value: unknown): string[] | undefined {
+export function readTenantIds(value: unknown): string[] | undefined {
   if (value === undefined) return undefined
   return distinct(value, MAX_TENANT_IDS, (item) => {
     if (!TENANT_TEXT.test(item)) throw invalid()
@@ -128,7 +128,7 @@ function readTenantIds(value: unknown): string[] | undefined {
 }
 
 /** The types of a read, from the vocabulary. */
-function readTypes(value: unknown): AuthEventType[] {
+export function readTypes(value: unknown): AuthEventType[] {
   return distinct(value, AUTH_EVENT_TYPES.length, (item) => {
     if (!AUTH_EVENT_TYPES.includes(item as AuthEventType)) throw invalid()
     return item as AuthEventType
@@ -188,9 +188,9 @@ function readLimit(value: unknown, bounds: EventReadBounds): number {
 }
 
 /** The window of a read, as instants. */
-function readWindow(
+export function readWindow(
   read: ReadonlyMap<string, unknown>,
-  bounds: EventReadBounds
+  bounds: Pick<EventReadBounds, 'maxWindowMs'>
 ): { fromMs: number; toMs: number } {
   const fromMs = readInstant(read.get('from'))
   const toMs = readInstant(read.get('to'))

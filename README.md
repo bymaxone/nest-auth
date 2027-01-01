@@ -2890,7 +2890,7 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **`tenantIds` is one to 50 distinct ids of 1 to 128 characters, or absent.** Absent, or an own `undefined`, reads every tenant and the platform plane, so a host that derives the list from its own data must refuse when that list is missing. A row of the platform plane carries the empty tenant (`tenantId: ''`), so it is returned only when `tenantIds` is absent.
 - **A caller paging keeps the same `from`, `to` and `tenantIds`.** The cursor is sealed to the kind of read and the tenants it named, in any order, so a read that names other tenants, or none, restarts at the first page.
 - **The audit record names the scope, never a tenant.** `auth.events.read` carries `scope` (`tenants` or `all`) and `tenantCount`, with no tenant id and no filter value; the same `503` applies when the host has no `onAdminAction` hook.
-- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput` and `AuthEventsConfig`.
+- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput`, `AuthEventsConfig`, `AuthEventReasonCountView`, `AuthEventReasonCounts`, `AuthEventIpCountView`, `AuthEventIpCounts`, `CountAuthEventsInput`, `CountAuthEventsAcrossTenantsInput`, `CountAuthEventsByIpInput` and `CountAuthEventsByIpAcrossTenantsInput`.
 
 ```ts
 import { Body, Controller, Post, UseGuards } from '@nestjs/common'
@@ -2920,6 +2920,16 @@ export class PlatformAuthEventsController {
   }
 }
 ```
+
+#### Counting the events: `countByReason` and `countByIp`
+
+- **`countByReason(params, actor)`** returns one row for each type and reason that has events in the window, `{ items: [{ type, reason, count }] }`; a missing reason stays `null`. **`countByIp(params, actor)`** returns the busiest addresses, `{ items: [{ ipMasked, ipHandle, count, distinctAccounts }], isComplete }`, busiest first. `from` is inclusive and `to` exclusive, with the window bound of `listEvents`; `types` narrows the read; every bound is refused with `400 auth.validation`, never clamped, and so is a key that is not a parameter.
+- **The address is never returned.** Each row carries the network (`ipMasked`) and a keyed handle (`ipHandle`), as `listEvents` does. `distinctAccounts` counts accounts, an account being its plane, tenant and user id together, never a bare user id: the same id in two tenants, or on the dashboard and the platform plane, is two accounts.
+- **`topN` is 1 to 50 and defaults to 10.** The service asks the store for one address more than `topN`, shows `topN`, and sets `isComplete: false` when the store held more. Without `types`, `countByIp` counts `login_failed` and `lockout`, intersected with `events.types`; when none of them is recorded it answers an empty, complete list without asking the store.
+- **The tenant.** `countByReason` and `countByIp` take a `tenantId`: a dashboard actor of that tenant or a platform actor may call, and `''` names the platform plane, for a platform actor alone (`listEvents` does not take `''` and answers `400 auth.validation`; read the events of the platform plane with `listEventsAcrossTenants` and no `tenantIds`, whose rows carry `tenantId: ''`). `countByReasonAcrossTenants` and `countByIpAcrossTenants` take `tenantIds` (one to 50, or absent for every tenant and the platform plane) and are for a platform actor only. A dashboard actor on another tenant, and the system caller, answer `403 auth.forbidden` before the store is asked.
+- **Audit.** Each call is audited as `auth.events.read` through `onAdminAction` before the store is asked, with the scope, the window and `topN`, never a tenant id of a read across tenants, a filter value or an address. A host with no hook gets `503 auth.audit_unavailable`; a store that fails, is slow or answers a shape that is not a count gets `503 auth.service_unavailable`.
+- **A store must pass the conformance kit.** The order of `countByIp` and the answer for a window with no events are the store's: `runAuthEventPortConformance` from `@bymax-one/nest-auth/testing` checks them.
+- `AuthEventsConfig` also reports `maxExportRows`, the resolved `events.maxExportRows`.
 
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 
