@@ -217,3 +217,49 @@ export interface AuthEventsConfig {
   /** The most rows one export returns. */
   maxExportRows: number
 }
+
+/** The parameters of a purge of one tenant's events. */
+export interface PurgeAuthEventsInput {
+  /** The tenant to purge; `''` is the platform plane, which no tenant owns. */
+  tenantId: string
+  /** An ISO-8601 instant, not in the future: the events older than it are deleted. */
+  before: string
+  /** The most events to delete: 1 to 10,000. Call again for the rest. */
+  limit: number
+}
+
+/** The parameters of a purge across every tenant and the platform plane. */
+export interface PurgeAuthEventsAcrossTenantsInput {
+  /** An ISO-8601 instant, not in the future: the events older than it are deleted. */
+  before: string
+  /** The most events to delete: 1 to 10,000. Call again for the rest. */
+  limit: number
+}
+
+/** What a purge did. */
+export interface PurgeAuthEventsResult {
+  /** How many events were deleted. */
+  deleted: number
+  /**
+   * `true` when fewer than `limit` went, so no event older than `before` remains in the scope. This follows from the port's
+   * rule that `purge` deletes as many as `limit` allows; a store that stops short of it breaks the reading.
+   */
+  isComplete: boolean
+}
+
+/**
+ * The parameters of an export of one tenant's events: those of {@link ListAuthEventsInput} without a page, since an export
+ * owns its paging, and a signal that ends it.
+ */
+export interface ExportAuthEventsInput extends Omit<ListAuthEventsInput, 'cursor' | 'limit'> {
+  /** Ends the export when aborted: the iterator then throws the signal's reason, and the audit trail records it as failed. */
+  signal?: AbortSignal
+}
+
+/** What an export returns once it has yielded its last row. */
+export interface AuthEventsExportResult {
+  /** How many rows were yielded. */
+  rows: number
+  /** Whether more events matched than `events.maxExportRows` allowed. */
+  truncated: boolean
+}

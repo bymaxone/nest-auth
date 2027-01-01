@@ -195,6 +195,42 @@ export async function refusal(
   throw new Error('The call was not refused.')
 }
 
+/**
+ * A hook that records `requested` at once and holds every later event until `release`, so a spec can tell whether the
+ * code under test waits for the closing event.
+ */
+export function gatedHook(): {
+  hook: IAuthHooks
+  held: () => number
+  release: () => void
+} {
+  const gates: Array<() => void> = []
+  const hook: IAuthHooks = {
+    onAdminAction: (event) =>
+      event.outcome === 'requested'
+        ? undefined
+        : new Promise<void>((resolve) => {
+            gates.push(resolve)
+          })
+  }
+  return { hook, held: () => gates.length, release: () => gates.splice(0).forEach((g) => g()) }
+}
+
+/** Whether `call` has not settled after the other pending work has run. */
+export async function stillPending(call: Promise<unknown>): Promise<boolean> {
+  let settled = false
+  call.then(
+    () => {
+      settled = true
+    },
+    () => {
+      settled = true
+    }
+  )
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  return !settled
+}
+
 describe('the event log rig', () => {
   it('names a call that was not refused, and rethrows an error that is not an AuthException', async () => {
     await expect(refusal(Promise.resolve())).rejects.toThrow('The call was not refused.')

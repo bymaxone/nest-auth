@@ -72,8 +72,13 @@ export type {
   CountAuthEventsByIpAcrossTenantsInput,
   CountAuthEventsByIpInput,
   CountAuthEventsInput,
+  ExportAuthEventsInput,
+  AuthEventsExportResult,
   ListAuthEventsAcrossTenantsInput,
-  ListAuthEventsInput
+  ListAuthEventsInput,
+  PurgeAuthEventsAcrossTenantsInput,
+  PurgeAuthEventsInput,
+  PurgeAuthEventsResult
 } from './auth-events-admin.types'
 export { WorkspaceAdminService } from './workspace-admin.service'
 export type { ListWorkspacesInput, WorkspaceReference } from './workspace-admin.service'

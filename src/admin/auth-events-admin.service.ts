@@ -1,11 +1,11 @@
 /**
- * @fileoverview The read side of the authentication event log for an operator console: the events of one tenant or, for a
- * platform actor, of several, newest first, and the counts of them by reason and by address, through the host's event
- * repository.
+ * @fileoverview The authentication event log for an operator console, through the host's event repository: the events of one
+ * tenant or, for a platform actor, of several, newest first, the counts of them by reason and by address, an export of the
+ * events as an async iterable, and the purge of the events older than an instant.
  *
- * It registers no controller and no guard. Every read takes the caller as an actor from the host's own verified token, is
- * audited through `onAdminAction` before the store is asked, and returns no address: the view carries the network of the
- * address and a handle.
+ * It registers no controller and no guard. Every call takes the caller as an actor from the host's own verified token, is
+ * audited through `onAdminAction` before the store is asked (an export from its first pull), and returns no address: the
+ * view carries the network of the address and a handle.
  *
  * @layer Admin
  */
@@ -37,8 +37,11 @@ import { countAddresses, countReasons } from './auth-events-admin-counts'
 import type { CountDeps, CountWhere } from './auth-events-admin-counts'
 import { openCursor, sealCursor } from './auth-events-admin-cursor'
 import type { EventScope } from './auth-events-admin-cursor'
+import { readExportQuery, walkEvents } from './auth-events-admin-export'
 import { readEventQuery } from './auth-events-admin-input'
 import type { EventQuery } from './auth-events-admin-input'
+import { purgeEvents, readPurgeQuery } from './auth-events-admin-purge'
+import type { PurgeDeps } from './auth-events-admin-purge'
 import { projectAcrossPage, projectPage } from './auth-events-admin-rows'
 import type { ProjectedPage } from './auth-events-admin-rows'
 import { readStore } from './auth-events-admin-store-read'
@@ -53,8 +56,13 @@ import type {
   CountAuthEventsByIpAcrossTenantsInput,
   CountAuthEventsByIpInput,
   CountAuthEventsInput,
+  AuthEventsExportResult,
+  ExportAuthEventsInput,
   ListAuthEventsAcrossTenantsInput,
-  ListAuthEventsInput
+  ListAuthEventsInput,
+  PurgeAuthEventsAcrossTenantsInput,
+  PurgeAuthEventsInput,
+  PurgeAuthEventsResult
 } from './auth-events-admin.types'
 
 /** The audit action of a read of the log. */
@@ -118,12 +126,13 @@ type Projector<View extends AuthEventView> = (
 ) => ProjectedPage<View>
 
 /**
- * Reads the authentication event log for an operator console.
+ * Reads, counts, exports and purges the authentication event log for an operator console.
  *
  * A dashboard actor reads only their own tenant and a platform actor reads any; the system caller is refused. Each page of
  * a list and each count is its own read and its own `onAdminAction` pair (`auth.events.read`), so a host with no
  * `onAdminAction` hook gets `503 auth.audit_unavailable` and the store is not asked. The e-mail address is returned in
- * full, so the host's controller must not log what these methods return.
+ * full, so the host's controller must not log what these methods return. An export is audited by the same hook, from its
+ * first pull, and a purge is audited before the store is asked (`auth.events.exported`, `auth.events.purged`).
  */
 @Injectable()
 export class AuthEventsAdminService {
@@ -295,6 +304,116 @@ export class AuthEventsAdminService {
     const query = this.countQuery(params, { across: true, byIp: true })
     const auditActor = assertActor(actor, { platformOnly: true })
     return countAddresses(this.countDeps(), query, auditActor, acrossWhere(query))
+  }
+
+  /**
+   * Deletes the events of one tenant, or of the platform plane (`tenantId: ''`), older than `before`, at most `limit` of them.
+   * Only a platform actor may call. The purge is audited as `auth.events.purged`: nothing is deleted unless `requested` is
+   * recorded, and a purge whose outcome the service cannot tell is recorded as `failed` with `outcomeUnknown` and never retried.
+   *
+   * @param params - The tenant, the boundary and the limit.
+   * @param actor - The caller: a platform actor.
+   * @returns How many events went, and whether none older remain.
+   * @throws {@link AuthException} `auth.validation` for a malformed parameter or actor; `auth.forbidden` for a dashboard actor
+   *   and the system caller; `auth.feature_not_configured` when `events.enabled` is off or no repository is bound;
+   *   `auth.audit_unavailable` or `auth.audit_failed` when the audit hook is missing or fails; `auth.service_unavailable` when
+   *   the store throws, answers something other than a count from zero to `limit` or does not answer within `timeoutMs`.
+   */
+  async purgeEvents(
+    params: PurgeAuthEventsInput,
+    actor: AdminActorInput
+  ): Promise<PurgeAuthEventsResult> {
+    const query = readPurgeQuery(params, false, Date.now())
+    const auditActor = assertActor(actor, { platformOnly: true })
+    return purgeEvents(this.purgeDeps(), query, auditActor)
+  }
+
+  /**
+   * Deletes the events of every tenant and the platform plane older than `before`, at most `limit` of them. Only a platform
+   * actor may call.
+   *
+   * @param params - The boundary and the limit.
+   * @param actor - The caller: a platform actor.
+   * @returns How many events went, and whether none older remain.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.purgeEvents}.
+   */
+  async purgeEventsAcrossTenants(
+    params: PurgeAuthEventsAcrossTenantsInput,
+    actor: AdminActorInput
+  ): Promise<PurgeAuthEventsResult> {
+    const query = readPurgeQuery(params, true, Date.now())
+    const auditActor = assertActor(actor, { platformOnly: true })
+    return purgeEvents(this.purgeDeps(), query, auditActor)
+  }
+
+  /**
+   * Exports the events of one tenant, or of the platform plane (`tenantId: ''`), newest first, as an
+   * async iterable.
+   *
+   * Validation, the caller check and the configuration check run when the method is called; nothing
+   * is read and nothing is recorded until the first row is pulled. Then `requested` is recorded, and
+   * a host with no audit hook exports nothing. The export pages the store itself, at most
+   * `events.maxExportRows` rows, and `truncated` is set only when one more row existed. A row the
+   * store returns outside the tenant or the filters is left out and counted in the audit trail.
+   *
+   * A consumer that stops the iteration closes the audit `succeeded` with `completed: false`; one
+   * that abandons the iterator without ending it leaves `requested` alone. Aborting `signal` makes the
+   * next pull throw the signal's reason and close the audit `failed`: the iterator never returns a
+   * summary for an export it cut short, so a cut file is never taken for a whole one. A `return()`
+   * after the abort closes `succeeded` with `completed: false`, and an abort with no further pull
+   * leaves `requested` alone. A signal already aborted at the first pull throws its reason with
+   * nothing read and nothing recorded. An abort that lands after the
+   * last row of the last page has nothing left to stop: the export finishes `succeeded` with
+   * `completed: true`. The iterator returns `{ rows, truncated }`, which `for await` discards: read
+   * it with `next()`.
+   *
+   * @param params - The tenant (`''` for the platform plane), the window, the filters and the
+   *   signal. A `limit` or a `cursor` is refused.
+   * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor; the
+   *   platform plane (`''`) takes a platform actor alone.
+   * @returns The views, newest first.
+   * @throws {@link AuthException} At the call: `auth.validation`, `auth.forbidden`,
+   *   `auth.feature_not_configured`. On the first pull: `auth.audit_unavailable` and
+   *   `auth.audit_failed`. While walking: `auth.service_unavailable` when the store throws, answers
+   *   a malformed page, answers more rows than it was asked for, repeats a cursor, answers an empty
+   *   page with a cursor, leaves out more rows than the cap or does not answer a page within
+   *   `timeoutMs`; the `signal`'s reason when it aborts.
+   */
+  exportEvents(
+    params: ExportAuthEventsInput,
+    actor: AdminActorInput
+  ): AsyncGenerator<AuthEventView, AuthEventsExportResult, undefined> {
+    const { events } = this.options
+    const exported = readExportQuery(params, events)
+    const tenantId = exported.query.tenantId as string
+    const auditActor = assertActor(actor, tenantScope(tenantId))
+    const store = this.requireStore()
+    return walkEvents(
+      {
+        store,
+        audit: this.audit,
+        timeoutMs: events.timeoutMs,
+        hmacKey: this.options.hmacKey,
+        maxRows: events.maxExportRows,
+        pageSize: events.maxLimit,
+        onDropped: () => {
+          this.logger.warn('AUTH_EVENTS_STORE_OUT_OF_SCOPE')
+        }
+      },
+      exported,
+      { kind: 'tenant', tenantId },
+      auditActor,
+      { type: 'auth_events', tenantId }
+    )
+  }
+
+  /** What a purge needs: the store, once the log is known to be on, the audit runner and the timeout. */
+  private purgeDeps(): PurgeDeps {
+    return {
+      store: this.requireStore(),
+      audit: this.audit,
+      timeoutMs: this.options.events.timeoutMs
+    }
   }
 
   /** Validates a count against the window and the types this host records. */
