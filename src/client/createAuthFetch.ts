@@ -27,15 +27,10 @@ import { readErrorCodeFrom } from '../shared/utils/error-body'
 import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 import { joinOnBase } from './joinOnBase'
 import { refreshLockName, underRefreshLock } from './refreshLock'
-import {
-  TENANT_REFUSAL_CODES,
-  TERMINAL_REFRESH_CODES,
-  type RefreshFailure,
-  type RefreshOutcome
-} from './refreshOutcome'
+import { refusedRefresh, type RefreshFailure, type RefreshOutcome } from './refreshOutcome'
 import { markTransientFailure } from './transientRefresh'
 
-export { TENANT_REFUSAL_CODES, TERMINAL_REFRESH_CODES } from './refreshOutcome'
+export { refusedRefresh, TERMINAL_REFRESH_CODES } from './refreshOutcome'
 export type { RefreshFailure, RefreshFailureReason, RefreshOutcome } from './refreshOutcome'
 
 /**
@@ -531,14 +526,7 @@ async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
   // This wrapper has to read it: the body is drained here, and the caller receives the ORIGINAL
   // resource response, so there is no code left for it to consult. `code` is read only on a 403
   // or a 404, the two statuses a tenant refusal answers with.
-  if (code !== undefined && TERMINAL_REFRESH_CODES.has(code)) {
-    return { ok: false, reason: 'rejected', status }
-  }
-  if (code !== undefined && TENANT_REFUSAL_CODES.has(code)) {
-    return { ok: false, reason: 'unavailable', status, code }
-  }
-
-  return { ok: false, reason: 'unavailable', status }
+  return refusedRefresh(status, code)
 }
 
 /**

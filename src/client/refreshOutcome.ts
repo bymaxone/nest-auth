@@ -83,3 +83,22 @@ export interface RefreshFailure {
 }
 
 export type RefreshOutcome = { readonly ok: true } | RefreshFailure
+
+/**
+ * The failure of a refresh answered with a status other than 2xx and 401, read by the code it
+ * carried: a terminal code ends the session, a tenant refusal keeps it and reports the code, and
+ * anything else says nothing about the credential.
+ *
+ * @param status - The HTTP status of the refresh answer.
+ * @param code - The library error code read from a 403 or 404 body, or `undefined`.
+ * @returns The failure to report.
+ */
+export function refusedRefresh(status: number, code: string | undefined): RefreshFailure {
+  if (code !== undefined && TERMINAL_REFRESH_CODES.has(code)) {
+    return { ok: false, reason: 'rejected', status }
+  }
+  if (code !== undefined && TENANT_REFUSAL_CODES.has(code)) {
+    return { ok: false, reason: 'unavailable', status, code }
+  }
+  return { ok: false, reason: 'unavailable', status }
+}

@@ -34,8 +34,7 @@ import {
   refreshHeaders,
   resolveRequestUrl,
   shouldSkipRefreshOnUrl,
-  TENANT_REFUSAL_CODES,
-  TERMINAL_REFRESH_CODES,
+  refusedRefresh,
   type AuthFetch,
   type RefreshFailure
 } from './createAuthFetch'
@@ -322,20 +321,15 @@ async function jsonOf(response: Response): Promise<unknown> {
  * Why a refresh answer that is not a 2xx produced no session, read as the cookie wrapper reads it.
  *
  * @param response - The refresh response, unconsumed.
- * @returns `rejected` for a 401 or a 403 whose code is in `TERMINAL_REFRESH_CODES`; `unavailable` otherwise.
+ * @returns `rejected` for a 401 or a 403 whose code is terminal; `unavailable` otherwise, with the code of a tenant refusal.
  */
 async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
   const { status } = response
   // Read before the drain: `clone()` throws on a disturbed body.
   const code = status === 403 || status === 404 ? await readErrorCode(response) : undefined
   void drain(response)
-  if (status === 401 || (code !== undefined && TERMINAL_REFRESH_CODES.has(code))) {
-    return { ok: false, reason: 'rejected', status }
-  }
-  if (code !== undefined && TENANT_REFUSAL_CODES.has(code)) {
-    return { ok: false, reason: 'unavailable', status, code }
-  }
-  return { ok: false, reason: 'unavailable', status }
+  if (status === 401) return { ok: false, reason: 'rejected', status }
+  return refusedRefresh(status, code)
 }
 
 /**
