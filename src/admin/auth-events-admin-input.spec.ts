@@ -10,6 +10,7 @@ import { normalizeEmail } from '../server/utils/normalize-email'
 import { normalizeEmailFilter, readEventQuery, readInstant } from './auth-events-admin-input'
 import type { EventReadBounds } from './auth-events-admin-input'
 import { isMaskedAddress, networkOf } from './auth-events-admin-masked'
+import { maskAddress } from './mask-address'
 
 const BOUNDS: EventReadBounds = {
   maxWindowMs: 7 * 86_400_000,
@@ -355,6 +356,26 @@ describe('the masked address forms', () => {
     '2001:DB8:…:x'
   ])('reads %s as masked', (value) => {
     expect(isMaskedAddress(value)).toBe(true)
+  })
+
+  // Scenario: every shape `maskAddress` returns, for compressed and uncompressed IPv6, IPv4 and mapped input.
+  // Expected: the reader recognises it, so a row stored masked is kept as it is and never masked a second time.
+  it.each([
+    '198.51.100.7',
+    '::ffff:198.51.100.7',
+    '::ffff:c633:6407',
+    '::1',
+    '1::',
+    '2001::abcd:1',
+    '2001::1:2:3:4:5:6',
+    ':1::2:3',
+    'ABCD::1:2',
+    '2001:db8::',
+    '2001:db8::abcd:1',
+    '2001:db8:85a3:0:0:8a2e:370:7334'
+  ])('reads the masked form of %s as masked', (address) => {
+    expect(isMaskedAddress(maskAddress(address))).toBe(true)
+    expect(networkOf(maskAddress(address))).toBe(maskAddress(address))
   })
 
   it.each(['198.51.100.7', '2001:db8::1', 'unknown', '', 'x', '198.51.100.xx'])(
