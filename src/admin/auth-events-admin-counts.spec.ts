@@ -49,16 +49,9 @@ describe('AuthEventsAdminService counts', () => {
 
     it('hands the store a signal that the timeout aborts', async () => {
       const r = rig({ events: { timeoutMs: 20 } })
-      let seen: AbortSignal | undefined
       r.countAnswer.value = (): Promise<unknown> => new Promise(() => undefined)
-      const store = (r.service as never as { store: { countByReason: jest.Mock } }).store
-      const original = store.countByReason
-      store.countByReason = jest.fn((p: unknown, o?: { signal?: AbortSignal }) => {
-        seen = o?.signal
-        return original(p, o)
-      })
       expect((await refusal(r.service.countByReason(QUERY, MEMBER))).status).toBe(503)
-      expect(seen?.aborted).toBe(true)
+      expect(r.signals[0]?.aborted).toBe(true)
     })
   })
 

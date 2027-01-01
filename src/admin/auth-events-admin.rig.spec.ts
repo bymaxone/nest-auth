@@ -100,8 +100,12 @@ function eventStore(
   answer: Rig['answer'],
   counts: Pick<Rig, 'counted' | 'countAnswer'>
 ): IAuthEventRepository {
-  const count = async (params: CountAuthEventsParams): Promise<never> => {
+  const count = async (
+    params: CountAuthEventsParams,
+    options?: { signal?: AbortSignal }
+  ): Promise<never> => {
     counts.counted.push(params)
+    signals.push(options?.signal)
     const value = counts.countAnswer.value
     return (
       typeof value === 'function' ? await (value as () => Promise<unknown>)() : value
