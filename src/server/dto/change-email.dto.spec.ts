@@ -44,6 +44,16 @@ describe('ChangeEmailDto', () => {
     expect(errors.some((e) => e.property === 'currentPassword')).toBe(true)
   })
 
+  // A value that is not text is named as such, so a client reading the constraints sees the type it got wrong.
+  it('should name the string constraint when the password is not text', async () => {
+    const errors = await validate(
+      plainToInstance(ChangeEmailDto, { newEmail: 'new@example.com', currentPassword: 42 })
+    )
+    const error = errors.find((e) => e.property === 'currentPassword')
+
+    expect(Object.keys(error?.constraints ?? {})).toContain('isString')
+  })
+
   // Normalized so the address is stored, mailed and checked for uniqueness in the one form
   // login resolves an account by.
   it('should normalize the address to lowercase and trimmed via @Transform', () => {
