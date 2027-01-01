@@ -30,18 +30,18 @@ export async function readStore(
   const timeout = AbortSignal.timeout(timeoutMs)
   const signal = caller === undefined ? timeout : AbortSignal.any([caller, timeout])
   let bounded
+  let wait: ReturnType<typeof abortable> | undefined
   try {
     bounded = await boundedRace(async () => {
-      const wait = abortable(run(signal), caller)
-      try {
-        return await wait.settled
-      } finally {
-        wait.release()
-      }
+      wait = abortable(run(signal), caller)
+      return await wait.settled
     }, timeoutMs)
   } catch (cause) {
     if (caller?.aborted === true) throw caller.reason
     throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE, undefined, { cause })
+  } finally {
+    // The race can end on its timer with the store still pending, so the release cannot live in the raced work.
+    wait?.release()
   }
   if ('timedOut' in bounded) throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
   return bounded.settled

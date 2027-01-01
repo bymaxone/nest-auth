@@ -211,17 +211,47 @@ describe('AuthEventsAdminService.exportEvents', () => {
       })
     })
 
-    it('takes its listener off the caller signal after every page', async () => {
-      const signal = new AbortController().signal
-      const added = jest.spyOn(signal, 'addEventListener')
-      const removed = jest.spyOn(signal, 'removeEventListener')
-      const pages = [page([record(1)], 'c1'), page([record(2)], 'c2'), page([record(3)], null)]
-      const h = harness({ answer: (_c, i) => pages[i] })
-      await drain(h.service.exportEvents({ ...INPUT, signal }, MEMBER))
-      const count = (spy: jest.SpyInstance): number =>
-        spy.mock.calls.filter(([type]) => type === 'abort').length
-      expect(count(added)).toBeGreaterThan(0)
-      expect(count(removed)).toBe(count(added))
+    describe('the listener on the caller signal', () => {
+      const watched = () => {
+        const signal = new AbortController().signal
+        const added = jest.spyOn(signal, 'addEventListener')
+        const removed = jest.spyOn(signal, 'removeEventListener')
+        const count = (spy: jest.SpyInstance): number =>
+          spy.mock.calls.filter(([type]) => type === 'abort').length
+        return { signal, added: () => count(added), removed: () => count(removed) }
+      }
+
+      it('is taken off after every page that was answered', async () => {
+        const w = watched()
+        const pages = [page([record(1)], 'c1'), page([record(2)], 'c2'), page([record(3)], null)]
+        const h = harness({ answer: (_c, i) => pages[i] })
+        await drain(h.service.exportEvents({ ...INPUT, signal: w.signal }, MEMBER))
+        expect(w.added()).toBeGreaterThan(0)
+        expect(w.removed()).toBe(w.added())
+      })
+
+      it('is taken off after a page that timed out', async () => {
+        const w = watched()
+        const h = harness({ answer: () => new Promise(() => undefined), timeoutMs: 30 })
+        await refusal(drain(h.service.exportEvents({ ...INPUT, signal: w.signal }, MEMBER)))
+        expect(w.added()).toBeGreaterThan(0)
+        expect(w.removed()).toBe(w.added())
+      })
+    })
+
+    it('ends with the reason of a signal the store aborted while it was being asked, though it never answers', async () => {
+      const controller = new AbortController()
+      const h = harness({
+        answer: () => {
+          controller.abort(new Error('during the call'))
+          return new Promise(() => undefined)
+        },
+        timeoutMs: 200
+      })
+      await expect(
+        drain(h.service.exportEvents({ ...INPUT, signal: controller.signal }, MEMBER))
+      ).rejects.toThrow('during the call')
+      expect(outcomes(h.seen)).toEqual(['requested', 'failed'])
     })
 
     it('records requested, then each page and its rows, then the closing event, on a whole export', async () => {

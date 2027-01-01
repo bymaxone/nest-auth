@@ -20,6 +20,8 @@ export function abortable<T>(
       reject(signal.reason)
     }
     signal.addEventListener('abort', onAbort)
+    // An abort raised while `work` was being started came before the listener, so it is taken here.
+    if (signal.aborted) onAbort()
     // `resolve(work)` would lock the outcome to the work, and the abort could no longer end the wait.
     const follow = async (): Promise<void> => {
       try {
