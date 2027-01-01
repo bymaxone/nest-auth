@@ -134,4 +134,21 @@ describe('failedRotationError — a coded failure that has no status', () => {
 
     expect(error).toMatchObject({ code: AUTH_ERROR_CODES.TENANT_SUSPENDED, status: 0 })
   })
+
+  it('names the reason in its message and carries it in the body it reports', () => {
+    const error = failedRotationError({
+      ok: false,
+      reason: 'unavailable',
+      status: 403,
+      code: AUTH_ERROR_CODES.TENANT_SUSPENDED
+    })
+
+    expect(error.message).toBe('Refresh failed: unavailable')
+    expect(error.body).toEqual({
+      message: 'Refresh failed: unavailable',
+      error: 'Error',
+      statusCode: 403,
+      code: AUTH_ERROR_CODES.TENANT_SUSPENDED
+    })
+  })
 })

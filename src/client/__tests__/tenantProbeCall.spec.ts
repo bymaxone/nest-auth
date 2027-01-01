@@ -128,6 +128,9 @@ describe('probeTenant', () => {
 
       expect(failure).toBeInstanceOf(AuthClientError)
       expect(failure).toMatchObject({ status: 502 })
+      expect((failure as AuthClientError).message).toMatch(
+        /is not a tenant probe answer \(exists must be a boolean\)$/
+      )
     })
 
     // Scenario: a probe is asked while a refresh would be possible. Expected: a 401 is the answer,

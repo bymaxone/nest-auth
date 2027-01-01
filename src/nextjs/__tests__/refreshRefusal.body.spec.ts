@@ -36,6 +36,70 @@ function brokenResponse(): Response {
   )
 }
 
+/** What a scripted source saw: how often it was asked for a chunk, and whether it was cancelled. */
+interface SourceLog {
+  pulls: number
+  cancelled: boolean
+}
+
+/**
+ * A response whose stream hands out `chunks` one per read and then fails when `fail` is set and
+ * otherwise ends. With `highWaterMark: 0` the source is asked only when the reader reads.
+ */
+function scripted(chunks: string[], options: { fail?: boolean } = {}): [Response, SourceLog] {
+  const log: SourceLog = { pulls: 0, cancelled: false }
+  const encoded = chunks.map((chunk) => new TextEncoder().encode(chunk))
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        const next = encoded[log.pulls]
+        log.pulls += 1
+        if (next !== undefined) controller.enqueue(next)
+        else if (options.fail === true) throw new Error('connection reset')
+        else controller.close()
+      },
+      cancel() {
+        log.cancelled = true
+      }
+    },
+    { highWaterMark: 0 }
+  )
+  return [new Response(body), log]
+}
+
+const SUSPENDED = JSON.stringify({ error: { code: AUTH_ERROR_CODES.TENANT_SUSPENDED } })
+
+describe('readLibraryErrorCode — the bound and the release of the source', () => {
+  it('asks the source once for a first chunk of exactly the bound, and cancels it', async () => {
+    const [response, log] = scripted([SUSPENDED.padEnd(4096, ' ')])
+
+    await expect(readLibraryErrorCode(response)).resolves.toBe(AUTH_ERROR_CODES.TENANT_SUSPENDED)
+    expect(log.pulls).toBe(1)
+    expect(log.cancelled).toBe(true)
+  })
+
+  it('cancels a source that is still open when the read stops at the bound', async () => {
+    const [response, log] = scripted([SUSPENDED.padEnd(5000, ' ')])
+
+    await readLibraryErrorCode(response)
+
+    expect(log.cancelled).toBe(true)
+  })
+
+  it('returns the code of an envelope split over two chunks', async () => {
+    const half = Math.floor(SUSPENDED.length / 2)
+    const [response] = scripted([SUSPENDED.slice(0, half), SUSPENDED.slice(half)])
+
+    await expect(readLibraryErrorCode(response)).resolves.toBe(AUTH_ERROR_CODES.TENANT_SUSPENDED)
+  })
+
+  it('returns null when a read fails after a complete envelope was read', async () => {
+    const [response] = scripted([SUSPENDED], { fail: true })
+
+    await expect(readLibraryErrorCode(response)).resolves.toBeNull()
+  })
+})
+
 describe('readLibraryErrorCode — a body that fails to read', () => {
   it('returns null and does not reject', async () => {
     await expect(readLibraryErrorCode(brokenResponse())).resolves.toBeNull()
