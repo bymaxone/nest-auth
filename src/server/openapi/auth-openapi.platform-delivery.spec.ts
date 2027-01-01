@@ -97,9 +97,13 @@ describe('the platform plane in the OpenAPI document', () => {
   )
 
   describe('in cookie delivery', () => {
-    const fragment = buildAuthOpenApiFragment(optionsFor('bearer', 'cookie'), EVERYTHING)
+    let fragment: ReturnType<typeof buildAuthOpenApiFragment>
     const access = { [AUTH_SECURITY_SCHEMES.platformAccessCookie]: [] }
     const refresh = { [AUTH_SECURITY_SCHEMES.platformRefreshCookie]: [] }
+
+    beforeAll(() => {
+      fragment = buildAuthOpenApiFragment(optionsFor('bearer', 'cookie'), EVERYTHING)
+    })
 
     // Scenario: the schemes of a cookie deployment. Expected: two apiKey cookies under the
     // configured names, and no platform bearer scheme.
@@ -167,13 +171,27 @@ describe('the platform plane in the OpenAPI document', () => {
     // Scenario: the rule that lets the fragment add `encoding` to the platform controller alone.
     // Expected: every platform MFA row that lists `origin` already lists `encoding`, so the platform
     // MFA routes need no addition and the 415 they document is the one the guard sends.
-    it.each(Object.entries(OPERATION_ERRORS.platformMfa))(
-      'lists encoding wherever it lists origin on %s',
-      (_handler, row) => {
-        expect(row.includes('origin')).toBe(true)
-        expect(row).toContain('encoding')
-      }
-    )
+    it.each([
+      'PlatformMfaController.setup',
+      'PlatformMfaController.verifyEnable',
+      'PlatformMfaController.disable',
+      'PlatformMfaController.regenerateRecoveryCodes'
+    ])('lists encoding wherever it lists origin on %s', (handler) => {
+      const row = (OPERATION_ERRORS.platformMfa as Record<string, readonly string[]>)[handler] ?? []
+
+      expect(row.includes('origin')).toBe(true)
+      expect(row).toContain('encoding')
+    })
+
+    // Scenario: the table above names every platform MFA handler. Expected: no handler is missing.
+    it('names every platform MFA handler in the table above', () => {
+      expect(Object.keys(OPERATION_ERRORS.platformMfa).sort()).toEqual([
+        'PlatformMfaController.disable',
+        'PlatformMfaController.regenerateRecoveryCodes',
+        'PlatformMfaController.setup',
+        'PlatformMfaController.verifyEnable'
+      ])
+    })
 
     // Scenario: a safe route never takes the encoding check. Expected: `me` lists no 415.
     it('lists no 415 on a safe route', () => {
