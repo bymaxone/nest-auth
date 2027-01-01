@@ -27,10 +27,15 @@ import { readErrorCodeFrom } from '../shared/utils/error-body'
 import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 import { joinOnBase } from './joinOnBase'
 import { refreshLockName, underRefreshLock } from './refreshLock'
-import { TERMINAL_REFRESH_CODES, type RefreshFailure, type RefreshOutcome } from './refreshOutcome'
+import {
+  TENANT_REFUSAL_CODES,
+  TERMINAL_REFRESH_CODES,
+  type RefreshFailure,
+  type RefreshOutcome
+} from './refreshOutcome'
 import { markTransientFailure } from './transientRefresh'
 
-export { TERMINAL_REFRESH_CODES } from './refreshOutcome'
+export { TENANT_REFUSAL_CODES, TERMINAL_REFRESH_CODES } from './refreshOutcome'
 export type { RefreshFailure, RefreshFailureReason, RefreshOutcome } from './refreshOutcome'
 
 /**
@@ -503,7 +508,7 @@ async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
   // disturbs the body, and `clone()` on a disturbed response throws. Getting this backwards
   // turned every 403 into `unreachable` with a null status — the read threw, the outer `catch`
   // caught it, and the classification silently became "no answer at all".
-  const code = status === 403 ? await readErrorCode(response) : undefined
+  const code = status === 403 || status === 404 ? await readErrorCode(response) : undefined
 
   // Deliberately NOT awaited. Draining releases the connection in runtimes that hold it
   // open until the stream ends, and nothing downstream needs the drain to have COMPLETED —
@@ -524,10 +529,13 @@ async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
   // before rethrowing a blocked-account status, and then there is nothing left to refresh.
   //
   // This wrapper has to read it: the body is drained here, and the caller receives the ORIGINAL
-  // resource response, so there is no code left for it to consult. No second `status === 403`
-  // here: `code` is read only on that status.
+  // resource response, so there is no code left for it to consult. `code` is read only on a 403
+  // or a 404, the two statuses a tenant refusal answers with.
   if (code !== undefined && TERMINAL_REFRESH_CODES.has(code)) {
     return { ok: false, reason: 'rejected', status }
+  }
+  if (code !== undefined && TENANT_REFUSAL_CODES.has(code)) {
+    return { ok: false, reason: 'unavailable', status, code }
   }
 
   return { ok: false, reason: 'unavailable', status }

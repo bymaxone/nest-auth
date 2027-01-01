@@ -34,6 +34,7 @@ import {
   refreshHeaders,
   resolveRequestUrl,
   shouldSkipRefreshOnUrl,
+  TENANT_REFUSAL_CODES,
   TERMINAL_REFRESH_CODES,
   type AuthFetch,
   type RefreshFailure
@@ -326,10 +327,13 @@ async function jsonOf(response: Response): Promise<unknown> {
 async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
   const { status } = response
   // Read before the drain: `clone()` throws on a disturbed body.
-  const code = status === 403 ? await readErrorCode(response) : undefined
+  const code = status === 403 || status === 404 ? await readErrorCode(response) : undefined
   void drain(response)
   if (status === 401 || (code !== undefined && TERMINAL_REFRESH_CODES.has(code))) {
     return { ok: false, reason: 'rejected', status }
+  }
+  if (code !== undefined && TENANT_REFUSAL_CODES.has(code)) {
+    return { ok: false, reason: 'unavailable', status, code }
   }
   return { ok: false, reason: 'unavailable', status }
 }

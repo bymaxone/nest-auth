@@ -55,13 +55,22 @@ function statusOf(failure: RefreshFailure): number {
 }
 
 /**
- * The error a failed refresh surfaces as.
+ * The error a failed refresh surfaces as. A tenant refusal carries its code and keeps status `0`:
+ * a status below 500 would read to `AuthProvider` as the server's final word on the session.
  *
  * @param failure - Why the refresh produced no session.
  * @returns The error to throw.
  */
 export function failedRotationError(failure: RefreshFailure): AuthClientError {
-  return new AuthClientError(`Refresh failed: ${failure.reason}`, statusOf(failure))
+  const status = statusOf(failure)
+  if (failure.code === undefined)
+    return new AuthClientError(`Refresh failed: ${failure.reason}`, status)
+  return new AuthClientError(`Refresh failed: ${failure.reason}`, status, {
+    message: `Refresh failed: ${failure.reason}`,
+    error: 'Error',
+    statusCode: failure.status ?? 0,
+    code: failure.code
+  })
 }
 
 /**

@@ -32,6 +32,15 @@ export const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * The codes of a refresh the tenant gate refused. The session is intact and the tenant may
+ * resume, so a failure with one of these stays `unavailable` and carries the code for the caller.
+ */
+export const TENANT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  AUTH_ERROR_CODES.TENANT_SUSPENDED,
+  AUTH_ERROR_CODES.TENANT_NOT_FOUND
+])
+
+/**
  * Why a refresh attempt did not produce a new session.
  *
  * Three answers, not a boolean, because the caller acts differently on each and a boolean forces
@@ -69,6 +78,8 @@ export interface RefreshFailure {
   readonly reason: RefreshFailureReason
   /** HTTP status the server answered with, or `null` when there was no answer. */
   readonly status: number | null
+  /** The tenant code of a refresh the tenant gate refused; absent for every other failure. */
+  readonly code?: string
 }
 
 export type RefreshOutcome = { readonly ok: true } | RefreshFailure
