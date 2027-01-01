@@ -25,6 +25,7 @@ import {
   asString,
   buildRefreshDestination,
   isReasonExpired,
+  isRefreshExhausted,
   readRefreshAttemptCounter,
   safeRelativePath,
   setOrDeleteHeader
@@ -57,7 +58,7 @@ export function handlePublicRoute(
 ): NextResponse {
   const refreshAttempts = readRefreshAttemptCounter(request, config.maxRefreshAttempts)
   const shouldBreakForReason = isReasonExpired(request)
-  const shouldBreakForCounter = refreshAttempts >= config.maxRefreshAttempts
+  const shouldBreakForCounter = isRefreshExhausted(request, config.maxRefreshAttempts)
 
   if (tokenState.authenticated) {
     return handleAuthenticatedOnPublic(request, pathname, tokenState, config, sanitizedHeaders)
@@ -223,7 +224,7 @@ function handleUnauthenticatedOnProtected(
 ): NextResponse {
   const refreshAttempts = readRefreshAttemptCounter(request, config.maxRefreshAttempts)
   const shouldBreakForReason = isReasonExpired(request)
-  const shouldBreakForCounter = refreshAttempts >= config.maxRefreshAttempts
+  const shouldBreakForCounter = isRefreshExhausted(request, config.maxRefreshAttempts)
   const hasSessionCookie = request.cookies.get(config.cookieNames.hasSession)?.value
   const hasSession = hasSessionCookie !== undefined && hasSessionCookie.length > 0
 

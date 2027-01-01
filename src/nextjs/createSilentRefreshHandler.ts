@@ -7,10 +7,11 @@
  * handler forwards the incoming cookies to the upstream NestJS
  * `POST /auth/refresh` endpoint and, on success, redirects the
  * browser back to the original destination with the refreshed
- * `Set-Cookie` headers attached. On failure it redirects to the
- * configured `loginPath` with `reason=expired` and clears the three
+ * `Set-Cookie` headers attached. When the upstream refuses the refresh
+ * it redirects to the configured `loginPath` with `reason=expired` and clears the three
  * auth cookies so the proxy's next pass sees a fully logged-out
- * state.
+ * state. When the upstream could not answer (a failed request, 429 or 5xx) the session is
+ * left as it is.
  *
  * Critical concerns handled here:
  *
@@ -78,6 +79,7 @@ import {
   isSafeSameOriginPath,
   serializeClearCookie
 } from './helpers/routeHandlerUtils'
+import { REFRESH_ATTEMPT_PARAM, SPENT_REFRESH_ATTEMPTS } from './internal/constants'
 import { redirectToPath, withQueryParam } from './internal/redirectToPath'
 import { makeLockedPage } from './internal/refreshLockPage'
 
@@ -113,9 +115,9 @@ export interface SilentRefreshHandlerConfig {
   readonly refreshPath?: string
 
   /**
-   * Cookie names the handler clears on refresh failure. These must
+   * Cookie names the handler clears when the upstream refuses the refresh. These must
    * match the upstream NestJS auth module's configuration. On
-   * failure the handler clears:
+   * a refusal the handler clears:
    *   - `access` at path `/`
    *   - `refresh` at `refreshCookiePath` (default `/api/auth`; see the field's note — it
    *     must match the scope the upstream module planted the cookie with)
@@ -209,10 +211,13 @@ export type SilentRefreshHandler = (request: NextRequest) => Promise<NextRespons
  *   1. Resolves a safe `redirect` destination (see open-redirect
  *      defence above).
  *   2. Forwards the incoming cookies to the upstream refresh endpoint.
- *   3. On 2xx with a non-empty `Set-Cookie` payload: emits a 302 to
+ *   3. On 2xx with a non-empty `Set-Cookie` payload: emits a 307 to
  *      the destination and propagates the deduplicated cookies.
- *   4. On non-2xx, fetch failure, or a 2xx with no cookies: emits a
- *      302 to `loginPath?reason=expired` with all three auth cookies
+ *   4. On a failed request or an upstream 429 or 5xx, which say nothing about the session:
+ *      keeps every cookie. A destination that carries the retry counter is redirected to
+ *      with the counter spent (307); any other goes to `loginPath?reason=expired`.
+ *   5. On any other non-2xx, an opaque redirect, or a 2xx with no cookies: emits a
+ *      307 to `loginPath?reason=expired` with all three auth cookies
  *      cleared (`Max-Age=0`).
  *
  * @remarks
@@ -268,8 +273,8 @@ export function createSilentRefreshHandler(
   const lockedPage = makeLockedPage(config.clientRefreshPath, config.serializeTabRefresh)
 
   return async function silentRefreshHandler(request: NextRequest): Promise<NextResponse> {
-    // Refused before anything else, because every exit from this handler that is not a success
-    // ends in `buildLogoutRedirect`, which writes three `Max-Age=0` cookies. An attacker's
+    // Refused before anything else, because every refresh the upstream refuses ends in
+    // `buildLogoutRedirect`, which writes three `Max-Age=0` cookies. An attacker's
     // `<img src="/api/auth/silent-refresh">` is a cross-site subresource GET: `Lax` withholds
     // the session cookie, the upstream refresh 401s, and the handler answered with the clears.
     // The refusal is a redirect to the login page with no `Set-Cookie`, so a caller causes no
@@ -287,25 +292,42 @@ export function createSilentRefreshHandler(
     const locked = lockedPage?.respond(request, destination)
     if (locked !== undefined) return locked
 
-    const rawSetCookies = await forwardRefresh(refreshUrl, request)
-    if (rawSetCookies === undefined) return buildLogoutRedirect(config)
-
-    return buildSuccessRedirect(destination, rawSetCookies)
+    return answerRefresh(config, destination, await forwardRefresh(refreshUrl, request))
   }
+}
+
+/** What the upstream refresh endpoint said, reduced to what the handler acts on. */
+type RefreshOutcome =
+  | { readonly kind: 'ok'; readonly setCookies: readonly string[] }
+  | { readonly kind: 'transient' }
+  | { readonly kind: 'refused' }
+
+/** The response for what the upstream said: the new cookies, a kept session, or a sign-out. */
+function answerRefresh(
+  config: SilentRefreshHandlerConfig,
+  destination: string,
+  outcome: RefreshOutcome
+): NextResponse {
+  if (outcome.kind === 'refused') return buildLogoutRedirect(config)
+  if (outcome.kind === 'transient') return buildTransientRedirect(config, destination)
+  return buildSuccessRedirect(destination, outcome.setCookies)
+}
+
+/** `true` for an upstream status that says nothing about the session: a throttle or a failure. */
+function isTransientRefreshStatus(status: number): boolean {
+  return status === 429 || status >= 500
 }
 
 /**
  * Forward the incoming cookies to the upstream refresh endpoint.
  *
- * @returns The `Set-Cookie` headers of a successful refresh, or `undefined` for every outcome
- *   that must end in the logout redirect: a failed request, an opaque redirect, a non-2xx answer
- *   and a 2xx with no cookies (the browser would keep the stale access cookie and the proxy would
- *   send it straight back here).
+ * @returns `ok` with the `Set-Cookie` headers of a successful refresh; `transient` when the
+ *   request failed or the upstream answered 429 or 5xx, which says nothing about whether the
+ *   session is still valid; `refused` for everything else: an opaque redirect, any other non-2xx
+ *   answer, and a 2xx with no cookies (the browser would keep the stale access cookie and the
+ *   proxy would send it straight back here).
  */
-async function forwardRefresh(
-  refreshUrl: string,
-  request: NextRequest
-): Promise<readonly string[] | undefined> {
+async function forwardRefresh(refreshUrl: string, request: NextRequest): Promise<RefreshOutcome> {
   let upstream: Response
   try {
     upstream = await fetch(refreshUrl, {
@@ -321,13 +343,15 @@ async function forwardRefresh(
       redirect: 'manual'
     })
   } catch {
-    return undefined
+    return { kind: 'transient' }
   }
   // `fetch(..., { redirect: 'manual' })` yields an opaque-redirect response with `ok === false`;
   // the explicit check is the load-bearing semantics if `manual` is ever changed to `follow`.
-  if (upstream.type === 'opaqueredirect' || !upstream.ok) return undefined
-  const rawSetCookies = getSetCookieHeaders(upstream.headers)
-  return rawSetCookies.length === 0 ? undefined : rawSetCookies
+  if (upstream.type === 'opaqueredirect') return { kind: 'refused' }
+  if (isTransientRefreshStatus(upstream.status)) return { kind: 'transient' }
+  if (!upstream.ok) return { kind: 'refused' }
+  const setCookies = getSetCookieHeaders(upstream.headers)
+  return setCookies.length === 0 ? { kind: 'refused' } : { kind: 'ok', setCookies }
 }
 
 /**
@@ -432,6 +456,28 @@ function buildLogoutRedirect(config: SilentRefreshHandlerConfig): NextResponse {
   for (const cookie of clearCookies) {
     response.headers.append('set-cookie', cookie)
   }
+  return response
+}
+
+/**
+ * Construct the exit for a refresh the upstream could not answer, which keeps every cookie.
+ *
+ * When the destination carries the retry counter, the redirect goes to the same destination with
+ * the counter set to {@link SPENT_REFRESH_ATTEMPTS}: the proxy reads that as a spent retry
+ * budget and does not come back here: a public page is served, and a protected one goes to
+ * `loginPath?reason=expired`. Without a counter the destination would
+ * send the browser through the proxy and back to this handler with no limit, so the exit is the
+ * login page instead, as a refusal gives, but with the cookies kept.
+ */
+function buildTransientRedirect(
+  config: SilentRefreshHandlerConfig,
+  destination: string
+): NextResponse {
+  const parsed = new URL(destination, 'https://placeholder.invalid')
+  if (!parsed.searchParams.has(REFRESH_ATTEMPT_PARAM)) return buildLoginRedirect(config)
+  parsed.searchParams.set(REFRESH_ATTEMPT_PARAM, String(SPENT_REFRESH_ATTEMPTS))
+  const response = redirectToPath(`${parsed.pathname}${parsed.search}${parsed.hash}`)
+  response.headers.set('Cache-Control', 'no-store, no-cache')
   return response
 }
 
