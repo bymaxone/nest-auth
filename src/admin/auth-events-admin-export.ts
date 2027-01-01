@@ -39,7 +39,7 @@ export interface ExportDeps {
   /** The rows asked of the store in one page. */
   pageSize: number
   /** Told how many rows a page left out, once per page. */
-  onDropped: (dropped: number) => void
+  onDropped: () => void
 }
 
 /** An export that passed validation. */
@@ -79,6 +79,16 @@ function untrusted(): AuthException {
   return new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
 }
 
+/** Runs a projection; a throw that is not a refusal, such as a getter of the store's row that throws, is a 503. */
+function projected<Result>(project: () => Result): Result {
+  try {
+    return project()
+  } catch (cause) {
+    if (cause instanceof AuthException) throw cause
+    throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE, undefined, { cause })
+  }
+}
+
 /** One page of the walk: asked of the store, projected, and refused when the store cannot be trusted. */
 async function readPage(
   deps: ExportDeps,
@@ -105,9 +115,9 @@ async function readPage(
       ),
     signal
   )
-  const page = projectPage(answer, { ...query, limit }, scope, deps.hmacKey)
+  const page = projected(() => projectPage(answer, { ...query, limit }, scope, deps.hmacKey))
   if (page.items.length + page.dropped > limit) throw untrusted()
-  if (page.dropped > 0) deps.onDropped(page.dropped)
+  if (page.dropped > 0) deps.onDropped()
   ask.tally.dropped += page.dropped
   if (ask.tally.dropped > deps.maxRows) throw untrusted()
   if (page.next !== null) {

@@ -392,8 +392,8 @@ export class AuthEventsAdminService {
         hmacKey: this.options.hmacKey,
         maxRows: events.maxExportRows,
         pageSize: events.maxLimit,
-        onDropped: (dropped) => {
-          this.logger.warn(`AUTH_EVENTS_STORE_OUT_OF_SCOPE dropped=${dropped}`)
+        onDropped: () => {
+          this.logger.warn('AUTH_EVENTS_STORE_OUT_OF_SCOPE')
         }
       },
       exported,

@@ -161,7 +161,7 @@ describe('AuthEventsAdminService.exportEvents', () => {
       const { items } = await drain(h.service.exportEvents(INPUT, MEMBER))
       expect(items.map((v) => v.id)).toEqual(['e1'])
       expect(h.seen[1]?.details).toMatchObject({ rows: 1, dropped: 1 })
-      expect(warn).toHaveBeenCalledWith('AUTH_EVENTS_STORE_OUT_OF_SCOPE dropped=1')
+      expect(warn).toHaveBeenCalledWith('AUTH_EVENTS_STORE_OUT_OF_SCOPE')
       warn.mockRestore()
     })
   })
@@ -242,6 +242,35 @@ describe('AuthEventsAdminService.exportEvents', () => {
         status: 503,
         code: 'auth.service_unavailable'
       })
+      failed(h)
+    })
+
+    it('answers 503 with the original as cause when a row throws as it is read, and closes failed', async () => {
+      const boom = new Error('getter exploded')
+      const row = Object.defineProperty({ ...record(1) }, 'id', {
+        get: () => {
+          throw boom
+        },
+        enumerable: true
+      })
+      const h = harness({ answer: page([row], null) })
+      const refused = await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))
+      expect(refused).toMatchObject({ status: 503, code: 'auth.service_unavailable' })
+      expect(refused.error.cause).toBe(boom)
+      failed(h)
+    })
+
+    it('answers 503 with the original as cause when the page getter throws, and closes failed', async () => {
+      const boom = new Error('page exploded')
+      const answer = Object.defineProperty({}, 'items', {
+        get: () => {
+          throw boom
+        }
+      })
+      const h = harness({ answer })
+      const refused = await refusal(drain(h.service.exportEvents(INPUT, MEMBER)))
+      expect(refused).toMatchObject({ status: 503, code: 'auth.service_unavailable' })
+      expect(refused.error.cause).toBe(boom)
       failed(h)
     })
 
