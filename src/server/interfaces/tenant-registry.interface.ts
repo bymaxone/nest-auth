@@ -16,7 +16,8 @@ export interface AuthTenant {
   readonly id: string
   /**
    * The tenant's subdomain: one DNS label, lower case, 3 to 63 characters of `a-z 0-9 -`, no leading or
-   * trailing hyphen. Unique across tenants. `null` for a tenant reached only through custom domains; tenants
+   * trailing hyphen, not starting with `xn--` (`TenantAdminService` refuses such a label). Unique across
+   * tenants. `null` for a tenant reached only through custom domains; tenants
    * with no label never collide with each other.
    */
   readonly hostLabel: string | null
@@ -56,7 +57,7 @@ export type NewAuthTenant = Omit<AuthTenant, 'version'>
 export interface TenantPatch {
   /** The new display name. */
   displayName?: string
-  /** The new subdomain label, or `null` to give it up. */
+  /** The new subdomain label, or `null` to give it up. It may not start with `xn--`. */
   hostLabel?: string | null
   /** The new complete list of domains; it replaces the old one. */
   domains?: readonly string[]
