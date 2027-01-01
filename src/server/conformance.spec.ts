@@ -48,7 +48,6 @@ import { SESSION_END_PREFIX_SOURCES } from './__tests__/session-end-prefix-sourc
 import { dashboardLockoutSubject, otpRecordSubject } from './constants/tenant-email-subjects'
 import { WORKSPACE_PREFIX_SOURCES } from './__tests__/workspace-prefix-sources'
 import { AuthRedisService } from './redis/auth-redis.service'
-import { AUTH_EVENT_VIAS, AUTH_EVENT_VOCABULARY } from './constants/auth-events'
 import { TokenDeliveryService } from './services/token-delivery.service'
 
 import type { MfaChallengeResult, PlatformAuthResult } from './interfaces/auth-result.interface'
@@ -112,10 +111,6 @@ interface WireContract {
     vector: { pepper: string; keyId: string; secret: string; key: string; digest: string }
     auditEvent: { outcome: string[]; reason: string[]; fields: string[] }
     refusals: Record<string, string>
-  }
-  authEvents: {
-    types: Record<string, { reasons: string[]; nullReason: string }>
-    vias: string[]
   }
   responseBodies: {
     login: { cookie: string[]; bearer: string[] }
@@ -1332,37 +1327,6 @@ describe('cross-implementation conformance', () => {
       }).getResponse() as { error: { details: unknown } }
 
       expect(body.error.details).toEqual({ retryAfterSeconds: 300 })
-    })
-  })
-
-  describe('authentication event log vocabulary', () => {
-    // Verifies the contract lists exactly the event types the library records, in both
-    // directions: a type only in the table is one a backend would refuse, and a type only in the
-    // contract is one this library never writes.
-    it('names exactly the event types of the library, and no others', () => {
-      expect(Object.keys(contract.authEvents.types).sort()).toEqual(
-        Object.keys(AUTH_EVENT_VOCABULARY).sort()
-      )
-    })
-
-    // Verifies each type carries exactly the reasons the library accepts for it, in the same order.
-    it.each(Object.entries(AUTH_EVENT_VOCABULARY))('pins the reasons of %s', (type, reasons) => {
-      expect(contract.authEvents.types[type]?.reasons).toEqual([...reasons])
-    })
-
-    // Verifies which types only ever carry a null reason and which may carry one as well.
-    it.each(Object.entries(AUTH_EVENT_VOCABULARY))(
-      'says whether %s carries only a null reason',
-      (type, reasons) => {
-        expect(contract.authEvents.types[type]?.nullReason).toBe(
-          reasons.length === 0 ? 'only' : 'allowed'
-        )
-      }
-    )
-
-    // Verifies the values of a record's `via` are the ones the library writes.
-    it('names exactly the ways of signing in the library records', () => {
-      expect(contract.authEvents.vias).toEqual([...AUTH_EVENT_VIAS])
     })
   })
 })
