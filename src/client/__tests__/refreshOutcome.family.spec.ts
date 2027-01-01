@@ -15,7 +15,9 @@ import { TERMINAL_REFRESH_CODES } from '../refreshOutcome'
 /** The 403 codes of a refresh route that leave the session alone, and why. */
 const NOT_ABOUT_THE_CREDENTIAL: Readonly<Record<string, string>> = {
   [AUTH_ERROR_CODES.UNTRUSTED_ORIGIN]:
-    'the origin guard refuses the request; a wrong trustedOrigins must not sign every user out'
+    'the origin guard refuses the request; a wrong trustedOrigins must not sign every user out',
+  [AUTH_ERROR_CODES.TENANT_SUSPENDED]:
+    "the tenant gate refuses the tenant, not the credential; the user's session is still valid"
 }
 
 const contract = JSON.parse(

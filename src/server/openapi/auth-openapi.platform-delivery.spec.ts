@@ -56,6 +56,7 @@ function optionsFor(
     tokenDelivery,
     cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' },
     rateLimit: { enabled: true, clientIpSource: 'peer' },
+    tenants: { mode: 'off' },
     openapi: { errorBodies: 'nested' },
     ...(platform === undefined
       ? {}

@@ -23,14 +23,16 @@ export {
   ERROR_CODES_EXTENSION,
   envelopeSchema,
   errorResponses,
-  isLayer
+  isLayer,
+  tenantExposureOf
 } from './operation-error-responses'
 /** The shapes of the error bodies a route declares. */
 export type {
   ErrorBodies,
   ErrorLayer,
   ErrorResponses,
-  ErrorSource
+  ErrorSource,
+  TenantExposure
 } from './operation-error-responses'
 
 /**
@@ -116,6 +118,8 @@ export const OPERATION_ERRORS: Readonly<
 > = {
   auth: {
     'AuthController.register': [
+      'tenant',
+      'tenantHost',
       'origin',
       'encoding',
       'dto',
@@ -126,6 +130,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.password_compromised'
     ],
     'AuthController.login': [
+      'tenant',
+      'tenantHost',
       'origin',
       'encoding',
       'dto',
@@ -137,6 +143,7 @@ export const OPERATION_ERRORS: Readonly<
     ],
     'AuthController.logout': ['origin', 'throttle', 'auth.validation'],
     'AuthController.refresh': [
+      'tenant',
       'origin',
       'throttle',
       'auth.validation',
@@ -147,12 +154,36 @@ export const OPERATION_ERRORS: Readonly<
     ],
     'AuthController.me': ['jwt'],
     'AuthController.wsTicket': ['origin', 'throttle', 'jwt', 'accountStatus', 'auth.mfa_required'],
-    'AuthController.verifyEmail': ['origin', 'encoding', 'dto', 'throttle', 'auth.otp_invalid'],
-    'AuthController.resendVerification': ['origin', 'encoding', 'dto', 'throttle']
+    'AuthController.verifyEmail': [
+      'tenant',
+      'tenantHost',
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      'auth.otp_invalid'
+    ],
+    'AuthController.resendVerification': [
+      'tenant',
+      'tenantHost',
+      'origin',
+      'encoding',
+      'dto',
+      'throttle'
+    ]
   },
   passwordReset: {
-    'PasswordResetController.forgotPassword': ['origin', 'encoding', 'dto', 'throttle'],
+    'PasswordResetController.forgotPassword': [
+      'tenant',
+      'tenantHost',
+      'origin',
+      'encoding',
+      'dto',
+      'throttle'
+    ],
     'PasswordResetController.resetPassword': [
+      'tenant',
+      'tenantHost',
       'origin',
       'encoding',
       'dto',
@@ -187,6 +218,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.password_compromised'
     ],
     'PasswordResetController.verifyOtp': [
+      'tenant',
+      'tenantHost',
       'origin',
       'encoding',
       'dto',
@@ -194,7 +227,14 @@ export const OPERATION_ERRORS: Readonly<
       'auth.otp_invalid',
       'auth.password_reset_token_invalid'
     ],
-    'PasswordResetController.resendOtp': ['origin', 'encoding', 'dto', 'throttle']
+    'PasswordResetController.resendOtp': [
+      'tenant',
+      'tenantHost',
+      'origin',
+      'encoding',
+      'dto',
+      'throttle'
+    ]
   },
   mfa: {
     'MfaController.setup': [
@@ -224,6 +264,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.mfa_invalid_code'
     ],
     'MfaController.challenge': [
+      'tenant',
       'origin',
       'encoding',
       'dto',
@@ -376,6 +417,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.too_many_requests'
     ],
     'InvitationController.accept': [
+      'tenant',
       'origin',
       'encoding',
       'dto',
@@ -408,6 +450,8 @@ export const OPERATION_ERRORS: Readonly<
     ],
     'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus'],
     'AccountDeletionController.cancelDeletion': [
+      'tenant',
+      'tenantHost',
       'origin',
       'encoding',
       'dto',
@@ -446,6 +490,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.email_already_exists'
     ],
     'EmailChangeController.confirmChange': [
+      'tenant',
       'origin',
       'encoding',
       'dto',
@@ -468,13 +513,17 @@ export const OPERATION_ERRORS: Readonly<
   },
   oauth: {
     'OAuthController.initiate': [
+      'tenant',
+      'tenantHost',
       'dto',
       'throttle',
       'auth.oauth_failed',
       'auth.oauth_origin_not_allowed',
       'auth.invalid_invitation_token'
     ],
+    // No `tenantHost`: the callback's tenant comes from the stored state, not from the request.
     'OAuthController.callback': [
+      'tenant',
       'dto',
       'throttle',
       'auth.oauth_failed',
@@ -483,9 +532,19 @@ export const OPERATION_ERRORS: Readonly<
       ...USER_BLOCKED,
       ...WORKSPACE_ACCEPT
     ],
-    'OAuthController.handoff': ['dto', 'throttle', 'auth.oauth_failed'],
-    'OAuthController.nonce': ['origin', 'encoding', 'dto', 'throttle', 'auth.oauth_failed'],
+    'OAuthController.handoff': ['tenant', 'tenantHost', 'dto', 'throttle', 'auth.oauth_failed'],
+    'OAuthController.nonce': [
+      'tenant',
+      'tenantHost',
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      'auth.oauth_failed'
+    ],
     'OAuthController.token': [
+      'tenant',
+      'tenantHost',
       'origin',
       'encoding',
       'dto',
@@ -622,6 +681,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.too_many_requests'
     ],
     'WorkspaceInvitationController.preview': [
+      'tenant',
       'origin',
       'encoding',
       'dto',
@@ -629,6 +689,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.invalid_invitation_token'
     ],
     'WorkspaceInvitationController.accept': [
+      'tenant',
       'origin',
       'encoding',
       'dto',
@@ -638,6 +699,7 @@ export const OPERATION_ERRORS: Readonly<
       ...WORKSPACE_ACCEPT
     ],
     'WorkspaceInvitationController.acceptSignup': [
+      'tenant',
       'origin',
       'encoding',
       'dto',

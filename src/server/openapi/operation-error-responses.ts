@@ -19,6 +19,7 @@ import { STATUS_CODES } from 'node:http'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_STATUS } from '../errors/auth-error-codes'
 import type { AuthErrorCode } from '../errors/auth-error-codes'
+import { registrySlotOf } from '../utils/registry-tenant-resolver'
 
 /** The OpenAPI extension holding the `error.code` values a response can carry. */
 export const ERROR_CODES_EXTENSION = 'x-bymax-error-codes'
@@ -65,6 +66,14 @@ export type ErrorLayer =
   | 'accountStatus'
   /** `WorkspaceGuard`. */
   | 'workspace'
+  /** A route the tenant gate can refuse: `auth.tenant_suspended`, `auth.tenant_not_found`, in `enforce`. */
+  | 'tenant'
+  /**
+   * A route whose tenant is resolved from the request (the host or the body) through
+   * `tenantIdResolver`, so the registry resolver answers `auth.tenant_not_found` for an unknown host
+   * in `observe` too. The OAuth callback is not one: its tenant comes from the stored state.
+   */
+  | 'tenantHost'
 
 /** One row of {@link OPERATION_ERRORS}: the shared layers first, then the handler's own codes. */
 export type ErrorSource = ErrorLayer | AuthErrorCode
@@ -106,7 +115,42 @@ const LAYER_CODES: Readonly<Record<ErrorLayer, readonly AuthErrorCode[]>> = {
     'auth.workspace_pending_deletion',
     'auth.workspace_suspended',
     'auth.insufficient_workspace_role'
-  ]
+  ],
+  // Both tenant layers answer by mode; `errorResponses` decides which of these codes a deployment
+  // can produce.
+  tenant: ['auth.tenant_suspended', 'auth.tenant_not_found'],
+  tenantHost: ['auth.tenant_not_found']
+}
+
+/**
+ * What the tenant gate can refuse in a deployment: its mode and whether `tenantIdResolver` is the
+ * registry resolver, which refuses an unknown host in `observe` as well.
+ */
+export interface TenantExposure {
+  readonly mode: ResolvedOptions['tenants']['mode']
+  readonly registry: boolean
+}
+
+/** The exposure of a deployment whose tenant gate is off: the tenant layers add nothing. */
+const TENANT_GATE_OFF: TenantExposure = { mode: 'off', registry: false }
+
+/**
+ * The tenant exposure of resolved options.
+ *
+ * @param options - The resolved options.
+ * @returns The mode and whether the resolver is the registry resolver.
+ */
+export function tenantExposureOf(options: ResolvedOptions): TenantExposure {
+  return {
+    mode: options.tenants.mode,
+    registry: registrySlotOf(options.tenantIdResolver) !== undefined
+  }
+}
+
+/** Whether a tenant layer contributes its codes to a deployment. */
+function tenantLayerApplies(layer: 'tenant' | 'tenantHost', tenant: TenantExposure): boolean {
+  if (tenant.mode === 'enforce') return layer === 'tenant'
+  return layer === 'tenantHost' && tenant.mode === 'observe' && tenant.registry
 }
 
 /** Whether a row entry names a layer rather than a code. */
@@ -127,12 +171,15 @@ export type ErrorResponses = Readonly<Record<string, Readonly<Record<string, unk
  * @param rateLimited - Whether the deployment enabled `rateLimit`; `throttle` adds nothing without it.
  * @param bodies - `'nested'` declares the envelope's schema as each response's `content`; `'none'`
  *   declares no `content`.
+ * @param tenant - The tenant gate's mode and resolver, which the tenant layers answer by; defaults
+ *   to a gate that is off.
  * @returns One response per status, each listing its codes sorted.
  */
 export function errorResponses(
   sources: readonly ErrorSource[],
   rateLimited: boolean,
-  bodies: ErrorBodies
+  bodies: ErrorBodies,
+  tenant: TenantExposure = TENANT_GATE_OFF
 ): ErrorResponses {
   const byStatus = new Map<number, Set<AuthErrorCode>>()
   const add = (status: number, code: AuthErrorCode): void => {
@@ -142,6 +189,11 @@ export function errorResponses(
   for (const source of sources) {
     if (source === 'encoding') add(UNSUPPORTED_MEDIA_TYPE, 'auth.validation')
     else if (source === 'throttle' && !rateLimited) continue
+    else if (
+      (source === 'tenant' || source === 'tenantHost') &&
+      !tenantLayerApplies(source, tenant)
+    )
+      continue
     else
       for (const code of isLayer(source) ? LAYER_CODES[source] : [source])
         add(AUTH_ERROR_STATUS[code], code)
