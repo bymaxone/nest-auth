@@ -34,10 +34,10 @@ import {
   refreshHeaders,
   resolveRequestUrl,
   shouldSkipRefreshOnUrl,
-  refusedRefresh,
   type AuthFetch,
   type RefreshFailure
 } from './createAuthFetch'
+import { refusedRefresh } from './refreshOutcome'
 import { claimStore, type StorePlane } from './storePlane'
 import {
   type AuthTokens,

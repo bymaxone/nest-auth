@@ -11,6 +11,7 @@ import { createAuthFetch } from '../createAuthFetch'
 import { createBearerAuthClient } from '../createBearerAuthClient'
 import { createBearerAuthFetch } from '../createBearerAuthFetch'
 import { createMemoryTokenStore } from '../tokenStore'
+import { failedRotationError } from '../transientRefresh'
 
 const BASE = 'https://api.example.com'
 
@@ -119,5 +120,18 @@ describe('the bearer wrapper on a tenant-refused refresh', () => {
     const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store() })
 
     await expect(client.refresh()).rejects.toMatchObject({ code: undefined, status: 0 })
+  })
+})
+
+describe('failedRotationError — a coded failure that has no status', () => {
+  it('keeps status 0 and the code', () => {
+    const error = failedRotationError({
+      ok: false,
+      reason: 'unavailable',
+      status: null,
+      code: AUTH_ERROR_CODES.TENANT_SUSPENDED
+    })
+
+    expect(error).toMatchObject({ code: AUTH_ERROR_CODES.TENANT_SUSPENDED, status: 0 })
   })
 })

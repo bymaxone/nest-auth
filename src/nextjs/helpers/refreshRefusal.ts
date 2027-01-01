@@ -41,7 +41,11 @@ async function readBounded(response: Response): Promise<string | null> {
   } catch {
     return null
   } finally {
-    await reader.cancel().catch(() => undefined)
+    try {
+      await reader.cancel()
+    } catch {
+      // The stream is already closed or errored: nothing is left to release.
+    }
   }
   const bytes = new Uint8Array(total)
   let at = 0

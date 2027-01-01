@@ -61,8 +61,8 @@ export function resolveTenants(user: BymaxAuthModuleOptions['tenants']): Resolve
 function requireOneOf(path: string, value: unknown, allowed: readonly string[]): void {
   if (value !== undefined && (typeof value !== 'string' || !allowed.includes(value))) {
     const quoted = allowed.map((a) => `'${a}'`)
-    const last = quoted.pop()
-    throw new Error(`[BymaxAuthModule] ${path} must be ${quoted.join(', ')} or ${last}.`)
+    const head = quoted.slice(0, -1).join(', ')
+    throw new Error(`[BymaxAuthModule] ${path} must be ${head} or ${quoted[quoted.length - 1]}.`)
   }
 }
 

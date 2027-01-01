@@ -30,7 +30,6 @@ import { refreshLockName, underRefreshLock } from './refreshLock'
 import { refusedRefresh, type RefreshFailure, type RefreshOutcome } from './refreshOutcome'
 import { markTransientFailure } from './transientRefresh'
 
-export { refusedRefresh, TERMINAL_REFRESH_CODES } from './refreshOutcome'
 export type { RefreshFailure, RefreshFailureReason, RefreshOutcome } from './refreshOutcome'
 
 /**
