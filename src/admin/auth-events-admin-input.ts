@@ -34,7 +34,7 @@ const SHARED_KEYS: readonly string[] = [
 ]
 
 /** The keys of a read of one tenant. */
-const TENANT_KEYS: ReadonlySet<string> = new Set([...SHARED_KEYS, 'tenantId'])
+export const TENANT_KEYS: ReadonlySet<string> = new Set([...SHARED_KEYS, 'tenantId'])
 
 /** The keys of a read across tenants: a list of tenants, never one. */
 const ACROSS_KEYS: ReadonlySet<string> = new Set([...SHARED_KEYS, 'tenantIds'])

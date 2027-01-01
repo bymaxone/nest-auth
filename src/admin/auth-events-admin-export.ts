@@ -14,8 +14,9 @@ import type { AdminAuditActor, IAuthEventRepository } from '@bymax-one/nest-auth
 
 import { invalid } from './account-admin-input'
 import type { AdminAuditRunner } from './admin-audit-runner'
+import { entries } from './audit-export-input'
 import type { EventScope } from './auth-events-admin-cursor'
-import { own, readEventQuery } from './auth-events-admin-input'
+import { readEventQuery, TENANT_KEYS } from './auth-events-admin-input'
 import type { EventQuery, EventReadBounds } from './auth-events-admin-input'
 import { projectPage } from './auth-events-admin-rows'
 import { readStore } from './auth-events-admin-store-read'
@@ -25,7 +26,7 @@ import type { AuthEventView, AuthEventsExportResult } from './auth-events-admin.
 export const EXPORT_ACTION = 'auth.events.exported'
 
 /** The names an export takes besides the filters `readEventQuery` reads. It owns its paging, so it takes no `limit` or `cursor`. */
-const OWN_KEYS: readonly string[] = ['signal', 'limit', 'cursor']
+const EXPORT_KEYS: ReadonlySet<string> = new Set([...TENANT_KEYS, 'signal'])
 
 /** What an export needs of the service that calls it. */
 export interface ExportDeps {
@@ -58,10 +59,11 @@ export interface ExportQuery {
  */
 export function readExportQuery(raw: unknown, bounds: EventReadBounds): ExportQuery {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw invalid()
-  if (own(raw, 'limit') !== undefined || own(raw, 'cursor') !== undefined) throw invalid()
-  const signal = own(raw, 'signal')
+  const read = entries(raw, EXPORT_KEYS)
+  if (read.has('limit') || read.has('cursor')) throw invalid()
+  const signal = read.get('signal')
   if (signal !== undefined && !(signal instanceof AbortSignal)) throw invalid()
-  const rest = Object.fromEntries(Object.entries(raw).filter(([key]) => !OWN_KEYS.includes(key)))
+  const rest = Object.fromEntries([...read].filter(([key]) => key !== 'signal'))
   return { query: readEventQuery(rest, bounds), signal }
 }
 

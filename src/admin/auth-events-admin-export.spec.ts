@@ -454,20 +454,15 @@ describe('AuthEventsAdminService.exportEvents', () => {
       expect(sync(() => h.service.exportEvents([] as never, MEMBER)).status).toBe(400)
     })
 
-    it('sends the store its own page size and no cursor while a limit and a cursor are planted on Object.prototype', async () => {
+    it('refuses a limit, a cursor or a signal that the call only inherits from Object.prototype', () => {
       const h = harness({ answer: page([record(1)], null) })
       Object.assign(Object.prototype, { limit: 1, cursor: 'planted', signal: 'x' })
       try {
-        // The library refuses to run on a polluted root, at the first row's address handle, after the store read.
-        await expect(h.service.exportEvents(INPUT, MEMBER).next()).rejects.toThrow(
-          'Internal server error'
-        )
+        expect(sync(() => h.service.exportEvents(INPUT, MEMBER)).code).toBe('auth.validation')
       } finally {
         for (const k of ['limit', 'cursor', 'signal']) Reflect.deleteProperty(Object.prototype, k)
       }
-      expect(h.calls).toHaveLength(1)
-      expect(Object.hasOwn(h.calls[0]?.params ?? {}, 'cursor')).toBe(false)
-      expect(h.calls[0]?.params.limit).toBe(200)
+      expect(h.calls).toEqual([])
     })
 
     it('answers feature_not_configured at the call when no repository is bound', () => {

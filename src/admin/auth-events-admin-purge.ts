@@ -14,7 +14,8 @@ import type { AdminAuditActor, IAuthEventRepository } from '@bymax-one/nest-auth
 
 import { invalid } from './account-admin-input'
 import type { AdminAuditRunner } from './admin-audit-runner'
-import { own, readInstant } from './auth-events-admin-input'
+import { entries } from './audit-export-input'
+import { readInstant } from './auth-events-admin-input'
 import { readStore } from './auth-events-admin-store-read'
 import type { PurgeAuthEventsResult } from './auth-events-admin.types'
 
@@ -57,10 +58,9 @@ export interface PurgeDeps {
  */
 export function readPurgeQuery(raw: unknown, across: boolean, now: number): PurgeQuery {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw invalid()
-  const keys = across ? ['before', 'limit'] : ['tenantId', 'before', 'limit']
-  if (Object.keys(raw).some((key) => !keys.includes(key))) throw invalid()
-  const beforeMs = readInstant(own(raw, 'before'))
-  const limit = own(raw, 'limit')
+  const read = entries(raw, across ? ACROSS_PURGE_KEYS : TENANT_PURGE_KEYS)
+  const beforeMs = readInstant(read.get('before'))
+  const limit = read.get('limit')
   if (beforeMs > now) throw invalid()
   if (
     typeof limit !== 'number' ||
@@ -70,7 +70,7 @@ export function readPurgeQuery(raw: unknown, across: boolean, now: number): Purg
   ) {
     throw invalid()
   }
-  const tenantId = own(raw, 'tenantId')
+  const tenantId = read.get('tenantId')
   if (!across && (typeof tenantId !== 'string' || !TENANT.test(tenantId))) throw invalid()
   return {
     tenantId: across ? undefined : (tenantId as string),
@@ -78,6 +78,12 @@ export function readPurgeQuery(raw: unknown, across: boolean, now: number): Purg
     limit
   }
 }
+
+/** The names a purge of one tenant takes. */
+const TENANT_PURGE_KEYS: ReadonlySet<string> = new Set(['tenantId', 'before', 'limit'])
+
+/** The names a purge across tenants takes. */
+const ACROSS_PURGE_KEYS: ReadonlySet<string> = new Set(['before', 'limit'])
 
 /** What a purge deleted, from the store's answer. */
 function deletedOf(answer: unknown, limit: number): number {
