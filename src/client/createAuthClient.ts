@@ -30,6 +30,7 @@ import { capabilitiesCall, type CapabilitiesCall } from './capabilitiesCall'
 import { type AuthFetch, type AuthFetchConfig, createAuthFetch } from './createAuthFetch'
 import { dashboardCalls, type DashboardCalls } from './dashboardCalls'
 import { underRefreshLock } from './refreshLock'
+import { tenantProbeCall, type TenantProbeCall } from './tenantProbeCall'
 import { throwIfTransient } from './transientRefresh'
 
 /** The request timeout when the configuration gives none, and the wait for the refresh lock. */
@@ -147,7 +148,7 @@ export type ResetPasswordInput =
 /**
  * Public method surface of the typed auth client.
  */
-export interface AuthClient extends DashboardCalls, CapabilitiesCall {
+export interface AuthClient extends DashboardCalls, CapabilitiesCall, TenantProbeCall {
   /**
    * Submit credentials and receive either a full {@link AuthResult}
    * or an {@link MfaChallengeResult} when the account requires MFA.
@@ -580,6 +581,7 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
       { send: (path, init) => authFetch(url(path), init), read: parseJsonOrThrow },
       AUTH_DASHBOARD_ROUTES.capabilities
     ),
+    ...tenantProbeCall({ url, read: parseJsonOrThrow }, AUTH_DASHBOARD_ROUTES.tenantProbe),
     // Arrows that only hand off to an async helper: neither can throw synchronously, so each still
     // answers with a promise, as an async method would.
     login: (input) => post<LoginResult>(AUTH_DASHBOARD_ROUTES.login, input),

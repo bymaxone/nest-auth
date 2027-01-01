@@ -105,6 +105,7 @@ export function createMockClient(): MockAuthClient {
     getWsTicket: jest.fn(),
     oauthUrl: jest.fn(),
     getCapabilities: jest.fn(),
-    getCapabilitiesIfChanged: jest.fn()
+    getCapabilitiesIfChanged: jest.fn(),
+    probeTenant: jest.fn()
   }
 }

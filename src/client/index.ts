@@ -33,6 +33,8 @@ export type {
   ResetPasswordInput
 } from './createAuthClient'
 
+export type { TenantProbeInit, TenantProbeResult } from './tenantProbeCall'
+
 export { createMfaClient } from './createMfaClient'
 export type { MfaClient, MfaRequestInit } from './createMfaClient'
 
