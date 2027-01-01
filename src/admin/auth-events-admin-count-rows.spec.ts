@@ -24,6 +24,9 @@ describe('projectReasonCounts', () => {
     ['an answer that is not a list', {}],
     ['a row that is not an object', [1]],
     ['a row that is an array', [[]]],
+    ['a row that is null', [null]],
+    ['a row that is an array with the fields of a row', [Object.assign([], REASON)]],
+    ['a row that is a function with the fields of a row', [Object.assign(() => undefined, REASON)]],
     ['a type outside the vocabulary', [{ ...REASON, type: 'nope' }]],
     ['a reason that is not text or null', [{ ...REASON, reason: 3 }]],
     ['a missing reason', [{ type: 'login_failed', count: 1 }]],
@@ -35,6 +38,13 @@ describe('projectReasonCounts', () => {
     expect(() => projectReasonCounts(answer)).toThrow(
       expect.objectContaining({ status: 503 }) as Error
     )
+  })
+
+  it('keeps a count of zero', () => {
+    expect(projectReasonCounts([{ ...REASON, count: 0 }])).toEqual([{ ...REASON, count: 0 }])
+    expect(
+      projectIpCounts([{ ...ROW, count: 0, distinctUsers: 0 }], 5, KEY).items[0]
+    ).toMatchObject({ count: 0, distinctAccounts: 0 })
   })
 
   it('keeps one row for the same type with two different reasons, and for a null and a text reason', () => {
@@ -93,7 +103,10 @@ describe('projectIpCounts', () => {
     ['an address that is not text', [{ ...ROW, ip: 7 }]],
     ['a count that is not whole', [{ ...ROW, count: 0.5 }]],
     ['distinctUsers that is missing', [{ ip: 'a', count: 1 }]],
-    ['an address that repeats', [ROW, ROW]]
+    ['an address that repeats', [ROW, ROW]],
+    ['a row that is null', [null]],
+    ['a row that is an array with the fields of a row', [Object.assign([], ROW)]],
+    ['a row that is a function with the fields of a row', [Object.assign(() => undefined, ROW)]]
   ])('refuses %s with 503', (_name, answer) => {
     expect(() => projectIpCounts(answer, 5, KEY)).toThrow(
       expect.objectContaining({ status: 503 }) as Error

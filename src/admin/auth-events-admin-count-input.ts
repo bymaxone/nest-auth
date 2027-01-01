@@ -57,11 +57,9 @@ export interface CountQuery {
 
 /** The keys a count of this kind accepts. */
 function keysOf(kind: CountKind): ReadonlySet<string> {
-  return new Set([
-    ...SHARED_KEYS,
-    kind.across ? 'tenantIds' : 'tenantId',
-    ...(kind.byIp ? ['topN'] : [])
-  ])
+  const keys = new Set([...SHARED_KEYS, kind.across ? 'tenantIds' : 'tenantId'])
+  if (kind.byIp) keys.add('topN')
+  return keys
 }
 
 /** The number of addresses to show: an integer from 1 to 50, or the default when absent. */

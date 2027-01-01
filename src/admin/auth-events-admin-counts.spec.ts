@@ -271,6 +271,15 @@ describe('AuthEventsAdminService counts', () => {
     })
   })
 
+  describe('countByIp signal', () => {
+    it('hands the store a signal that the timeout aborts', async () => {
+      const r = rig({ events: { timeoutMs: 20 } })
+      r.countAnswer.value = (): Promise<unknown> => new Promise(() => undefined)
+      expect((await refusal(r.service.countByIp(QUERY, MEMBER))).status).toBe(503)
+      expect(r.signals[0]?.aborted).toBe(true)
+    })
+  })
+
   describe('audit', () => {
     it('records requested before the store is asked and succeeded after, with the size and no filter value', async () => {
       const r = rig()
@@ -286,6 +295,18 @@ describe('AuthEventsAdminService counts', () => {
       expect(closed?.details).toMatchObject({ returned: 2 })
       expect(JSON.stringify(r.seen)).not.toContain('lockout')
       expect(JSON.stringify(r.seen)).not.toContain('198.51.100')
+    })
+
+    it('names the scope of a count across tenants as every tenant or the tenants named, and the size only for addresses', async () => {
+      const r = rig()
+      await r.service.countByReasonAcrossTenants(WINDOW, PLATFORM)
+      await r.service.countByReasonAcrossTenants({ ...WINDOW, tenantIds: ['a', 'b'] }, PLATFORM)
+      const opened = r.seen.filter((e) => e.outcome === 'requested')
+      expect(opened.map((e) => e.details)).toEqual([
+        { scope: 'all', tenantCount: 0, from: QUERY.from, to: QUERY.to },
+        { scope: 'tenants', tenantCount: 2, from: QUERY.from, to: QUERY.to }
+      ])
+      expect(opened.every((e) => !('topN' in (e.details ?? {})))).toBe(true)
     })
 
     it('names no tenant of a count across tenants', async () => {
