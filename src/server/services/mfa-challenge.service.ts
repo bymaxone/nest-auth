@@ -196,11 +196,10 @@ export class MfaChallengeService {
     mfa: MfaConfig
   ): Promise<AuthResult | PlatformAuthResult> {
     const { userId, context, tenantId, epoch: expectedEpoch } = scope
-    // The platform plane has no tenant. For a dashboard token the gate answers before the lockout
-    // counter is read, so a refused tenant leaves the counter and the temp token untouched.
-    if (context === 'dashboard' && tenantId !== undefined && tenantId !== '') {
-      await pinned(this.tenantGate?.assertUsable(tenantId))
-    }
+    // The verifier gives a dashboard token a tenant and a platform token none. The gate answers
+    // before the lockout counter is read, so a refused tenant leaves the counter and the temp
+    // token untouched.
+    if (tenantId !== undefined) await pinned(this.tenantGate?.assertUsable(tenantId))
     await pinned(this.assertNotLocked(scope))
 
     // The epoch is the one the temp token was stamped with, taken before the account was read at

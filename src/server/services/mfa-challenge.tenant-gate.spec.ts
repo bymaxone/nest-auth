@@ -13,15 +13,20 @@ import { MfaChallengeService } from './mfa-challenge.service'
 const MFA = { encryptionKey: 'unused', issuer: 'test', recoveryCodeCount: 8 } as never
 
 /** The challenge service over doubles that record what they were asked. */
-function build(locked: boolean) {
+function build(
+  locked: boolean,
+  token: { context: 'dashboard' | 'platform'; tenantId: string | undefined } = {
+    context: 'dashboard',
+    tenantId: 'tenant-1'
+  }
+) {
   const refusal = new AuthException(AUTH_ERROR_CODES.TENANT_SUSPENDED)
   const gate = { assertUsable: jest.fn().mockRejectedValue(refusal) }
   const lockout = { isLockedOut: jest.fn().mockResolvedValue(locked) }
   const tokenManager = {
     verifyMfaTempToken: jest.fn().mockResolvedValue({
       userId: 'user-1',
-      context: 'dashboard',
-      tenantId: 'tenant-1',
+      ...token,
       epoch: 0,
       jti: 'jti'
     }),
@@ -71,4 +76,14 @@ describe('MfaChallengeService and the tenant gate', () => {
       expect(tokenManager.consumeMfaTempToken).not.toHaveBeenCalled()
     }
   )
+
+  it('asks no tenant about a platform token and answers the lockout', async () => {
+    const { service, gate } = build(true, { context: 'platform', tenantId: undefined })
+
+    expect(await codeOf(service.challenge('temp', '123456', '203.0.113.7', 'jest', MFA))).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_LOCKED
+    )
+
+    expect(gate.assertUsable).not.toHaveBeenCalled()
+  })
 })
