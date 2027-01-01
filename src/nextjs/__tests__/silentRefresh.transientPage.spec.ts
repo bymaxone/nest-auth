@@ -16,11 +16,16 @@ const DONE = '@bymax-one/nest-auth:refreshed:https://app.example.com/api/auth/cl
 const SPENT = String(Number.MAX_SAFE_INTEGER)
 const NAV = { 'sec-fetch-site': 'same-origin' }
 
-const handler = createSilentRefreshHandler({
-  apiBase: 'https://api.example.com',
-  loginPath: '/auth/login',
-  cookieNames: { access: 'access_token', refresh: 'refresh_token', hasSession: 'has_session' },
-  serializeTabRefresh: { graceWindowSeconds: 30 }
+// Built in a hook, not when the module loads: a handler that throws on construction must fail the
+// tests that use it rather than the collection of the whole file.
+let handler: ReturnType<typeof createSilentRefreshHandler>
+beforeAll(() => {
+  handler = createSilentRefreshHandler({
+    apiBase: 'https://api.example.com',
+    loginPath: '/auth/login',
+    cookieNames: { access: 'access_token', refresh: 'refresh_token', hasSession: 'has_session' },
+    serializeTabRefresh: { graceWindowSeconds: 30 }
+  })
 })
 
 describe('the served script and the plain route during an upstream outage', () => {
