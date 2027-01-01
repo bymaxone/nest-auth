@@ -35,9 +35,11 @@ function harness(
 ) {
   const purged: PurgeParams[] = []
   const seen: AdminAuditEvent[] = []
+  const order: string[] = []
   const answer = 'answer' in over ? over.answer : 3
   const store = {
     purge: async (params: PurgeParams) => {
+      order.push('store')
       purged.push(params)
       return typeof answer === 'function' ? await (answer as () => Promise<unknown>)() : answer
     },
@@ -45,13 +47,20 @@ function harness(
   }
   const events = { enabled: true, timeoutMs: over.timeoutMs ?? 5000 } as never
   const hooks: IAuthHooks =
-    over.hook === null ? {} : (over.hook ?? { onAdminAction: (e) => void seen.push(e) })
+    over.hook === null
+      ? {}
+      : (over.hook ?? {
+          onAdminAction: (e) => {
+            order.push(`audit:${e.outcome}`)
+            seen.push(e)
+          }
+        })
   const service = new AuthEventsAdminService(
     { events, hmacKey: KEY },
     over.store === false ? undefined : (store as never),
     new AdminAuditRunner(hooks)
   )
-  return { service, purged, seen }
+  return { service, purged, seen, order }
 }
 
 describe('AuthEventsAdminService purge', () => {
@@ -66,6 +75,7 @@ describe('AuthEventsAdminService purge', () => {
         isComplete: true
       })
       expect(h.purged).toEqual([{ tenantId: 't1', before: new Date(BEFORE), limit: 100 }])
+      expect(h.order).toEqual(['audit:requested', 'store', 'audit:succeeded'])
       expect(h.seen.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
       expect(h.seen[0]).toMatchObject({
         action: 'auth.events.purged',
