@@ -28,6 +28,7 @@ const redis = {
   eval: jest.fn().mockResolvedValue(1)
 }
 const options = {
+  tenants: { mode: 'off' },
   jwt: { accessExpiresIn: '15m', refreshExpiresInDays: 7, refreshGraceWindowSeconds: 30 },
   hmacKey: HMAC_KEY,
   previousHmacKeys: [],

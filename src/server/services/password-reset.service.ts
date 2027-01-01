@@ -25,6 +25,7 @@ import type { VerifiedOtp } from '../interfaces/verified-otp.interface'
 import { logEvent, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { answerResetRequest } from '../utils/answer-reset-request'
+import { resolveTenantIdFor } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { stringifyJson } from '../utils/captured-builtins'
 import { classifyResetProof } from '../utils/classify-reset-proof'
@@ -47,7 +48,6 @@ import type { AccountEventClient } from '../utils/record-account-event'
 import { resendCooldownKey } from '../utils/resend-cooldown'
 import { parseResetContext } from '../utils/reset-context'
 import type { ResetContext } from '../utils/reset-context'
-import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import type { RevocationRow } from '../utils/session-revocation'
@@ -803,7 +803,7 @@ export class PasswordResetService {
 
   /** The tenant a request resolves to, which the registry gate is told about. */
   private tenantOf(dtoTenantId: string | null | undefined, req: Request): Promise<string> {
-    return resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    return resolveTenantIdFor(this.options, this.tenantGate, dtoTenantId, req)
   }
 
   /**

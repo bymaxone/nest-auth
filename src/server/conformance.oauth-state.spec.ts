@@ -57,6 +57,7 @@ async function written(
       {
         provide: BYMAX_AUTH_OPTIONS,
         useValue: {
+          tenants: { mode: 'off' },
           secureCookies: true,
           oauth: central
             ? {
@@ -73,7 +74,6 @@ async function written(
     ]
   }).compile()
   const res = { cookie: jest.fn(), redirect: jest.fn(), setHeader: jest.fn() }
-
   await module
     .get(OAuthService)
     .initiateOAuth(

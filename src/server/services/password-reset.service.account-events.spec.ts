@@ -110,6 +110,7 @@ async function buildService(
       {
         provide: BYMAX_AUTH_OPTIONS,
         useValue: {
+          tenants: { mode: 'off' },
           passwordReset: { method, tokenTtlSeconds: 3600, otpLength: 6, otpTtlSeconds: 300 },
           blockedStatuses: ['banned', 'suspended'],
           jwt: { secret: 'test-secret-32-characters-minimum', accessCookieMaxAgeMs: 900_000 },

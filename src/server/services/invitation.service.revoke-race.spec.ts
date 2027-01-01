@@ -39,6 +39,7 @@ const STORED = JSON.stringify({
 })
 const INVITER = { id: 'inviter-1', role: 'admin', status: 'active', tenantId: 'tenant-1' }
 const OPTIONS = {
+  tenants: { mode: 'off' },
   hmacKey: HMAC_KEY,
   roles: { hierarchy: { admin: ['member'], member: [] as string[] } },
   invitations: { tokenTtlSeconds: 86_400 },

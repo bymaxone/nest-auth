@@ -22,7 +22,10 @@ function build(): {
   const resetFailures = jest.fn().mockResolvedValue(undefined)
   const verify = jest.fn().mockRejectedValue(new Error('stop after the record is named'))
   const service = new AuthService(
-    { hmacKey: 'a'.repeat(64) } as Partial<ResolvedOptions> as ResolvedOptions,
+    {
+      hmacKey: 'a'.repeat(64),
+      tenants: { mode: 'off' }
+    } as Partial<ResolvedOptions> as ResolvedOptions,
     {} as never,
     null,
     hooksRefOf(null),

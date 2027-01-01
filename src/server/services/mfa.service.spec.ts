@@ -130,10 +130,7 @@ const mockBruteForce = {
   resetFailures: jest.fn()
 }
 
-const mockPasswordService = {
-  hash: jest.fn(),
-  compare: jest.fn()
-}
+const mockPasswordService = { hash: jest.fn(), compare: jest.fn() }
 
 const mockEmailProvider = {
   sendMfaEnabledNotification: jest.fn(),
@@ -154,6 +151,7 @@ const HMAC_KEY = createHash('sha256')
   .digest('hex')
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   jwt: { secret: JWT_SECRET },
   hmacKey: HMAC_KEY,
   previousHmacKeys: [],

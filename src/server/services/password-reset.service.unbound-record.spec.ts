@@ -39,6 +39,7 @@ import { SessionService } from './session.service'
 import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   passwordReset: {
     method: 'token' as const,
     tokenTtlSeconds: 3600,

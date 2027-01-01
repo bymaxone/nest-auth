@@ -58,6 +58,7 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
       provide: BYMAX_AUTH_OPTIONS,
       useValue: {
         hmacKey: 'k',
+        tenants: { mode: 'off' },
         roles: { hierarchy: { admin: ['member'], member: [] } },
         sessions: { enabled: false },
         blockedStatuses: ['BANNED']

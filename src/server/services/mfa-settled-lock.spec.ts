@@ -18,7 +18,7 @@ import { MfaManagementService } from './mfa-management.service'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
-const OPTIONS = { hmacKey: 'k'.repeat(48), previousHmacKeys: [] } as never
+const OPTIONS = { hmacKey: 'k'.repeat(48), previousHmacKeys: [], tenants: { mode: 'off' } } as never
 const MFA = { encryptionKey: KEY, issuer: 'T', totpWindow: 1, recoveryCodeCount: 2 } as never
 const LOCKED = { response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_LOCKED } } }
 

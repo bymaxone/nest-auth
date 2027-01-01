@@ -68,6 +68,7 @@ const HMAC_KEY = createHash('sha256')
 const INVALID = { response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } } }
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   passwordReset: {
     method: 'token' as const,
     tokenTtlSeconds: 3600,
@@ -86,9 +87,7 @@ const mockUserRepo = {
   updatePassword: jest.fn()
 }
 
-const mockHooks = {
-  afterPasswordReset: jest.fn()
-}
+const mockHooks = { afterPasswordReset: jest.fn() }
 
 const mockEmailProvider = {
   sendPasswordResetToken: jest.fn(),

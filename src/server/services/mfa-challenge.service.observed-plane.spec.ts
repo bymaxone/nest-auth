@@ -81,6 +81,7 @@ const mockBruteForce = {
   ...settleMocks()
 }
 const mockOptions = {
+  tenants: { mode: 'off' },
   jwt: { secret: JWT_SECRET },
   hmacKey: HMAC_KEY,
   previousHmacKeys: [],

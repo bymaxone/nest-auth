@@ -35,6 +35,7 @@ const USER = {
 }
 const REQUEST = { ip: '1.2.3.4', headers: { 'user-agent': 'jest' } } as Partial<Request> as Request
 const RESOLVED = {
+  tenants: { mode: 'off' },
   registration: 'open',
   emailVerification: { required: true, otpTtlSeconds: 600 },
   blockedStatuses: ['BANNED'],

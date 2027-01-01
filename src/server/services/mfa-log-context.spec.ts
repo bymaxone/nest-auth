@@ -17,7 +17,7 @@ import { MfaRecordService } from './mfa-record.service'
 import { ReauthenticationService } from './reauthentication.service'
 
 const KEY = 'k'.repeat(48)
-const OPTIONS = { hmacKey: KEY } as never
+const OPTIONS = { hmacKey: KEY, tenants: { mode: 'off' } } as never
 const LOCKED = {
   isLockedOut: async (): Promise<boolean> => true,
   reprove: async (): Promise<string> => 'locked'

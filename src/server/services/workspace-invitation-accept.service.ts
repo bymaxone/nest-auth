@@ -37,6 +37,7 @@ import type {
 } from '../interfaces/workspace-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { freezeObject, hasOwn } from '../utils/captured-builtins'
 import { ownMembership } from '../utils/host-scope'
@@ -163,7 +164,7 @@ export class WorkspaceInvitationAcceptService {
     context: HookContext
   ): Promise<AcceptedInvitation> {
     const loaded = await pinned(this.load(token))
-    await pinned(this.tenantGate?.assertUsable(loaded.record.tenantId))
+    await pinned(assertTenantUsable(this.options, this.tenantGate, loaded.record.tenantId))
     const user = await pinned(this.users.findById({ id: caller.sub, tenantId: caller.tenantId }))
     if (user === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     if (user.tenantId !== loaded.record.tenantId) throw invalidToken()
@@ -266,7 +267,7 @@ export class WorkspaceInvitationAcceptService {
     request: SignupRequest
   ): Promise<AcceptedSignup> {
     const loaded = await pinned(this.load(dto.token))
-    await pinned(this.tenantGate?.assertUsable(loaded.record.tenantId))
+    await pinned(assertTenantUsable(this.options, this.tenantGate, loaded.record.tenantId))
     await pinned(this.assertStillGrantable(loaded.record))
     const { email, tenantId } = loaded.record
     if ((await pinned(this.users.findByEmail({ email, tenantId }))) !== null) {

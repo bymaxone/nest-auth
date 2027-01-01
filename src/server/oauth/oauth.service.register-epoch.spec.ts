@@ -105,6 +105,7 @@ const tokenManager = {
 }
 
 const OPTIONS = {
+  tenants: { mode: 'off' },
   oauth: { idTokenNonce: 'client' },
   sessions: { enabled: false },
   secureCookies: true,

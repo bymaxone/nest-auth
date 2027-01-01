@@ -66,7 +66,12 @@ function build(row: Row): {
   records: MfaRecordService
   row: Row
 } {
-  const options = { hmacKey: HMAC, previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never
+  const options = {
+    hmacKey: HMAC,
+    previousHmacKeys: [],
+    blockedStatuses: ['BANNED'],
+    tenants: { mode: 'off' }
+  } as never
   const repo = {
     findById: jest.fn(async () => row),
     updateMfa: jest.fn(async (arg: { data: Row }) => {
