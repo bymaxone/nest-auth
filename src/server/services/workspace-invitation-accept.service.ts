@@ -153,9 +153,9 @@ export class WorkspaceInvitationAcceptService {
    * @throws {AuthException} `auth.invalid_invitation_token` for a token that cannot be honoured,
    *   whatever is wrong with the token itself; `auth.invitation_email_mismatch` when the caller's
    *   address is not the invited one and `auth.email_not_verified` when it is but is not verified,
-   *   each with the token left unspent; `auth.workspace_limit_reached` for a bootstrap invitation the caller may
-   *   not own another workspace of; the tenant gate's refusal of the invitation's tenant in
-   *   `enforce`, with the token left unspent.
+   *   each with the token left unspent; `auth.workspace_limit_reached` for a bootstrap invitation
+   *   the caller may not own another workspace of; the tenant gate's refusal of the invitation's
+   *   tenant in `enforce`, with the token left unspent.
    */
   async accept(
     caller: { sub: string; tenantId: string },
