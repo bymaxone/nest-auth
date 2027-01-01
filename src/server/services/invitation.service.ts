@@ -650,31 +650,7 @@ export class InvitationService {
     // of the stored record, which only the consume produces.
     await pinned(this.passwordService.assertAcceptable(dto.password, 'password'))
 
-    // Atomically read and delete — single-use enforcement prevents race conditions.
-    const raw = await pinned(this.redis.getdel(tokenKey))
-
-    if (!raw) {
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
-    }
-
-    // Validate JSON structure before trusting any field values.
-    let parsed: unknown
-    try {
-      parsed = parseJson(raw)
-    } catch {
-      // A record that exists but does not parse is corrupted storage, not an expired or
-      // forged invitation — the caller cannot tell the two apart (both answer the same code)
-      // and only this line does.
-      logEvent(this.logger, 'AUTH_RECORD_INVALID', { record: 'stored_invitation' })
-      // Stryker disable next-line CallExpression: equivalent — the warn above is already emitted, and with this throw gone the unparsed record fails `isStoredInvitation` on the next line and raises the identical INVALID_INVITATION_TOKEN.
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
-    }
-
-    if (!isStoredInvitation(parsed)) {
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
-    }
-
-    const invitation = parsed
+    const invitation = await pinned(this.consumeInvitation(tokenKey))
 
     // The record is already gone; drop the index that pointed at it so a later revoke does not
     // report success over an invitation that was accepted. Both carry the same TTL, so this is
@@ -738,6 +714,41 @@ export class InvitationService {
     )
 
     return checked(result)
+  }
+
+  /**
+   * Atomically reads and deletes a stored invitation and validates its shape.
+   *
+   * @param tokenKey - The Redis key of the invitation.
+   * @returns The validated record; it is spent whatever happens next.
+   * @throws {@link AuthException} with `INVALID_INVITATION_TOKEN` for a missing or malformed record.
+   */
+  private async consumeInvitation(tokenKey: string): Promise<StoredInvitation> {
+    // Atomically read and delete — single-use enforcement prevents race conditions.
+    const raw = await pinned(this.redis.getdel(tokenKey))
+
+    if (!raw) {
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
+    }
+
+    // Validate JSON structure before trusting any field values.
+    let parsed: unknown
+    try {
+      parsed = parseJson(raw)
+    } catch {
+      // A record that exists but does not parse is corrupted storage, not an expired or
+      // forged invitation — the caller cannot tell the two apart (both answer the same code)
+      // and only this line does.
+      logEvent(this.logger, 'AUTH_RECORD_INVALID', { record: 'stored_invitation' })
+      // Stryker disable next-line CallExpression: equivalent — the warn above is already emitted, and with this throw gone the unparsed record fails `isStoredInvitation` on the next line and raises the identical INVALID_INVITATION_TOKEN.
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
+    }
+
+    if (!isStoredInvitation(parsed)) {
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
+    }
+
+    return parsed
   }
 
   /**

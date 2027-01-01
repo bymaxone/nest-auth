@@ -178,3 +178,33 @@ export function buildRefreshSession(
     ...(mfaVerified ? { mfaVerified: true } : {})
   }
 }
+
+/**
+ * Refuses to rotate a dashboard session whose record names no tenant.
+ *
+ * `parseSession` validates `userId`, `role` and `mfaEnabled` but not `tenantId`, so a record
+ * written before the index carried one reaches here with the field absent. Rotating it would do
+ * two wrong things at once: write the new session under `dashboard:9:undefined:{userId}`, an
+ * index belonging to no tenant and swept by no revoke-all, and mint an access token with no
+ * tenant claim — which every dashboard guard then refuses, so the caller gets a session that
+ * cannot be used and cannot be revoked.
+ *
+ * Refusing is the same answer the migration note gives: a pre-upgrade session dies and the user
+ * signs in again. That is a cost; rotating into a keyspace nobody sweeps is a hole.
+ *
+ * The platform plane is exempt — its subject carries no tenant segment by design.
+ *
+ * @param session - The seed session read from the presented token.
+ * @throws {@link AuthException} with `REFRESH_TOKEN_INVALID`, indistinguishable from any other
+ *   invalid refresh: the remedy is the same and the difference would only tell a token holder
+ *   how old the record is.
+ */
+export function assertRotatableTenant(session: RefreshSession): void {
+  // Only a record that NAMES a user is judged. `readSeedSession` answers a placeholder with an
+  // empty identity when the live key is gone, and that placeholder is how the grace-window path
+  // is reached — refusing it here would turn every grace recovery into an invalid refresh.
+  if (session.userId === '') return
+  if (session.tenantId === undefined || session.tenantId === '') {
+    throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
+  }
+}

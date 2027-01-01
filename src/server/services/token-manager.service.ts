@@ -30,6 +30,7 @@ import { markingPlane, observed } from '../observability/observed-outcome'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import type { SessionExtra } from '../redis/create-session-script'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
+import { assertRefreshTenantUsable } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily, reuseRefusal, type ReusedFamily } from '../utils/end-reused-family'
@@ -37,7 +38,11 @@ import { admitRecovery, readGrace } from '../utils/grace-recovery'
 import { mintJti } from '../utils/mint-jti'
 import { refusedOr } from '../utils/object-prototype-guard'
 import type { RefreshSession } from '../utils/refresh-session'
-import { buildRefreshSession, parseRefreshSession } from '../utils/refresh-session'
+import {
+  assertRotatableTenant,
+  buildRefreshSession,
+  parseRefreshSession
+} from '../utils/refresh-session'
 import {
   dashboardSessionDetail,
   platformDetailRotation,
@@ -429,11 +434,7 @@ export class TokenManagerService {
     const graceTtl = this.options.jwt.refreshGraceWindowSeconds
     const { seed, epoch, grace } = await this.readSeedSession('dashboard', oldHash, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
-    this.assertRotatableTenant(seed)
-    // Asked BEFORE the rotation script: on a grace use the script consumes the grace pointer, so a
-    // refusal after it would leave the retry nothing to recover from and read it as a replay.
-    if (grace !== null) this.assertRotatableTenant(grace)
-    await this.assertTenantUsable(grace ?? seed)
+    await assertRefreshTenantUsable(this.tenantGate, seed, grace)
     const newSession = buildRefreshSession(
       seed.userId,
       seed.tenantId,
@@ -482,51 +483,6 @@ export class TokenManagerService {
     const { redis, hooksRef, logger, options, events } = this
     const ended = endReusedFamily(redis, hooksRef.get(), logger, options.jwt, fam, events)
     return reuseRefusal(await pinned(ended))
-  }
-
-  /**
-   * Refuses to rotate a dashboard session whose record names no tenant.
-   *
-   * `parseSession` validates `userId`, `role` and `mfaEnabled` but not `tenantId`, so a record
-   * written before the index carried one reaches here with the field absent. Rotating it would do
-   * two wrong things at once: write the new session under `dashboard:9:undefined:{userId}`, an
-   * index belonging to no tenant and swept by no revoke-all, and mint an access token with no
-   * tenant claim — which every dashboard guard then refuses, so the caller gets a session that
-   * cannot be used and cannot be revoked.
-   *
-   * Refusing is the same answer the migration note gives: a pre-upgrade session dies and the user
-   * signs in again. That is a cost; rotating into a keyspace nobody sweeps is a hole.
-   *
-   * The platform plane is exempt — its subject carries no tenant segment by design.
-   *
-   * @param session - The seed session read from the presented token.
-   * @throws {@link AuthException} with `REFRESH_TOKEN_INVALID`, indistinguishable from any other
-   *   invalid refresh: the remedy is the same and the difference would only tell a token holder
-   *   how old the record is.
-   */
-  private assertRotatableTenant(session: RefreshSession): void {
-    // Only a record that NAMES a user is judged. `readSeedSession` answers a placeholder with an
-    // empty identity when the live key is gone, and that placeholder is how the grace-window path
-    // is reached — refusing it here would turn every grace recovery into an invalid refresh.
-    if (session.userId === '') return
-    if (session.tenantId === undefined || session.tenantId === '') {
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
-  }
-
-  /**
-   * Asks the tenant gate about the tenant a refresh session belongs to, before anything is written.
-   *
-   * A record that names no user is the placeholder `readSeedSession` returns when neither the live
-   * key nor a grace pointer is there. Nothing can be rotated from it, so the gate is not asked.
-   * Outside `enforce` the gate refuses nothing.
-   *
-   * @param session - The refresh session about to be rotated.
-   * @throws {@link AuthException} with the gate's tenant refusal in `enforce`.
-   */
-  private async assertTenantUsable(session: RefreshSession): Promise<void> {
-    if (this.tenantGate === null || session.userId === '') return
-    await pinned(this.tenantGate.assertUsable(session.tenantId))
   }
 
   /**
@@ -639,7 +595,7 @@ export class TokenManagerService {
     // Re-checked here for the same reason, and it is the same one word of argument: the seed the
     // top-level check saw was the placeholder, whose tenant is empty by construction. The record
     // that actually mints the next session is this one.
-    this.assertRotatableTenant(graceSession)
+    assertRotatableTenant(graceSession)
     const anotherNewRefresh = generateSecureToken()
     const anotherNewHash = sha256(anotherNewRefresh)
     const anotherSession = buildRefreshSession(
