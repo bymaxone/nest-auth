@@ -1834,7 +1834,7 @@ const current = next ?? capabilities
 
 A feature reports `enabled: true` only when the controller that serves it is mounted, never from its option alone. `registration` and `emailVerification` follow the auth controller: while it is not mounted they report `enabled: false` and their other members are `null`. `passwordChange` follows the password-reset controller, because one controller serves both routes. `profile` and `preferences` report off until the routes behind them exist. The body carries `schemaVersion: 1`; a member is added without bumping it and an existing one is never reshaped without one.
 
-Withheld on purpose, because each one helps an attacker more than it helps a screen: cookie names and domains, trusted origins, rate-limit windows, lockout thresholds, session and access-token lifetimes, the API-key header and prefix, OAuth client ids and callback URLs, tenant resolution, the platform role hierarchy, whether service API keys or the platform plane are configured, and every secret. A test serializes the value for a configuration whose every secret is a known marker and fails if one appears, and another fails when an option is added without a decision to expose or withhold it.
+Withheld on purpose, because each one helps an attacker more than it helps a screen: cookie names and domains, trusted origins, rate-limit windows, lockout thresholds, session and access-token lifetimes, the API-key header and prefix, OAuth client ids and callback URLs, tenant resolution, the platform role hierarchy, whether service API keys or the platform plane are configured, and every secret. `tenants.registry` is exposed: it is `true` when a tenant registry is bound and `tenants.mode` is not `off`, so a screen can tell whether `tenants/probe` can be relied on, and it says nothing else about the mode. A test serializes the value for a configuration whose every secret is a known marker and fails if one appears, and another fails when an option is added without a decision to expose or withhold it.
 
 ### Reporting to `@bymax-one/nest-core`
 
@@ -2377,9 +2377,9 @@ work on a database that already holds rows. `tenantRegistryPortConformanceCases(
 shows these rules on the data it arranged; it is not a proof of the store. `AuthTenantClient` (from `./shared`) is the wire type
 of a tenant row for a client.
 
-#### Tenant registry in the request path (observe mode)
+#### Tenant registry in the request path
 
-`tenants: { mode: 'observe' }` looks up every tenant a flow decides, through the registry bound to
+`tenants.mode` is `off` (the default: nothing reads the registry), `observe` or `enforce`. `tenants: { mode: 'observe' }` looks up every tenant a flow decides, through the registry bound to
 `BYMAX_AUTH_TENANT_REGISTRY`, and never refuses: an unregistered tenant is logged as
 `AUTH_TENANT_UNREGISTERED` once per tenant per cache window and counted in
 `bymax_auth_tenant_refusals_total{reason="unregistered_observed"}`. A tenant that is suspended or pending deletion is let
@@ -2427,6 +2427,55 @@ routes and the browser client report the code and keep the cookies.
 A registry that cannot answer, or a row whose `status` is not one of `TENANT_STATUSES`, answers the probe `503 auth.tenant_registry_unavailable` (`no-store`), not `{ exists }`.
 With `mode` other than `off`, the bound registry must implement `findById`, `findByHostLabel` and `findByDomain`; boot
 fails naming the missing method.
+
+A browser or native client asks the same question through the auth client, on the cookie and the bearer client alike:
+`await client.probeTenant('acme.example.com')` resolves `{ exists }`. It sends `GET tenants/probe?host=<encoded host>` with
+`credentials: 'omit'` and no `Authorization` header, and it never starts a refresh. A refused answer throws an
+`AuthClientError` that carries the server's code (`auth.tenant_registry_unavailable` for a `503`); an answer that is not an
+object with a boolean `exists` throws one with status `502`. `GET /capabilities` reports `tenants.registry` (see above), so a
+client can check that the registry is in use before it probes.
+
+**Moving to `enforce`.** Three steps, in this order:
+
+1. Run `observe` with your own resolver until `bymax_auth_tenant_refusals_total{reason="unregistered_observed"}` stays flat.
+2. Register every tenant you serve, with the tenant id the resolver already returns: `createTenant({ id, displayName, hostLabel? })`
+   through `TenantAdminService`. The id is the one your tokens and accounts carry, so no account changes.
+3. Set `mode: 'enforce'`. From then on the routes the gate guards refuse an unregistered tenant before any account is read.
+
+Two things to know before step 3. `POST /account/delete/cancel` is one of the guarded routes, so under `enforce` a suspended tenant
+refuses it (`403 auth.tenant_suspended`); a job of yours that calls `AccountDeletionService.finalizeDue` does not ask the gate and
+still deletes the accounts whose scheduled instant has passed. Hold `finalizeDue` for the accounts of a suspended tenant if they
+must not be deleted meanwhile. And a registry that cannot answer refuses with `503 auth.tenant_registry_unavailable` on those
+routes, so the registry is now part of their availability.
+
+A registry on PostgreSQL can keep a tenant in two tables. The constraints below are what the port expects; the conformance kit in
+`@bymax-one/nest-auth/testing` checks the behaviour, not the DDL:
+
+```sql
+CREATE TABLE tenants (
+  id                     text        PRIMARY KEY CHECK (char_length(id) BETWEEN 1 AND 128),
+  host_label             text        NULL
+                         CHECK (host_label ~ '^[a-z0-9]([a-z0-9-]{1,61})[a-z0-9]$'),
+  display_name           text        NOT NULL,
+  status                 text        NOT NULL CHECK (status IN ('active','suspended','pending_deletion')),
+  created_at             timestamptz NOT NULL,
+  suspended_at           timestamptz NULL,
+  deletion_scheduled_for timestamptz NULL,
+  metadata               jsonb       NOT NULL DEFAULT '{}',
+  version                integer     NOT NULL DEFAULT 1,
+  CHECK ((status = 'pending_deletion') = (deletion_scheduled_for IS NOT NULL))
+);
+CREATE UNIQUE INDEX tenants_host_label_key ON tenants (host_label) WHERE host_label IS NOT NULL;
+CREATE TABLE tenant_domains (
+  domain    text PRIMARY KEY CHECK (domain = lower(domain)),
+  tenant_id text NOT NULL REFERENCES tenants (id) ON DELETE CASCADE
+);
+```
+
+`update(id, expectedVersion, patch)` must apply only when `version = expectedVersion` and raise the version by one (`UPDATE ... WHERE
+id = $1 AND version = $2`; zero rows is `'stale'`). A label or domain another tenant holds is a `TenantConflictError` naming
+`hostLabel` or `domain`. A tenant holds at most 10 domains and at most 20 metadata keys: the service checks both before it calls
+the registry, because a `CHECK` cannot count rows. Renaming `hostLabel` frees the old label at once and leaves no redirect from it.
 
 ### Hooks, account deletion and the threat model
 
@@ -2533,8 +2582,10 @@ auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the
   signed in.
 - **`errorRedirectUrl`.** A failure at the central callback after the origin is validated goes to the origin
   host's error page, with the short code of the failure: `error=oauth_failed` for a provider error or a missing
-  code, and the code of an account refusal as it is (for example `error=account_banned`). The handoff route
-  does the same when `errorRedirectUrl` is set. An invalid state, which names no origin, is answered on the central
+  code, and the code of an account refusal as it is (for example `error=account_banned`). Under `tenants.mode: 'enforce'` the
+  code of a tenant refusal goes the same way, without the `auth.` prefix: `error=tenant_suspended`, `error=tenant_not_found` or
+  `error=tenant_registry_unavailable`; a suspended tenant returns to its own address and meets `auth.tenant_suspended` there. The handoff route
+  does the same when `errorRedirectUrl` is set, and answers `403`, `404` or `503` with the code when it is not. An invalid state, which names no origin, is answered on the central
   host.
 - **Invitations and `events.mode: 'required'`.** A workspace invitation is vetted at the callback and completed at
   the handoff, before the sign-in is recorded. If the event store is down at that moment under `required`, the
@@ -2849,7 +2900,7 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **All six writes are audited** as `auth.tenant.created`, `auth.tenant.updated`, `auth.tenant.suspended`, `auth.tenant.resumed`, `auth.tenant.deletion_scheduled` and `auth.tenant.deletion_cancelled` (`requested`, then `succeeded` or `failed`; a write the registry stored whose cache overwrite failed is `succeeded` with `cacheUpdated: false`, a status write whose first read finds the tenant already in the wanted status records no event, and one whose re-read, after the row moved on, finds it closes `succeeded` with `changed: false`, a status write the row refuses after `requested` (a deletion whose instant passed while the write waited for the audit hook or, in a cancel, for Redis) closes `failed` with `409 auth.tenant_conflict` on `status`, an answer that is not the row the port promises is `failed` with `registryAnswered: true`, and a registry call that rejects with anything but a collision is `failed` with `outcomeUnknown: true`, because the row may have been stored; a collision, a missing tenant and a stale version are plain `failed`) and need `onAdminAction`; with none they answer `503 auth.audit_unavailable`, and a hook that fails on `requested` answers `503 auth.audit_failed` with nothing written. A registry without the method answers `501 auth.feature_not_configured`.
 - **Errors:** `400 auth.validation` for a malformed input; `404 auth.tenant_not_found` for an update of a missing tenant; `409 auth.tenant_conflict` with `details.field` set to `version` (the row moved on: read it again), or to `id`, `hostLabel` or `domain` (already taken), or to `status` (a status write the row's status or instant forbids, answered before `requested` or, when the instant passes while the write waits for the audit hook or, in a cancel, for Redis, after it, closed `failed`); `503 auth.tenant_registry_unavailable` when the registry or the cache cannot answer, or answers a row the port does not promise (the wrong id, a create not at version 1 and `active`, an update not at the expected version plus one, a status write whose status or `deletionScheduledFor` or `suspendedAt` is not the one written); `500 auth.internal` when the row it answers is malformed.
 - **After a `503` or a `500 auth.internal`:** the write may have reached the registry. Read the tenant with `getTenant`. If it is there, an update with the version it now holds rewrites the cache; a repeated `createTenant` answers `409` on `id` and does not.
-- **The cache:** with `tenants.mode: 'observe'` and a `cacheTtlSeconds` above 0 the write overwrites the tenant's cached entries at once, so a lookup that follows is not held back by `cacheTtlSeconds`. The id entry is written only when the cache does not hold a newer version of the row, so two writers that cross end on the newer one, except that a create always replaces the entry: a create whose cache step finishes after a later write of the same new tenant puts version 1 back for up to `cacheTtlSeconds`. A change made outside the library, a tenant re-created by the host under an id whose higher version is still cached included, is seen after at most `cacheTtlSeconds`, 300 seconds at the most. With the mode `off` nothing is cached and nothing is written to Redis.
+- **The cache:** with `tenants.mode` other than `off` and a `cacheTtlSeconds` above 0 the write overwrites the tenant's cached entries at once, so a lookup that follows is not held back by `cacheTtlSeconds`. The id entry is written only when the cache does not hold a newer version of the row, so two writers that cross end on the newer one, except that a create always replaces the entry: a create whose cache step finishes after a later write of the same new tenant puts version 1 back for up to `cacheTtlSeconds`. A change made outside the library, a tenant re-created by the host under an id whose higher version is still cached included, is seen after at most `cacheTtlSeconds`, 300 seconds at the most. With the mode `off` nothing is cached and nothing is written to Redis.
 
 ---
 

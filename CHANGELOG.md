@@ -30,8 +30,33 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   too long answers `503`.
   **Apply to a derived backend:** nothing is required. The main module now exports `BYMAX_AUTH_EVENT_REPOSITORY` when the host binds
   it, so the admin module reads the instance the host supplied.
+- `tenants.mode: 'enforce'`. The tenant gate now refuses where it used to count: an unregistered tenant answers
+  `404 auth.tenant_not_found`, a suspended or pending-deletion tenant `403 auth.tenant_suspended`, and a registry or Redis that
+  cannot answer `503 auth.tenant_registry_unavailable`, on the 21 routes that resolve or present a tenant, before any account is
+  read or any credential spent. The README gains the three-step move from `observe` and a reference PostgreSQL table for a
+  registry. **Apply to a derived backend:** nothing changes until `mode` is set to `enforce`. Run `observe` first and register every
+  tenant you serve with `createTenant({ id })` before you switch. `POST /account/delete/cancel` is among the guarded routes, so a
+  suspended tenant refuses it, while your `finalizeDue` job still deletes the accounts whose scheduled instant has passed: hold it
+  for the accounts of a suspended tenant.
+- `probeTenant(host)` on the cookie and the bearer client asks `GET tenants/probe?host=` with `credentials: 'omit'` and no
+  `Authorization` header, never starts a refresh, and resolves `{ exists }`.
+- The failure of a refresh that the tenant gate refuses carries the library's `code` (`auth.tenant_suspended` or
+  `auth.tenant_not_found`) on the cookie and the bearer client, and keeps the session: the error's status stays `0`, so
+  `AuthProvider` does not sign the user out.
+- `GET /capabilities` reports `tenants: { registry: boolean }`, `true` when a tenant registry is bound and `tenants.mode` is not
+  `off`. The conformance file `wire-contract.json` lists `tenants` among the members; its `schemaVersion` and `version` do not
+  change. **Apply to a derived backend:** a client that compares the whole capabilities object, or pins its ETag, sees a new
+  member and a new digest.
 
 ### Changed
+
+- The operation error table and the generated OpenAPI document gain a `tenant` layer: the 21 operations the gate guards list
+  `auth.tenant_not_found` and `auth.tenant_suspended` under `enforce`. Under `observe`
+  only `auth.tenant_not_found` is listed, and only on the routes that resolve the tenant from the request when
+  `registryTenantResolver` is the resolver. With `mode: 'off'` nothing is added.
+- `createSilentRefreshHandler` and `createClientRefreshHandler` now keep the session when a refresh answers `403` or `404`
+  with a library code that is not a terminal refresh code: it is treated like an outage, not as a refusal of the credential. A
+  `403` or `404` without a code still ends the session as before.
 
 - The OAuth callbacks and the handoff now ask the tenant gate about the tenant of the stored flow. The ordinary callback asks after its state is consumed, the central callback after its state and its code are present, and the handoff after the code is spent and the browser, host and tenant proofs hold; the provider is asked for nothing before. `tenants.mode` accepts `off`, `observe` and `enforce`. In `enforce` the outcome is that a suspended or pending-deletion tenant answers `403 auth.tenant_suspended`, an unknown one `404 auth.tenant_not_found` and a registry that cannot answer `503 auth.tenant_registry_unavailable`, or the same code in `error=` at `errorRedirectUrl` when one is set; the code is spent, and a failed proof still answers `auth.oauth_failed` without asking the gate. In `observe` the same lookups are counted for each lookup and logged once per tenant, reason and cache window, and the sign-in goes on, so the lookups take effect in `observe`. A central-callback origin is also admitted when its host resolves to a registered tenant of any status, on the default port of the scheme only, for a gate bound to a `registryTenantResolver` and only when `isAllowedHost` is not given; at the central callback and the handoff a registry outage refuses the origin, logs `host_check_failed` and counts `registry_unavailable`, while a sign-in start answers `503 auth.tenant_registry_unavailable` from the resolver before the origin is checked. Boot now accepts an empty `allowedHosts` without `isAllowedHost` when `tenantIdResolver` is a `registryTenantResolver`, and still refuses it otherwise; the message names the third way. **Apply to a derived backend:** a domain a tenant lists in the registry is now admitted as an origin, so list it only while its DNS points to your deployment. Giving `isAllowedHost` keeps the decision with your function.
 - The guards, the token verifier, the WebSocket ticket redeem and the service-key guard now ask the tenant gate about the tenant of the credential. `JwtAuthGuard` and `OptionalAuthGuard` with `enforceTenantBinding`, and `AuthTokenVerifierService` (so `WsJwtGuard`) when it is given the request, ask after the tenant the host resolves to has matched the token's; `WsTicketService.redeem` asks about the tenant of the ticket whether or not the binding is on, after the binding and before the session is read; `ApiKeyGuard` asks about the tenant that owns a key, with or without a `tenantIdResolver`, after the ownership check and before the scope check. `tenants.mode` accepts `off`, `observe` and `enforce`. In `enforce` the outcome is the answer `403 auth.tenant_suspended`, `404 auth.tenant_not_found` or `503 auth.tenant_registry_unavailable`, with a refused key audited `denied` with the new reason `tenant_unusable`, naming the key, and an outage of the registry or Redis as `store_error`, and a guard built without the gate answering `auth.feature_not_configured`. In `observe` the same lookups are counted and logged, and the request goes on. **Apply to a derived backend:** `ApiKeyAccessEvent.reason` gained `tenant_unusable`; an `onApiKeyRequest` hook that switches on it must handle it or let it fall through.
