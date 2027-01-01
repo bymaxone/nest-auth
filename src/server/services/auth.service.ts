@@ -32,6 +32,7 @@ import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { announceLogin, recordLogin } from '../utils/announce-login'
 import { closeLogout, logoutNotice } from '../utils/announce-logout'
 import { assertAccountUsable } from '../utils/assert-not-blocked'
+import { resolveTenantIdFor } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
@@ -45,7 +46,6 @@ import { readEpochThenLoad } from '../utils/read-epoch-then-load'
 import type { AccountEventClient } from '../utils/record-account-event'
 import { removeStoredSession } from '../utils/remove-session'
 import { claimFirstCodeCooldown, resendCooldownKey } from '../utils/resend-cooldown'
-import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
@@ -1183,9 +1183,7 @@ export class AuthService {
   }
 
   private async resolveTenantId(dtoTenantId: string | undefined, req: Request): Promise<string> {
-    return await pinned(
-      resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver, this.tenantGate)
-    )
+    return await pinned(resolveTenantIdFor(this.options, this.tenantGate, dtoTenantId, req))
   }
 
   private buildHookContext(opts: {

@@ -96,13 +96,16 @@ export interface Harness {
  * @param extra - Workspace settings to add or override.
  * @param trail - The audit service, when the host provides the audit port.
  * @param emitter - The events service to use in place of the stub, to run a host hook for real.
+ * @param tenantsMode - The `tenants.mode` to resolve the options with, when not the default.
  */
 export function build(
   extra: Parameters<typeof workspaceOptions>[0] = {},
   trail?: Pick<WorkspaceAuditService, 'record'>,
-  emitter?: WorkspaceEventsService
+  emitter?: WorkspaceEventsService,
+  tenantsMode?: 'off' | 'observe' | 'enforce'
 ): Harness {
   const options = workspaceOptions(extra)
+  if (tenantsMode !== undefined) Object.assign(options.tenants, { mode: tenantsMode })
   const redis = new AuthRedisService(
     new RedisMock({ port: (port += 1) }) as Partial<Redis> as Redis,
     options

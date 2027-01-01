@@ -110,6 +110,7 @@ const mockSessionService = {
 }
 
 const MOCK_OPTIONS = {
+  tenants: { mode: 'off' },
   sessions: { enabled: false },
   secureCookies: true,
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],

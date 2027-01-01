@@ -34,9 +34,7 @@ const MOUNT_PREFIXES = ['', '/auth'] as const
  */
 export const FOREIGN_SUITES: Readonly<Record<string, string>> = {
   'exception-filter.e2e-spec.ts':
-    'plants host exceptions in the repositories, so its codes are whatever the host threw',
-  'tenant-gate-record-bound.e2e-spec.ts':
-    'drives the tenant refusals of the record-bound routes, which the OpenAPI fragment does not declare yet'
+    'plants host exceptions in the repositories, so its codes are whatever the host threw'
 }
 
 /**
@@ -79,6 +77,29 @@ const EVERY_OPERATION: Readonly<Record<string, string>> = {
   '* 429 auth.account_locked':
     'raised by the brute-force lock, which only `real-redis/string-replies.e2e-spec.ts` reaches, and that suite is outside this run'
 }
+
+/**
+ * The operations that read the tenant from the request and are driven through the module by
+ * `src/server/controllers/tenant-gate-inventory.spec.ts`, outside this run. The seven routes that
+ * bind the tenant to a stored record are not listed: `tenant-gate-record-bound.e2e-spec.ts` drives
+ * them here, so a route of that group that loses its drive fails the run.
+ */
+const TENANT_FROM_REQUEST: readonly string[] = [
+  'GET /oauth/:provider',
+  'GET /oauth/:provider/callback',
+  'GET /oauth/handoff',
+  'POST /account/delete/cancel',
+  'POST /login',
+  'POST /oauth/:provider/nonce',
+  'POST /oauth/:provider/token',
+  'POST /password/forgot-password',
+  'POST /password/resend-otp',
+  'POST /password/reset-password',
+  'POST /password/verify-otp',
+  'POST /register',
+  'POST /resend-verification',
+  'POST /verify-email'
+]
 
 /** The operations, per `STATUS code`, that no suite reaches the code on. */
 const UNREACHED: Readonly<Record<string, readonly string[]>> = {
@@ -269,6 +290,14 @@ export const NOT_EXERCISED: Readonly<Record<string, string>> = {
       operations.map((operation) => [
         `${operation} ${pair}`,
         'no suite sends a request that produces it on this route'
+      ])
+    )
+  ),
+  ...Object.fromEntries(
+    ['403 auth.tenant_suspended', '404 auth.tenant_not_found'].flatMap((pair) =>
+      TENANT_FROM_REQUEST.map((operation) => [
+        `${operation} ${pair}`,
+        'the tenant gate is driven on this route by `src/server/controllers/tenant-gate-inventory.spec.ts`, through the module but outside this run'
       ])
     )
   )

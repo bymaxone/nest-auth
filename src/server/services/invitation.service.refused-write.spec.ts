@@ -24,6 +24,7 @@ import { hooksRefProvider } from '../__tests__/hooks-ref-of'
 
 const TOKEN = 'a'.repeat(64)
 const OPTIONS = {
+  tenants: { mode: 'off' },
   hmacKey: 'invitation-refused-write-spec-key',
   roles: { hierarchy: { admin: ['member'], member: [] as string[] } },
   invitations: { tokenTtlSeconds: 86_400 },

@@ -173,6 +173,7 @@ export class AuthCapabilitiesService {
       profile: { enabled: mounted.profile },
       // Not shipped yet: it reports off until the routes exist.
       preferences: { enabled: false },
+      tenants: { registry: options.tenants.mode !== 'off' },
       routePrefix: options.routePrefix
     }
     // The digest covers the JSON of the fields above in the order they are written here.

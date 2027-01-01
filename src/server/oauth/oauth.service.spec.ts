@@ -147,16 +147,14 @@ const mockSessionService = {
 
 // Default options with sessions disabled — tests that need sessions override this.
 const MOCK_OPTIONS = {
+  tenants: { mode: 'off' },
   sessions: { enabled: false },
   secureCookies: true,
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
   emailVerification: { required: false }
 }
 
-const mockRes = {
-  redirect: jest.fn(),
-  cookie: jest.fn()
-} as unknown as Response
+const mockRes = { redirect: jest.fn(), cookie: jest.fn() } as unknown as Response
 
 /** A minimal request double — `initiateOAuth` only hands it to the tenant resolver. */
 const mockReq = {

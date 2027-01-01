@@ -80,6 +80,7 @@ async function build(
   central: Record<string, unknown> | null = {}
 ): Promise<OAuthService> {
   const options = {
+    tenants: { mode: 'off' },
     sessions: { enabled: false },
     secureCookies: true,
     routePrefix: 'auth',

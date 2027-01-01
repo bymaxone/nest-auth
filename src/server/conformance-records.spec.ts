@@ -110,6 +110,7 @@ const mockRedis = {
 }
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   hmacKey: HMAC_KEY,
   previousHmacKeys: [] as string[],
   jwt: {

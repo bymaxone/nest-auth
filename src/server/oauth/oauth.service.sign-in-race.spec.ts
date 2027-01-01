@@ -59,6 +59,7 @@ const tokenManager = {
   issueMfaTempToken: jest.fn()
 }
 const OPTIONS = {
+  tenants: { mode: 'off' },
   oauth: { idTokenNonce: 'client' },
   sessions: { enabled: false },
   blockedStatuses: ['BANNED'],

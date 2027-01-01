@@ -76,7 +76,7 @@ function build(
   const mfa = { proveCode: jest.fn(async () => undefined) }
   const hooks = { onLockout: jest.fn() }
   const service = new AccountDeletionCancelService(
-    { hmacKey: 'k', bruteForce: { windowSeconds: 900 } } as never,
+    { hmacKey: 'k', bruteForce: { windowSeconds: 900 }, tenants: { mode: 'off' } } as never,
     repo as never,
     passwords as never,
     bruteForce as never,
@@ -149,7 +149,7 @@ describe('AccountDeletionCancelService', () => {
   it('works for a request with no user agent and no optional collaborators', async () => {
     const { service, deletion } = build(row())
     const bare = new AccountDeletionCancelService(
-      { hmacKey: 'k', bruteForce: { windowSeconds: 900 } } as never,
+      { hmacKey: 'k', bruteForce: { windowSeconds: 900 }, tenants: { mode: 'off' } } as never,
       { findByEmail: async () => row(), findById: async () => row() } as never,
       { compare: async () => true, compareDummy: async () => undefined } as never,
       {

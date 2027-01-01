@@ -71,6 +71,7 @@ const tokens = { readEpoch: jest.fn(), issueTokens: jest.fn(), issueMfaTempToken
 /** The service over the doubles, with the central mode on. */
 async function build(): Promise<OAuthService> {
   const options = {
+    tenants: { mode: 'off' },
     sessions: { enabled: false },
     secureCookies: true,
     routePrefix: 'auth',

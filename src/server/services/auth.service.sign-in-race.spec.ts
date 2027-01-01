@@ -63,6 +63,7 @@ function bruteForceStub() {
 /** The resolved options of a service that has open registration and no sessions. */
 function serviceOptions(): ResolvedOptions {
   return Object.assign({} as ResolvedOptions, {
+    tenants: { mode: 'off' },
     registration: 'open',
     emailVerification: { required: false, otpTtlSeconds: 600 },
     blockedStatuses: ['BANNED'],

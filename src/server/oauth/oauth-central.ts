@@ -18,6 +18,7 @@ import { logEvent } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import type { TenantGateService } from '../services/tenant-gate.service'
 import type { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
+import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { resolveTenantId, type TenantObserver } from '../utils/resolve-tenant-id'
 import { checked, pinned } from '../utils/settle'
 import type { HandoffRecord } from './oauth-handoff-record'
@@ -152,7 +153,7 @@ export async function redeemHandoffSignIn(
   const record = await pinned(redeemHandoff({ redis: deps.redis, logger: deps.logger }, code))
   await pinned(assertSameBrowser(deps, central, record, req, stateCookie))
   // The code is spent and the three proofs hold, so the tenant the flow began for is the one asked about.
-  if (deps.tenantGate !== null) await pinned(deps.tenantGate.assertUsable(record.tenantId))
+  await pinned(assertTenantUsable(deps.options, deps.tenantGate, record.tenantId))
   try {
     const resolved = await pinned(
       reopenSignIn(

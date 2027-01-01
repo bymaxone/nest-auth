@@ -1611,6 +1611,7 @@
         "workspaces",
         "profile",
         "preferences",
+        "tenants",
         "routePrefix"
       ],
       "nestedMembers": {
@@ -1627,7 +1628,8 @@
         "invitations": ["enabled"],
         "workspaces": ["enabled", "invitations", "roles", "ownerRole", "deletionGraceDays"],
         "profile": ["enabled"],
-        "preferences": ["enabled"]
+        "preferences": ["enabled"],
+        "tenants": ["registry"]
       },
       "etag": "lowercase hex SHA-256 of the compact JSON text of every member above except `etag`, in that order, and the members of each nested object in the order `nestedMembers` lists them",
       "enabled": "A feature reports `enabled: true` only when the controller that serves it is mounted, never from its option alone. `registration` and `emailVerification` follow the auth controller: while it is not mounted they report `enabled: false` and every other member of the block is `null`.",

@@ -44,122 +44,14 @@ import type { AuthTenant, NewAuthTenant } from '../interfaces/tenant-registry.in
 import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
 import { sha256 } from '../crypto/secure-token'
 import { RECORD_BOUND_ROUTES } from '../__tests__/record-bound-routes'
+import { exempt, TENANT_GATE_INVENTORY } from '../__tests__/tenant-gate-inventory'
+import type { Row } from '../__tests__/tenant-gate-inventory'
+import { registryTenantResolver } from '../utils/registry-tenant-resolver'
+import { OPERATION_ERRORS } from '../openapi/operation-errors'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { TenantGateService } from '../services/tenant-gate.service'
 
 type Constructor = new (...args: never[]) => object
-
-/**
- * How a route meets the tenant gate.
- *
- * - `A`: the tenant is decided from the request by `resolveTenantId`, which asks the gate.
- * - `B`: the tenant is read from a record or a token the request presents; the row names the site
- *   that reads it, and `wired` says whether the gate is asked there. Its refusal is driven by the
- *   end-to-end spec, not by this file.
- * - `D`: exempt, and the row says why.
- */
-type Bucket = 'A' | 'B' | 'D'
-
-interface Row {
-  readonly bucket: Bucket
-  /** Whether the route refuses an unusable tenant in `enforce` mode. */
-  readonly wired: boolean
-  /** Required for `D`; for the others, the site the gate is asked from. */
-  readonly reason: string
-}
-
-const AUTHENTICATED =
-  'Authenticated: the access token is verified before the handler runs. Under `enforceTenantBinding` ' +
-  "the access-token guard compares the token's tenant with the request tenant and then asks the gate; " +
-  'without that option it does neither.'
-const NO_TENANT = 'Acts on the platform plane, which has no tenant.'
-
-/** Row of a route whose tenant the request names and `resolveTenantId` decides. */
-const decided = (site: string): Row => ({ bucket: 'A', wired: true, reason: site })
-/** Row of a route whose tenant is read from a record or token, named by the site that reads it. */
-const recorded = (site: string): Row => ({ bucket: 'B', wired: true, reason: site })
-/** Row of an exempt route. */
-const exempt = (reason: string): Row => ({ bucket: 'D', wired: false, reason })
-
-/** Every route the library can mount, `<METHOD> <path>`, with how it meets the gate. */
-const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
-  'POST /register': decided('AuthService.register'),
-  'POST /login': decided('AuthService.login'),
-  'POST /verify-email': decided('AuthService.verifyEmail'),
-  'POST /resend-verification': decided('AuthService.resendVerificationEmail'),
-  'POST /password/forgot-password': decided('PasswordResetService'),
-  'POST /password/reset-password': decided('PasswordResetService'),
-  'POST /password/verify-otp': decided('PasswordResetService'),
-  'POST /password/resend-otp': decided('PasswordResetService'),
-  'GET /oauth/:provider': decided('OAuthService.initiateOAuth'),
-  'POST /oauth/:provider/nonce': decided('OAuthService.issueIdTokenNonce'),
-  'POST /oauth/:provider/token': decided('OAuthService.signInWithIdToken'),
-  'GET /oauth/:provider/callback': decided(
-    'OAuthService.handleCallback, OAuthService.handleCentralCallback'
-  ),
-  'GET /oauth/handoff': decided('OAuthService.redeemHandoff'),
-  'POST /account/delete/cancel': decided('AccountDeletionCancelService.cancel'),
-
-  'POST /refresh': recorded('the tenant of the refresh session being rotated'),
-  'POST /mfa/challenge': recorded('the tenant of the MFA temp token'),
-  'POST /invitations/accept': recorded('the tenant of the invitation record'),
-  'POST /email/change/confirm': recorded('the tenant of the email-change record'),
-  'POST /workspaces/invitations/preview': recorded('the tenant of the workspace invitation'),
-  'POST /workspaces/invitations/accept': recorded('the tenant of the workspace invitation'),
-  'POST /workspaces/invitations/accept-signup': recorded('the tenant of the workspace invitation'),
-
-  'POST /logout': exempt('Ending a session must keep working for a tenant that was suspended.'),
-  'GET /capabilities': exempt('Reports what the module offers and names no tenant.'),
-  'GET /tenants/probe': exempt('Answers on purpose for a tenant of any status.'),
-  'GET /me': exempt(AUTHENTICATED),
-  'PATCH /me': exempt(AUTHENTICATED),
-  'POST /ws-ticket': exempt(AUTHENTICATED),
-  'POST /account/delete': exempt(AUTHENTICATED),
-  'GET /account/deletion': exempt(AUTHENTICATED),
-  'GET /email/change': exempt(AUTHENTICATED),
-  'POST /email/change': exempt(AUTHENTICATED),
-  'DELETE /email/change': exempt(AUTHENTICATED),
-  'POST /email/change/resend': exempt(AUTHENTICATED),
-  'POST /invitations': exempt(AUTHENTICATED),
-  'POST /invitations/revoke': exempt(AUTHENTICATED),
-  'POST /mfa/setup': exempt(AUTHENTICATED),
-  'POST /mfa/verify-enable': exempt(AUTHENTICATED),
-  'POST /mfa/disable': exempt(AUTHENTICATED),
-  'POST /mfa/recovery-codes': exempt(AUTHENTICATED),
-  'POST /password/change': exempt(AUTHENTICATED),
-  'POST /password/set': exempt(AUTHENTICATED),
-  'GET /sessions': exempt(AUTHENTICATED),
-  'DELETE /sessions/:id': exempt(AUTHENTICATED),
-  'POST /sessions/revoke-all': exempt(AUTHENTICATED),
-  'GET /workspaces': exempt(AUTHENTICATED),
-  'POST /workspaces': exempt(AUTHENTICATED),
-  'GET /workspaces/:workspaceId/access': exempt(AUTHENTICATED),
-  'POST /workspaces/:workspaceId/switch': exempt(AUTHENTICATED),
-  'GET /workspaces/:workspaceId/members': exempt(AUTHENTICATED),
-  'GET /workspaces/:workspaceId/audit': exempt(AUTHENTICATED),
-  'PATCH /workspaces/:workspaceId': exempt(AUTHENTICATED),
-  'POST /workspaces/:workspaceId/schedule-deletion': exempt(AUTHENTICATED),
-  'POST /workspaces/:workspaceId/restore': exempt(AUTHENTICATED),
-  'PATCH /workspaces/:workspaceId/members/:userId': exempt(AUTHENTICATED),
-  'DELETE /workspaces/:workspaceId/members/:userId': exempt(AUTHENTICATED),
-  'POST /workspaces/:workspaceId/leave': exempt(AUTHENTICATED),
-  'POST /workspaces/:workspaceId/transfer-ownership': exempt(AUTHENTICATED),
-  'GET /workspaces/:workspaceId/invitations': exempt(AUTHENTICATED),
-  'POST /workspaces/:workspaceId/invitations': exempt(AUTHENTICATED),
-  'POST /workspaces/:workspaceId/invitations/resend': exempt(AUTHENTICATED),
-  'POST /workspaces/:workspaceId/invitations/revoke': exempt(AUTHENTICATED),
-  'POST /platform/login': exempt(NO_TENANT),
-  'POST /platform/mfa/challenge': exempt(NO_TENANT),
-  'GET /platform/me': exempt(NO_TENANT),
-  'POST /platform/ws-ticket': exempt(NO_TENANT),
-  'POST /platform/logout': exempt(NO_TENANT),
-  'POST /platform/refresh': exempt(NO_TENANT),
-  'DELETE /platform/sessions': exempt(NO_TENANT),
-  'POST /platform/mfa/setup': exempt(NO_TENANT),
-  'POST /platform/mfa/verify-enable': exempt(NO_TENANT),
-  'POST /platform/mfa/disable': exempt(NO_TENANT),
-  'POST /platform/mfa/recovery-codes': exempt(NO_TENANT)
-}
 
 /**
  * The routes whose tenant is read from a record or a token and that do not refuse an unusable
@@ -206,6 +98,29 @@ function routesOf(controller: Constructor): string[] {
     routes.push(`${METHODS[method] ?? String(method)} /${path}`)
   }
   return routes
+}
+
+/**
+ * The handler each route of a controller runs.
+ *
+ * @param controller - A controller class.
+ * @returns `<METHOD> /<path>` mapped to `<Controller>.<method>`, the key of the error table.
+ */
+function handlersOf(controller: Constructor): Record<string, string> {
+  const prototype = controller.prototype as Record<string, unknown>
+  const found: Record<string, string> = {}
+  const routes = routesOf(controller)
+  const names = Object.getOwnPropertyNames(prototype).filter(
+    (name) =>
+      name !== 'constructor' &&
+      typeof prototype[name] === 'function' &&
+      typeof Reflect.getMetadata(METHOD_METADATA, prototype[name]) === 'number'
+  )
+  names.forEach((name, index) => {
+    const route = routes[index]
+    if (route !== undefined) found[route] = `${controller.name}.${name}`
+  })
+  return found
 }
 
 /**
@@ -419,8 +334,21 @@ function cookieParsing(
   next()
 }
 
-/** Boots the module over a registry, then sets the resolved mode to `enforce`. */
+/** Boots the module over a registry in `enforce` mode. */
 async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Promise<Booted> {
+  return await bootOver(registry, { cacheTtlSeconds, enforce: true })
+}
+
+/** How the module is booted: the gate's cache, whether it enforces, and the tenant resolver. */
+interface BootOptions {
+  readonly cacheTtlSeconds: number
+  readonly enforce: boolean
+  readonly resolver?: ReturnType<typeof registryTenantResolver>
+}
+
+/** Boots the module over a registry, in `enforce` mode or in `observe` mode. */
+async function bootOver(registry: ITenantRegistry, boot: BootOptions): Promise<Booted> {
+  const { cacheTtlSeconds } = boot
   const redis = new RedisMock()
   await redis.flushall()
   const { repo, calls } = watchedUsers()
@@ -432,7 +360,11 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
       rateLimit: { enabled: false },
       environment: 'test' as const,
       secureCookies: false,
-      tenants: { mode: 'observe' as const, cacheTtlSeconds },
+      tenants: {
+        mode: boot.enforce ? ('enforce' as const) : ('observe' as const),
+        cacheTtlSeconds
+      },
+      ...(boot.resolver === undefined ? {} : { tenantIdResolver: boot.resolver }),
       oauth: {
         google: {
           clientId: 'web-client',
@@ -456,13 +388,6 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
   app.useGlobalFilters(new AuthExceptionFilter())
   app.use(cookieParsing)
   await app.init()
-  // The option validator refuses `enforce`, so it is set on the resolved options, which the gate
-  // reads on every call.
-  const options = app.get<ResolvedOptions>(BYMAX_AUTH_OPTIONS)
-  Object.defineProperty(options, 'tenants', {
-    value: { ...options.tenants, mode: 'enforce' },
-    configurable: true
-  })
   const mails = Object.values(mailer).filter((member): member is jest.Mock =>
     jest.isMockFunction(member)
   )
@@ -683,5 +608,188 @@ describe('tenant gate in enforce mode, through the module', () => {
     await registry.update(current.id, current.version, { status: 'active', suspendedAt: null })
 
     expect((await REQUESTS['POST /login']?.(boot.app, SUSPENDED))?.status).toBe(401)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// Rule 3: in `observe` the registry resolver refuses an unknown host on the routes that read it
+// ---------------------------------------------------------------------------------------------
+
+const KNOWN_HOST = 'acme.app.example.com'
+const UNKNOWN_HOST = 'nope.app.example.com'
+const CREDENTIALS = { email: 'a@example.com', password: 'Passw0rd!long' }
+
+/** A request for each route whose tenant the request names, naming no tenant but its host. */
+const HOST_REQUESTS: Readonly<
+  Record<string, (app: INestApplication, host: string) => PromiseLike<SuperResponse>>
+> = {
+  'POST /register': (app, host) =>
+    request(app.getHttpServer())
+      .post('/register')
+      .set('Host', host)
+      .send({ ...CREDENTIALS, name: 'Ada Lovelace' }),
+  'POST /login': (app, host) =>
+    request(app.getHttpServer()).post('/login').set('Host', host).send(CREDENTIALS),
+  'POST /verify-email': (app, host) =>
+    request(app.getHttpServer())
+      .post('/verify-email')
+      .set('Host', host)
+      .send({ email: CREDENTIALS.email, otp: '123456' }),
+  'POST /resend-verification': (app, host) =>
+    request(app.getHttpServer())
+      .post('/resend-verification')
+      .set('Host', host)
+      .send({ email: CREDENTIALS.email }),
+  'POST /password/forgot-password': (app, host) =>
+    request(app.getHttpServer())
+      .post('/password/forgot-password')
+      .set('Host', host)
+      .send({ email: CREDENTIALS.email }),
+  'POST /password/reset-password': (app, host) =>
+    request(app.getHttpServer())
+      .post('/password/reset-password')
+      .set('Host', host)
+      .send({ email: CREDENTIALS.email, newPassword: CREDENTIALS.password, otp: '123456' }),
+  'POST /password/verify-otp': (app, host) =>
+    request(app.getHttpServer())
+      .post('/password/verify-otp')
+      .set('Host', host)
+      .send({ email: CREDENTIALS.email, otp: '123456' }),
+  'POST /password/resend-otp': (app, host) =>
+    request(app.getHttpServer())
+      .post('/password/resend-otp')
+      .set('Host', host)
+      .send({ email: CREDENTIALS.email }),
+  'GET /oauth/:provider': (app, host) =>
+    request(app.getHttpServer()).get('/oauth/google').set('Host', host),
+  'POST /oauth/:provider/nonce': (app, host) =>
+    request(app.getHttpServer()).post('/oauth/google/nonce').set('Host', host).send({}),
+  'POST /oauth/:provider/token': (app, host) =>
+    request(app.getHttpServer())
+      .post('/oauth/google/token')
+      .set('Host', host)
+      .send({ idToken: 'not-a-token', nonce: 'a'.repeat(32) }),
+  // The callback's tenant comes from the stored state, so the host does not decide it.
+  'GET /oauth/:provider/callback': async (app, host) => {
+    await app.get(AuthRedisService).set(
+      `os:${sha256(BROWSER_STATE)}`,
+      JSON.stringify({
+        provider: 'google',
+        tenantId: ACTIVE,
+        codeVerifier: 'v'.repeat(43),
+        originHost: `http://${host}`
+      }),
+      600
+    )
+    return await request(app.getHttpServer())
+      .get('/oauth/google/callback')
+      .query({ code: 'provider-code', state: BROWSER_STATE })
+      .set('Host', host)
+      .set('Cookie', `oauth_state=${BROWSER_STATE}`)
+  },
+  'GET /oauth/handoff': async (app, host) => {
+    const code = 'a'.repeat(64)
+    await app.get(AuthRedisService).setIfAbsent(
+      `oh:${sha256(code)}`,
+      JSON.stringify({
+        v: 1,
+        userId: 'user-1',
+        tenantId: ACTIVE,
+        provider: 'google',
+        originHost: `http://${host}`,
+        stateHash: sha256(BROWSER_STATE),
+        epoch: 0,
+        created: false,
+        oauthLogin: { linkedBySubject: true, emailClaimed: true }
+      }),
+      45
+    )
+    return await request(app.getHttpServer())
+      .get('/oauth/handoff')
+      .query({ code })
+      .set('Host', host)
+      .set('Cookie', `oauth_state=${BROWSER_STATE}`)
+  },
+  'POST /account/delete/cancel': (app, host) =>
+    request(app.getHttpServer()).post('/account/delete/cancel').set('Host', host).send(CREDENTIALS)
+}
+
+/** A registry holding one tenant, owned by `KNOWN_HOST`. */
+async function hostRegistry(): Promise<ITenantRegistry> {
+  const { registry } = createInMemoryTenantRegistry()
+  await registry.create?.({ ...tenantRow(ACTIVE, 'active'), hostLabel: 'acme' })
+  return registry
+}
+
+/** The `tenantHost` marker of every route in the error table, by route. */
+async function markedRoutes(): Promise<ReadonlySet<string>> {
+  const rows = new Map<string, readonly string[]>(
+    Object.values(OPERATION_ERRORS).flatMap((handlers) => Object.entries(handlers))
+  )
+  const marked = new Set<string>()
+  for (const controller of await shippedControllers()) {
+    for (const [route, key] of Object.entries(handlersOf(controller))) {
+      if (rows.get(key)?.includes('tenantHost') === true) marked.add(route)
+    }
+  }
+  return marked
+}
+
+describe('tenant gate in observe mode, with the registry resolver', () => {
+  let boot: Booted | undefined
+  let marked: ReadonlySet<string>
+
+  beforeAll(async () => {
+    marked = await markedRoutes()
+  })
+
+  afterEach(async () => {
+    await boot?.app.close()
+    boot = undefined
+  })
+
+  async function boots(): Promise<Booted> {
+    return await bootOver(await hostRegistry(), {
+      cacheTtlSeconds: 0,
+      enforce: false,
+      resolver: registryTenantResolver({ baseDomain: 'app.example.com' })
+    })
+  }
+
+  // Scenario: a host no tenant owns. Expected: the route answers 404 `auth.tenant_not_found` when
+  // the error table marks it as reading the tenant from the request, and does not when it does not.
+  it.each(WIRED)('%s answers the unknown host as the error table says', async (route) => {
+    boot = await boots()
+    const build = HOST_REQUESTS[route]
+    if (build === undefined) throw new Error(`no request for ${route}`)
+
+    const res = await build(boot.app, UNKNOWN_HOST)
+
+    const body = res.body as { error?: { code?: string } }
+    if (marked.has(route)) {
+      expect(res.status).toBe(404)
+      expect(body.error?.code).toBe('auth.tenant_not_found')
+    } else {
+      expect(body.error?.code).not.toBe('auth.tenant_not_found')
+    }
+  })
+
+  // Scenario: the host a tenant owns. Expected: no route answers a tenant code.
+  it.each(WIRED)('%s does not answer a tenant code for the host a tenant owns', async (route) => {
+    boot = await boots()
+    const build = HOST_REQUESTS[route]
+    if (build === undefined) throw new Error(`no request for ${route}`)
+
+    const res = await build(boot.app, KNOWN_HOST)
+
+    const body = res.body as { error?: { code?: string } }
+    expect(body.error?.code).not.toBe('auth.tenant_not_found')
+    expect(body.error?.code).not.toBe('auth.tenant_suspended')
+  })
+
+  it('marks the routes that read the tenant from the request', () => {
+    expect([...marked].sort()).toEqual(
+      WIRED.filter((route) => route !== 'GET /oauth/:provider/callback').sort()
+    )
   })
 })

@@ -70,6 +70,7 @@ const HMAC_KEY = createHash('sha256')
   .digest('hex')
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   jwt: { secret: JWT_SECRET },
   hmacKey: HMAC_KEY,
   previousHmacKeys: [],

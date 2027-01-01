@@ -21,6 +21,7 @@ describe('PasswordResetService tenant and address boundary', () => {
     const setnx = jest.fn().mockResolvedValue(true)
     const service = new PasswordResetService(
       {
+        tenants: { mode: 'off' },
         hmacKey: 'a'.repeat(64),
         passwordReset: { method: 'otp', otpLength: 6, otpTtlSeconds: 600 }
       } as Partial<ResolvedOptions> as ResolvedOptions,

@@ -83,6 +83,7 @@ const accepts = {
 /** The service over the doubles. */
 async function build(hooksDouble: object = hooks): Promise<OAuthService> {
   const options = {
+    tenants: { mode: 'off' },
     oauth: { idTokenNonce: 'client' },
     sessions: { enabled: false },
     secureCookies: true,

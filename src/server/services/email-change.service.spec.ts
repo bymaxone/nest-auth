@@ -61,9 +61,7 @@ const mockEmailProvider = {
   sendEmailChangedNotification: jest.fn()
 }
 
-const mockPasswordService = {
-  compare: jest.fn()
-}
+const mockPasswordService = { compare: jest.fn() }
 
 const mockRedis = { get: jest.fn(), del: jest.fn(), eval: jest.fn() }
 
@@ -74,6 +72,7 @@ const mockBruteForce = {
 }
 
 const mockOptions = {
+  tenants: { mode: 'off' },
   // The re-proof counter keys on an HMAC of the account id, so the fixture needs the key.
   hmacKey: 'test-hmac-key',
   emailChange: { tokenTtlSeconds: 3600 },

@@ -84,6 +84,7 @@ describe('lists of the blocked-account codes', () => {
     expect(literals.map((literal) => `${literal.file}::${literal.owner}`).sort()).toEqual(
       [
         'src/client/refreshOutcome.ts::TERMINAL_REFRESH_CODES',
+        'src/nextjs/helpers/refreshRefusal.ts::SESSION_ENDING_CODES',
         'src/server/oauth/oauth-central.ts::ACCOUNT_REFUSALS',
         'src/server/observability/observe-auth.ts::BLOCKED_CODES',
         'src/server/openapi/operation-errors.ts::BLOCKED',

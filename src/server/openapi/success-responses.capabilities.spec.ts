@@ -28,6 +28,7 @@ const REQUIRED_MEMBERS = [
   'workspaces',
   'profile',
   'preferences',
+  'tenants',
   'routePrefix'
 ]
 
@@ -101,6 +102,11 @@ const PROPERTIES = {
   },
   profile: flag,
   preferences: flag,
+  tenants: {
+    type: 'object',
+    required: ['registry'],
+    properties: { registry: { type: 'boolean' } }
+  },
   routePrefix: { type: 'string' }
 }
 

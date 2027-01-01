@@ -63,6 +63,7 @@ const NONCE_KEY = `oin:${createHash('sha256').update('raw').digest('hex')}`
 const google = { name: 'google', verifyIdToken: jest.fn() }
 
 const BASE_OPTIONS = {
+  tenants: { mode: 'off' },
   sessions: { enabled: false },
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
   emailVerification: { required: false }

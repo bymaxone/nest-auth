@@ -27,7 +27,7 @@ function build(registration: 'open' | 'invitation-only'): {
   }
   const hooks = { beforeRegister: jest.fn().mockResolvedValue({ allowed: true }) }
   const service = new AuthService(
-    { registration } as Partial<ResolvedOptions> as ResolvedOptions,
+    { registration, tenants: { mode: 'off' } } as Partial<ResolvedOptions> as ResolvedOptions,
     userRepo as never,
     null,
     hooksRefOf(hooks),

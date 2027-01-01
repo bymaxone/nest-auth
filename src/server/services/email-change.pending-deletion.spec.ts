@@ -64,6 +64,7 @@ describe('EmailChangeService.confirmChange for an account pending deletion', () 
           provide: BYMAX_AUTH_OPTIONS,
           useValue: {
             hmacKey: 'test-hmac-key',
+            tenants: { mode: 'off' },
             emailChange: { tokenTtlSeconds: 3600 },
             blockedStatuses: ['BANNED']
           }
