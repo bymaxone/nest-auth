@@ -7,6 +7,7 @@
 
 import {
   API_KEY_REPOSITORY_CONTRACT,
+  AUTH_EVENT_REPOSITORY_CONTRACT,
   CREDENTIAL_FIELDS,
   MEMBERSHIP_REPOSITORY_CONTRACT,
   PLATFORM_USER_REPOSITORY_CONTRACT,
@@ -105,6 +106,99 @@ const API_KEY = {
   nested: {}
 }
 
+const SAFE_PLATFORM_USER = {
+  fields: {
+    id: 'id',
+    email: '~string',
+    name: '~string',
+    role: 'string',
+    status: 'string',
+    mfaEnabled: 'boolean',
+    platformId: '~id',
+    lastLoginAt: '~date',
+    updatedAt: '~date',
+    createdAt: '~date'
+  },
+  nested: {}
+}
+
+const SAFE_USER = {
+  fields: {
+    id: 'id',
+    email: '~string',
+    name: '~string',
+    role: 'string',
+    status: 'string',
+    tenantId: 'tenant',
+    emailVerified: 'boolean',
+    mfaEnabled: 'boolean',
+    oauthProvider: '~string',
+    oauthProviderId: '~string',
+    lastLoginAt: '~date',
+    createdAt: '~date',
+    deletionScheduledAt: 'date|null?',
+    deletionStartedAt: 'date|null?'
+  },
+  nested: {}
+}
+
+const AUTH_EVENT = {
+  fields: {
+    id: 'id',
+    at: 'string',
+    type: 'string',
+    plane: 'string',
+    tenantId: 'string',
+    userId: 'string|null',
+    email: 'string|null',
+    reason: 'string|null',
+    ip: 'string',
+    userAgent: 'string',
+    sessionFamily: 'string|null',
+    via: 'string|null'
+  },
+  nested: {}
+}
+
+/** A count by a key the host names: each own entry of the answer is read. */
+const COUNTS_BY_KEY = { entries: 'number' }
+
+const WORKSPACE_ROW = {
+  fields: {
+    workspace: 'nested',
+    memberCount: 'number',
+    ownerUserIds: 'strings',
+    ownerCount: 'number'
+  },
+  nested: { workspace: WORKSPACE }
+}
+
+const WORKSPACE_COUNTS = {
+  fields: { total: 'number', byStatus: 'nested' },
+  nested: {
+    byStatus: {
+      fields: {
+        active: 'number',
+        pending_deletion: 'number',
+        suspended: 'number',
+        deleted: 'number'
+      },
+      nested: {}
+    }
+  }
+}
+
+const USER_COUNTS = {
+  fields: {
+    total: 'number',
+    byStatus: 'nested',
+    byRole: 'nested',
+    emailUnverified: 'number',
+    mfaEnabled: 'number'
+  },
+  nested: { byStatus: COUNTS_BY_KEY, byRole: COUNTS_BY_KEY }
+}
+
 /** A page of `item`: the rows are read one by one, the cursor only informs. */
 const pageOf = (item: object): object => ({
   fields: { items: 'nested', nextCursor: '~string' },
@@ -178,6 +272,52 @@ describe('the contents of the repository contract tables', () => {
       list: pageOf(AUDIT_EVENT),
       listForTenant: pageOf(AUDIT_EVENT_WITH_WORKSPACE),
       listAcrossTenants: pageOf(AUDIT_EVENT_WITH_WORKSPACE)
+    })
+  })
+
+  // The pages and counts of the four other repositories, which no contract of the record table reaches.
+  it('holds exactly these contracts for the list and count methods', () => {
+    expect(API_KEY_REPOSITORY_CONTRACT.list).toStrictEqual(pageOf(API_KEY))
+    expect(API_KEY_REPOSITORY_CONTRACT.listByLabel).toStrictEqual({ list: API_KEY })
+    expect(PLATFORM_USER_REPOSITORY_CONTRACT.list).toStrictEqual(pageOf(SAFE_PLATFORM_USER))
+    expect(PLATFORM_USER_REPOSITORY_CONTRACT.count).toStrictEqual({
+      fields: { total: 'number', byStatus: 'nested', byRole: 'nested' },
+      nested: { byStatus: COUNTS_BY_KEY, byRole: COUNTS_BY_KEY }
+    })
+    expect(WORKSPACE_REPOSITORY_CONTRACT.list).toStrictEqual(pageOf(WORKSPACE_ROW))
+    expect(WORKSPACE_REPOSITORY_CONTRACT.listAcrossTenants).toStrictEqual(pageOf(WORKSPACE_ROW))
+    expect(WORKSPACE_REPOSITORY_CONTRACT.count).toStrictEqual(WORKSPACE_COUNTS)
+    expect(WORKSPACE_REPOSITORY_CONTRACT.countAcrossTenants).toStrictEqual({
+      fields: { ...WORKSPACE_COUNTS.fields, tenants: 'number' },
+      nested: WORKSPACE_COUNTS.nested
+    })
+    expect(USER_DIRECTORY_REPOSITORY_CONTRACT.list).toStrictEqual(pageOf(SAFE_USER))
+    expect(USER_DIRECTORY_REPOSITORY_CONTRACT.listAcrossTenants).toStrictEqual(pageOf(SAFE_USER))
+    expect(USER_DIRECTORY_REPOSITORY_CONTRACT.count).toStrictEqual(USER_COUNTS)
+    expect(USER_DIRECTORY_REPOSITORY_CONTRACT.countAcrossTenants).toStrictEqual({
+      fields: { ...USER_COUNTS.fields, tenants: 'number' },
+      nested: USER_COUNTS.nested
+    })
+  })
+
+  // The authentication event port: the append and the purge, the page of events and the two counts.
+  it('holds exactly this contract for the authentication event repository', () => {
+    expect(AUTH_EVENT_REPOSITORY_CONTRACT).toStrictEqual({
+      append: 'void',
+      list: pageOf(AUTH_EVENT),
+      countByReason: {
+        list: {
+          fields: { type: 'string', reason: 'string|null', count: 'number' },
+          nested: {}
+        }
+      },
+      countByIp: {
+        list: {
+          fields: { ip: 'string', count: 'number', distinctUsers: 'number' },
+          nested: {}
+        }
+      },
+      purge: 'number'
     })
   })
 
