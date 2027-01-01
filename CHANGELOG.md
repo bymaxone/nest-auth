@@ -35,7 +35,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   string for the platform plane). A dashboard actor and the system caller are refused with `403` before the store is asked. The
   cursor is sealed to the kind of read and the tenants it named, and the audit record carries the scope and a tenant count, never a
   tenant id. New types: `AuthEventViewAcrossTenants` and `ListAuthEventsAcrossTenantsInput`; `AuthEventsPage` is generic over its
-  view. A row whose tenant is not text is now left out and counted.
+  view.
   **Apply to a derived backend:** nothing is required.
 
 ### Changed
