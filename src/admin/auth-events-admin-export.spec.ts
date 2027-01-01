@@ -216,9 +216,13 @@ describe('AuthEventsAdminService.exportEvents', () => {
         const signal = new AbortController().signal
         const added = jest.spyOn(signal, 'addEventListener')
         const removed = jest.spyOn(signal, 'removeEventListener')
-        const count = (spy: jest.SpyInstance): number =>
-          spy.mock.calls.filter(([type]) => type === 'abort').length
-        return { signal, added: () => count(added), removed: () => count(removed) }
+        const abortListeners = (spy: jest.SpyInstance): unknown[] =>
+          spy.mock.calls.filter(([type]) => type === 'abort').map(([, listener]) => listener)
+        return {
+          signal,
+          added: () => abortListeners(added),
+          removed: () => abortListeners(removed)
+        }
       }
 
       it('is taken off after every page that was answered', async () => {
@@ -226,16 +230,16 @@ describe('AuthEventsAdminService.exportEvents', () => {
         const pages = [page([record(1)], 'c1'), page([record(2)], 'c2'), page([record(3)], null)]
         const h = harness({ answer: (_c, i) => pages[i] })
         await drain(h.service.exportEvents({ ...INPUT, signal: w.signal }, MEMBER))
-        expect(w.added()).toBeGreaterThan(0)
-        expect(w.removed()).toBe(w.added())
+        expect(w.added().length).toBeGreaterThan(0)
+        expect(w.removed()).toEqual(w.added())
       })
 
       it('is taken off after a page that timed out', async () => {
         const w = watched()
         const h = harness({ answer: () => new Promise(() => undefined), timeoutMs: 30 })
         await refusal(drain(h.service.exportEvents({ ...INPUT, signal: w.signal }, MEMBER)))
-        expect(w.added()).toBeGreaterThan(0)
-        expect(w.removed()).toBe(w.added())
+        expect(w.added().length).toBeGreaterThan(0)
+        expect(w.removed()).toEqual(w.added())
       })
     })
 
