@@ -123,34 +123,24 @@ const LAYER_CODES: Readonly<Record<ErrorLayer, readonly AuthErrorCode[]>> = {
 }
 
 /**
- * What the tenant gate can refuse in a deployment: its mode and whether `tenantIdResolver` is the
- * registry resolver, which refuses an unknown host in `observe` as well.
+ * The tenant layer a deployment's error responses declare: `'tenant'` (an unknown or suspended
+ * tenant) once the gate enforces, `'tenantHost'` (an unknown host alone) while it observes with the
+ * registry resolver, which refuses an unknown host in `observe` as well, and `null` when no tenant
+ * refusal is possible.
  */
-export interface TenantExposure {
-  readonly mode: ResolvedOptions['tenants']['mode']
-  readonly registry: boolean
-}
-
-/** The exposure of a deployment whose tenant gate is off: the tenant layers add nothing. */
-const TENANT_GATE_OFF: TenantExposure = { mode: 'off', registry: false }
+export type TenantExposure = 'tenant' | 'tenantHost' | null
 
 /**
  * The tenant exposure of resolved options.
  *
  * @param options - The resolved options.
- * @returns The mode and whether the resolver is the registry resolver.
+ * @returns The one tenant layer the deployment's error responses declare, or `null`.
  */
 export function tenantExposureOf(options: ResolvedOptions): TenantExposure {
-  return {
-    mode: options.tenants.mode,
-    registry: registrySlotOf(options.tenantIdResolver) !== undefined
-  }
-}
-
-/** Whether a tenant layer contributes its codes to a deployment. */
-function tenantLayerApplies(layer: 'tenant' | 'tenantHost', tenant: TenantExposure): boolean {
-  if (tenant.mode === 'enforce') return layer === 'tenant'
-  return layer === 'tenantHost' && tenant.mode === 'observe' && tenant.registry
+  if (options.tenants.mode === 'enforce') return 'tenant'
+  if (options.tenants.mode === 'observe' && registrySlotOf(options.tenantIdResolver) !== undefined)
+    return 'tenantHost'
+  return null
 }
 
 /** Whether a row entry names a layer rather than a code. */
@@ -171,15 +161,15 @@ export type ErrorResponses = Readonly<Record<string, Readonly<Record<string, unk
  * @param rateLimited - Whether the deployment enabled `rateLimit`; `throttle` adds nothing without it.
  * @param bodies - `'nested'` declares the envelope's schema as each response's `content`; `'none'`
  *   declares no `content`.
- * @param tenant - The tenant gate's mode and resolver, which the tenant layers answer by; defaults
- *   to a gate that is off.
+ * @param tenant - The tenant layer the deployment declares, see {@link TenantExposure}; defaults to
+ *   none.
  * @returns One response per status, each listing its codes sorted.
  */
 export function errorResponses(
   sources: readonly ErrorSource[],
   rateLimited: boolean,
   bodies: ErrorBodies,
-  tenant: TenantExposure = TENANT_GATE_OFF
+  tenant: TenantExposure = null
 ): ErrorResponses {
   const byStatus = new Map<number, Set<AuthErrorCode>>()
   const add = (status: number, code: AuthErrorCode): void => {
@@ -189,11 +179,7 @@ export function errorResponses(
   for (const source of sources) {
     if (source === 'encoding') add(UNSUPPORTED_MEDIA_TYPE, 'auth.validation')
     else if (source === 'throttle' && !rateLimited) continue
-    else if (
-      (source === 'tenant' || source === 'tenantHost') &&
-      !tenantLayerApplies(source, tenant)
-    )
-      continue
+    else if ((source === 'tenant' || source === 'tenantHost') && source !== tenant) continue
     else
       for (const code of isLayer(source) ? LAYER_CODES[source] : [source])
         add(AUTH_ERROR_STATUS[code], code)

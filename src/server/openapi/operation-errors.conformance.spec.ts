@@ -164,10 +164,7 @@ function deriveOperations(
 ): Record<string, Record<string, unknown>> {
   const derived: Record<string, Record<string, unknown>> = {}
   for (const route of routes(controllers)) {
-    const responses = errorResponses(rowOf(route.handler), true, 'none', {
-      mode: 'enforce',
-      registry: false
-    })
+    const responses = errorResponses(rowOf(route.handler), true, 'none', 'tenant')
     derived[`${route.verb} ${route.path}`] = Object.fromEntries(
       Object.entries(responses).map(([status, response]) => [
         status,

@@ -54,7 +54,7 @@ export function tenantObserver(
 ): TenantObserver | null {
   if (gate !== null || options.tenants.mode !== 'enforce') return gate
   return {
-    assertUsable: () => assertTenantUsable(options, null, '')
+    assertUsable: (tenantId) => assertTenantUsable(options, null, tenantId)
   }
 }
 
