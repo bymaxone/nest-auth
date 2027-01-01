@@ -54,10 +54,10 @@ describe('readPlatformPage', () => {
     expect(codeOf(() => readPlatformPage(raw))).toBe(AUTH_ERROR_CODES.VALIDATION)
   })
 
-  /** Only own properties count, so an inherited `limit` is not read. */
-  it('reads own properties only', () => {
+  /** An inherited parameter is neither read nor dropped: the request is refused. */
+  it('refuses an inherited parameter', () => {
     const inherited = Object.create({ limit: 1000, query: 'x' }) as object
-    expect(readPlatformPage(inherited)).toEqual({ limit: 25 })
+    expect(codeOf(() => readPlatformPage(inherited))).toBe(AUTH_ERROR_CODES.VALIDATION)
   })
 
   /** A full request is copied as given. */

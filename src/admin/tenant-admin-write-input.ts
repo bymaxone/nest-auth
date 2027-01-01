@@ -10,7 +10,7 @@
 import type { TenantPatch } from '@bymax-one/nest-auth'
 
 import { invalid, text } from './account-admin-input'
-import { own } from './tenant-admin-input'
+import { namedParameter } from './named-parameter'
 
 /** The most domains one tenant holds. */
 export const MAX_TENANT_DOMAINS = 10
@@ -66,7 +66,7 @@ export function recordOf(value: unknown, allowed?: readonly string[]): object {
   ) {
     throw invalid()
   }
-  // A getter is no value the caller gave: `own()` would read it as absent and drop it silently.
+  // A getter is no value the caller gave, so none is accepted among the names this check allows.
   if (Object.values(Object.getOwnPropertyDescriptors(value)).some((d) => !('value' in d))) {
     throw invalid()
   }
@@ -136,7 +136,7 @@ function metadataOf(value: unknown): Readonly<Record<string, string>> {
   const keys = Object.keys(record)
   if (keys.length > MAX_METADATA_KEYS) throw invalid()
   const entries = keys.map((key): [string, string] => {
-    const item: unknown = own(record, key)
+    const item: unknown = namedParameter(record, key)
     if (
       key.length === 0 ||
       characters(key) > MAX_METADATA_KEY ||
@@ -160,12 +160,12 @@ function metadataOf(value: unknown): Readonly<Record<string, string>> {
  */
 export function readNewTenant(raw: unknown, context: TenantWriteContext): NewTenantInput {
   const input = recordOf(raw, CREATE_KEYS)
-  const hostLabel = own(input, 'hostLabel')
-  const domains = own(input, 'domains')
-  const metadata = own(input, 'metadata')
+  const hostLabel = namedParameter(input, 'hostLabel')
+  const domains = namedParameter(input, 'domains')
+  const metadata = namedParameter(input, 'metadata')
   return {
-    id: readNewTenantId(own(input, 'id')),
-    displayName: displayNameOf(own(input, 'displayName')),
+    id: readNewTenantId(namedParameter(input, 'id')),
+    displayName: displayNameOf(namedParameter(input, 'displayName')),
     hostLabel: hostLabel === undefined ? null : hostLabelOf(hostLabel, context),
     domains: domains === undefined ? [] : domainsOf(domains, context),
     metadata: metadata === undefined ? {} : metadataOf(metadata)
@@ -184,10 +184,10 @@ export function readNewTenant(raw: unknown, context: TenantWriteContext): NewTen
 export function readTenantUpdate(raw: unknown, context: TenantWriteContext): TenantPatch {
   const input = recordOf(raw, PATCH_KEYS)
   const patch: TenantPatch = {}
-  const displayName = own(input, 'displayName')
-  const hostLabel = own(input, 'hostLabel')
-  const domains = own(input, 'domains')
-  const metadata = own(input, 'metadata')
+  const displayName = namedParameter(input, 'displayName')
+  const hostLabel = namedParameter(input, 'hostLabel')
+  const domains = namedParameter(input, 'domains')
+  const metadata = namedParameter(input, 'metadata')
   if (displayName !== undefined) patch.displayName = displayNameOf(displayName)
   if (hostLabel !== undefined) patch.hostLabel = hostLabelOf(hostLabel, context)
   if (domains !== undefined) patch.domains = domainsOf(domains, context)

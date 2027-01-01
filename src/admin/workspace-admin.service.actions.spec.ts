@@ -16,6 +16,27 @@ const PAST = new Date(Date.now() - 1000)
 
 describe('WorkspaceAdminService status changes', () => {
   describe('suspendWorkspace', () => {
+    // Scenario: the input is a bare string, a number, a boolean or an array. Expected: auth.validation before
+    // the audit event opens or the write runs.
+    it.each(['abuse', 5, true, ['abuse']])(
+      'refuses the input %p instead of suspending without a reason',
+      async (input) => {
+        const env = setup()
+        await expect(
+          codeOf(env.service.suspendWorkspace(REF, PLATFORM, input as never))
+        ).resolves.toBe(AUTH_ERROR_CODES.VALIDATION)
+        expect(env.audit.open).not.toHaveBeenCalled()
+        expect(env.lifecycle.changeStatusForOperator).not.toHaveBeenCalled()
+      }
+    )
+
+    // Scenario: the input is absent or null. Expected: the workspace is suspended with no reason.
+    it.each([undefined, null])('suspends with no reason for input %p', async (input) => {
+      const env = setup()
+      await env.service.suspendWorkspace(REF, PLATFORM, input as never)
+      expect(env.lifecycle.changeStatusForOperator).toHaveBeenCalledTimes(1)
+    })
+
     it('audits first, writes as the platform operator and returns the workspace', async () => {
       const env = setup()
       const order: string[] = []

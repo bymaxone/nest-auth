@@ -244,11 +244,11 @@ describe('TenantAdminService', () => {
       ).rejects.toMatchObject({ response: { error: { code: 'auth.validation' } } })
     })
 
-    it('does not read a filter planted on the prototype', async () => {
+    it('refuses a filter planted on the prototype instead of widening the page', async () => {
       const params = Object.create({ status: 'gone' }) as object
 
-      await expect(serviceOf(await seeded()).listTenants(params, PLATFORM)).resolves.toMatchObject({
-        nextCursor: null
+      await expect(serviceOf(await seeded()).listTenants(params, PLATFORM)).rejects.toMatchObject({
+        response: { error: { code: 'auth.validation' } }
       })
     })
 

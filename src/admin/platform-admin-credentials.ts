@@ -167,6 +167,7 @@ export class PlatformAdminCredentials {
    *   `auth.account_locked`, `auth.password_compromised`, `auth.user_not_found` and
    *   `auth.account_state_conflict` when the password was replaced or the account removed while the new hash
    *   was made, and the audit refusals.
+   *   A named parameter (`sid`) that is an own accessor or an inherited value is refused with `auth.validation`, and the getter never runs.
    */
   async changeOwnPassword(input: unknown, actor: AdminActorInput): Promise<void> {
     const caller = assertActor(actor, {})

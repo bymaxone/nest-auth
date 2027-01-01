@@ -317,6 +317,7 @@ export class WorkspaceAdminService {
    * @throws {@link AuthException} `auth.workspace_not_found`, `auth.forbidden`, `auth.validation`, or
    *   `auth.internal` for a malformed membership row, a workspace row that names no tenant, or a page longer than
    *   the limit.
+   *   An inherited `cursor` or `limit` is refused with `auth.validation`; an own accessor is read.
    */
   async listMembers(
     ref: WorkspaceReference,
@@ -339,6 +340,7 @@ export class WorkspaceAdminService {
    * @throws {@link AuthException} `auth.workspace_not_found`, `auth.forbidden`, `auth.validation`, or
    *   `auth.feature_not_configured` when invitations are not mounted, or `auth.internal` for a workspace row that
    *   names no tenant.
+   *   An inherited `cursor` or `limit` is refused with `auth.validation`; an own accessor is read.
    */
   async listPendingInvitations(
     ref: WorkspaceReference,
@@ -379,6 +381,7 @@ export class WorkspaceAdminService {
    *   `auth.workspace_not_found` (also for another tenant's workspace), `auth.workspace_status_conflict` when the
    *   workspace is neither active nor suspended, `auth.feature_not_configured`, or `auth.internal` for a
    *   workspace row that names no tenant.
+   *   An inherited `reason` is refused with `auth.validation`; an own accessor is read.
    */
   async suspendWorkspace(
     ref: WorkspaceReference,

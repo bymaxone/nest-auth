@@ -23,6 +23,7 @@ import type {
 import { assertActor, assertRoleWithinReach } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
+import { namedParameter } from './named-parameter'
 
 /** What `createUser` takes. */
 export interface CreateUserInput {
@@ -96,7 +97,7 @@ function textOf(value: unknown, min: number, max: number): value is string {
 /** The fields of `input` as the registration would have accepted them, or a refusal. */
 function assertInput(input: unknown): CreateUserInput {
   if (typeof input !== 'object' || input === null) throw malformed()
-  const field = (key: string): unknown => Object.getOwnPropertyDescriptor(input, key)?.value
+  const field = (key: string): unknown => namedParameter(input, key)
   const email = field('email')
   const name = field('name')
   const password = field('password')
@@ -147,6 +148,7 @@ export class AuthAdminService {
    * @throws {@link AuthException} `VALIDATION` for a malformed field or an unknown role,
    *   `FORBIDDEN` for a caller who may not act in the tenant or who names a role above their own, `EMAIL_ALREADY_EXISTS` for a taken
    *   address, `AUDIT_UNAVAILABLE` or `AUDIT_FAILED` when the trail cannot record it.
+   *   A named parameter (`password`, `role`, `emailVerified`) that is an own accessor or an inherited value is refused with `auth.validation`, and the getter never runs.
    */
   async createUser(
     input: CreateUserInput,

@@ -473,6 +473,20 @@ describe('AuthAccountAdminService across tenants', () => {
     )
   })
 
+  // Scenario: params that are not an object, an array, null or nothing. Expected: auth.validation, and the
+  // directory is never asked (a string would otherwise count every account).
+  it.each(['alice', ['alice'], null, undefined])(
+    'refuses the params %p of a cross-tenant count',
+    async (params) => {
+      const countAcrossTenants = jest.fn().mockResolvedValue({ tenants: 0 })
+      const { service } = build({ directory: { countAcrossTenants } })
+      expect(await codeOf(service.countUsersAcrossTenants(params as never, PLATFORM))).toBe(
+        AUTH_ERROR_CODES.VALIDATION
+      )
+      expect(countAcrossTenants).not.toHaveBeenCalled()
+    }
+  )
+
   // Scenario: no directory at all, and a malformed tenant count. Expected: 501 and auth.internal.
   it('refuses no directory and a malformed tenants count', async () => {
     expect(
