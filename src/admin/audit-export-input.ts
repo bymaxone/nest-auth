@@ -48,7 +48,7 @@ function malformed(): AuthException {
  * Refused: a symbol key, a name this export does not take, an accessor, and a name this export takes
  * that the input only inherits, since an inherited filter would be dropped and widen the export.
  */
-function entries(input: object, names: ReadonlySet<string>): Map<string, unknown> {
+export function entries(input: object, names: ReadonlySet<string>): Map<string, unknown> {
   const read = new Map<string, unknown>()
   for (const key of Reflect.ownKeys(input)) {
     const descriptor = Object.getOwnPropertyDescriptor(input, key)

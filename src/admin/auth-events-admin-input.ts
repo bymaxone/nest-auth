@@ -10,6 +10,7 @@ import { AUTH_EVENT_TYPES, AUTH_EVENT_VOCABULARY } from '@bymax-one/nest-auth'
 import type { AuthEventPlane, AuthEventType, AuthEventsFilter } from '@bymax-one/nest-auth'
 
 import { invalid, text } from './account-admin-input'
+import { entries } from './audit-export-input'
 import { MAX_SEALED_CURSOR } from './auth-events-admin-cursor'
 import { isMaskedAddress } from './auth-events-admin-masked'
 import { maskAddress } from './mask-address'
@@ -57,17 +58,6 @@ export interface EventQuery {
   toMs: number
   /** The tenant the caller named, for the service to check against the actor; `undefined` when it is not a string. */
   tenantId: string | undefined
-}
-
-/** The value of an own property, so a key planted on `Object.prototype` is never read. */
-function own(source: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(source, key)?.value
-}
-
-/** Whether an own key is an accessor: reading it would run host code, and a filter it hides would widen the read. */
-function isAccessor(source: object, key: string): boolean {
-  const descriptor = Object.getOwnPropertyDescriptor(source, key)
-  return descriptor?.get !== undefined || descriptor?.set !== undefined
 }
 
 /**
@@ -176,9 +166,12 @@ function readLimit(value: unknown, bounds: EventReadBounds): number {
 }
 
 /** The window of a read, as instants. */
-function readWindow(raw: object, bounds: EventReadBounds): { fromMs: number; toMs: number } {
-  const fromMs = readInstant(own(raw, 'from'))
-  const toMs = readInstant(own(raw, 'to'))
+function readWindow(
+  read: ReadonlyMap<string, unknown>,
+  bounds: EventReadBounds
+): { fromMs: number; toMs: number } {
+  const fromMs = readInstant(read.get('from'))
+  const toMs = readInstant(read.get('to'))
   if (fromMs >= toMs || toMs - fromMs > bounds.maxWindowMs) throw invalid()
   return { fromMs, toMs }
 }
@@ -196,23 +189,24 @@ function readSealedCursor(value: unknown): string | undefined {
  * @param raw - What the caller passed, including the tenant, which the service reads itself.
  * @param bounds - The read side of the `events` options.
  * @returns The query.
- * @throws {@link AuthException} `auth.validation` for a key that is not a parameter or is an accessor, a value that is malformed or over its
+ * @throws {@link AuthException} `auth.validation` for a symbol key, a key that is not a parameter, an accessor
+ *   (whether enumerable or not), a parameter the call only inherits, a value that is malformed or over its
  *   bound, a window that is empty or wider than `maxWindowMs`, or an `ip` of `unknown`.
  */
 export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuery {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw invalid()
-  if (Object.keys(raw).some((key) => !KEYS.has(key) || isAccessor(raw, key))) throw invalid()
-  const { fromMs, toMs } = readWindow(raw, bounds)
-  const types = own(raw, 'types')
+  const read = entries(raw, KEYS)
+  const { fromMs, toMs } = readWindow(read, bounds)
+  const types = read.get('types')
   const parsedTypes = types === undefined ? undefined : readTypes(types)
-  const reasons = own(raw, 'reasons')
-  const userId = own(raw, 'userId')
-  const email = own(raw, 'email')
-  const ip = own(raw, 'ip')
-  const sessionFamily = own(raw, 'sessionFamily')
-  const plane = own(raw, 'plane')
-  const cursor = readSealedCursor(own(raw, 'cursor'))
-  const tenantId = own(raw, 'tenantId')
+  const reasons = read.get('reasons')
+  const userId = read.get('userId')
+  const email = read.get('email')
+  const ip = read.get('ip')
+  const sessionFamily = read.get('sessionFamily')
+  const plane = read.get('plane')
+  const cursor = readSealedCursor(read.get('cursor'))
+  const tenantId = read.get('tenantId')
   return {
     filter: {
       from: new Date(fromMs).toISOString(),
@@ -225,7 +219,7 @@ export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuer
       ...(sessionFamily === undefined ? {} : { sessionFamily: text(sessionFamily) }),
       ...(plane === undefined ? {} : { plane: readPlane(plane) })
     },
-    limit: readLimit(own(raw, 'limit'), bounds),
+    limit: readLimit(read.get('limit'), bounds),
     ...(cursor === undefined ? {} : { cursor }),
     fromMs,
     toMs,

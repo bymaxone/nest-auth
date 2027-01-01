@@ -147,7 +147,7 @@ describe('AuthEventsAdminService.listEvents', () => {
     expect(r.calls).toHaveLength(0)
   })
 
-  it('audits requested before the store is asked, then succeeded with counts and no filter value', async () => {
+  it('audits requested before the store is asked, then succeeded', async () => {
     const order: string[] = []
     const r = rig({
       items: [record(1), record(2, { tenantId: 't2' })],

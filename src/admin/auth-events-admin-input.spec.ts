@@ -77,10 +77,62 @@ describe('readEventQuery', () => {
     expect(readEventQuery({ ...BASE, tenantId: 7 }, BOUNDS).tenantId).toBeUndefined()
   })
 
-  it('does not read a key planted on the prototype', () => {
+  it('refuses a parameter the call only inherits, so the read is never wider than asked', () => {
     const raw = Object.create({ limit: 3 }) as Record<string, unknown>
     Object.assign(raw, BASE)
-    expect(readEventQuery(raw, BOUNDS).limit).toBe(25)
+    expect(refused(raw)).toBe(true)
+  })
+
+  it('refuses a non-enumerable accessor on a known key, without calling it', () => {
+    let calls = 0
+    const raw: Record<string, unknown> = { ...BASE }
+    Object.defineProperty(raw, 'userId', {
+      get(): string {
+        calls += 1
+        return 'u1'
+      }
+    })
+    expect(refused(raw)).toBe(true)
+    expect(calls).toBe(0)
+  })
+
+  it('refuses a non-enumerable key that is not a parameter', () => {
+    const raw: Record<string, unknown> = { ...BASE }
+    Object.defineProperty(raw, 'tenant', { value: 't1' })
+    expect(refused(raw)).toBe(true)
+  })
+
+  it('refuses a symbol key', () => {
+    expect(refused({ ...BASE, [Symbol('x')]: 1 })).toBe(true)
+  })
+
+  it('refuses a getter that lives on the prototype of a class instance, without calling it', () => {
+    let calls = 0
+    class Dto {
+      tenantId = BASE.tenantId
+      from = BASE.from
+      to = BASE.to
+      get userId(): string {
+        calls += 1
+        return 'u1'
+      }
+    }
+    expect(refused(new Dto())).toBe(true)
+    expect(calls).toBe(0)
+  })
+
+  it('accepts a class instance whose parameters are own data fields', () => {
+    class Dto {
+      tenantId = BASE.tenantId
+      from = BASE.from
+      to = BASE.to
+      userId = 'u1'
+    }
+    expect(readEventQuery(new Dto(), BOUNDS).filter).toEqual({
+      from: BASE.from,
+      to: BASE.to,
+      userId: 'u1'
+    })
   })
 
   it.each([
@@ -203,7 +255,7 @@ describe('the lists and keys of a read', () => {
     expect(calls).toBe(0)
   })
 
-  it('refuses a write-only own accessor, and ignores a key that is inherited', () => {
+  it('refuses a write-only own accessor, and a key that is only inherited', () => {
     const raw = Object.defineProperty({ ...BASE }, 'email', {
       set(): void {
         // write-only
@@ -212,7 +264,7 @@ describe('the lists and keys of a read', () => {
     })
     expect(refused(raw)).toBe(true)
     const inherited = Object.create({ userId: 'u9' }, Object.getOwnPropertyDescriptors(BASE))
-    expect(readEventQuery(inherited, BOUNDS).filter).toEqual({ from: BASE.from, to: BASE.to })
+    expect(refused(inherited)).toBe(true)
   })
 })
 
