@@ -38,8 +38,8 @@ export function maskAddress(address: string): string {
   const groups = address.split(':').filter((group) => group !== '')
   if (address.startsWith('::') || groups.length === 0) return '::x'
   const before = address
-    .replace(/::.*/, '')
-    .split(':')
+    .split('::', 1)
+    .flatMap((head) => head.split(':'))
     .filter((group) => group !== '')
   return groups.length < 3 || before.length < 2
     ? `${groups[0]}::x`
