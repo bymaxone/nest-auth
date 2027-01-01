@@ -118,6 +118,25 @@ describe('TenantStatusActions — suspend and resume', () => {
     expect(h.order).toEqual([])
   })
 
+  // Scenario: a deleteAfter that is a getter. Expected: `auth.validation`, the getter never runs and nothing
+  // is recorded or written.
+  it('refuses a deleteAfter that is a getter without running it', async () => {
+    const h = await harness()
+    let reads = 0
+    const input = Object.defineProperty({ ...ID }, 'deleteAfter', {
+      get: () => ((reads += 1), LATER(10)),
+      enumerable: true
+    })
+
+    await expect(loose(h, 'scheduleTenantDeletion', input)).rejects.toMatchObject(
+      rejected('auth.validation')
+    )
+
+    expect(reads).toBe(0)
+    expect(h.events).toEqual([])
+    expect(h.order).toEqual([])
+  })
+
   it('refuses an unknown key, a bad id and a non-object', async () => {
     const h = await harness()
     for (const input of [

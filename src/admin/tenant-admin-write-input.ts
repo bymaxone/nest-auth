@@ -52,8 +52,8 @@ const CREATE_KEYS = ['id', 'hostLabel', 'domains', 'displayName', 'metadata'] as
 const PATCH_KEYS = ['displayName', 'hostLabel', 'domains', 'metadata'] as const
 
 /**
- * Requires a plain object whose own keys are all strings, and all in `allowed` when it is given, and
- * whose own properties all hold a value, none an accessor.
+ * Requires a plain object whose own keys are all strings, and all in `allowed` when it is given. The caller
+ * reads each name through `namedParameter`, which refuses an accessor.
  */
 export function recordOf(value: unknown, allowed?: readonly string[]): object {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid()
@@ -64,10 +64,6 @@ export function recordOf(value: unknown, allowed?: readonly string[]): object {
       (key) => typeof key !== 'string' || (allowed !== undefined && !allowed.includes(key))
     )
   ) {
-    throw invalid()
-  }
-  // A getter is no value the caller gave, so none is accepted among the names this check allows.
-  if (Object.values(Object.getOwnPropertyDescriptors(value)).some((d) => !('value' in d))) {
     throw invalid()
   }
   return value
@@ -133,7 +129,8 @@ function characters(value: string): number {
 
 function metadataOf(value: unknown): Readonly<Record<string, string>> {
   const record = recordOf(value)
-  const keys = Object.keys(record)
+  // Every own name, enumerable or not: a name `Object.keys` skips would be dropped instead of read.
+  const keys = Object.getOwnPropertyNames(record)
   if (keys.length > MAX_METADATA_KEYS) throw invalid()
   const entries = keys.map((key): [string, string] => {
     const item: unknown = namedParameter(record, key)

@@ -123,7 +123,7 @@ describe('TenantAdminActions — input', () => {
     ['an array input', []],
     ['an object with a foreign prototype', Object.create({ id: 'acme-id' })],
     ['an object with a symbol key', { ...NEW_TENANT, [Symbol('x')]: 1 }],
-    // `own()` reads an accessor as absent, so a getter would be dropped instead of refused.
+    // A getter is refused, never read as absent.
     [
       'a field given as a getter',
       Object.defineProperty({ ...NEW_TENANT }, 'hostLabel', {
@@ -189,6 +189,50 @@ describe('TenantAdminActions — input', () => {
     ).rejects.toMatchObject(rejected('auth.validation'))
 
     expect(h.order).toEqual([])
+  })
+
+  // Scenario: metadata that holds a getter, enumerable or not, beside a normal key, on a create and on an
+  // update. Expected: `auth.validation`, the getter never runs and nothing is written.
+  it.each([true, false])(
+    'refuses metadata with a getter (enumerable: %s), running none, and writes nothing',
+    async (enumerable) => {
+      const h = harness()
+      let reads = 0
+      const metadata = Object.defineProperty({ plan: 'free' }, 'tier', {
+        get: () => ((reads += 1), 'gold'),
+        enumerable
+      })
+
+      await expect(
+        h.service.createTenant({ ...NEW_TENANT, metadata }, PLATFORM)
+      ).rejects.toMatchObject(rejected('auth.validation'))
+      await expect(
+        h.service.updateTenant('acme-id', 1, { metadata }, PLATFORM)
+      ).rejects.toMatchObject(rejected('auth.validation'))
+
+      expect(reads).toBe(0)
+      expect(h.order).toEqual([])
+    }
+  )
+
+  // Scenario: metadata with a non-enumerable string value beside a normal key. Expected: both keys are stored
+  // by a create and by an update, none dropped.
+  it('stores a non-enumerable metadata value like any other', async () => {
+    const h = harness()
+    const metadata = Object.defineProperty({ plan: 'free' }, 'tier', {
+      value: 'gold',
+      enumerable: false
+    })
+    const both = { plan: 'free', tier: 'gold' }
+
+    await expect(
+      h.service.createTenant({ ...NEW_TENANT, metadata }, PLATFORM)
+    ).resolves.toMatchObject({ metadata: both })
+    await expect(
+      h.service.updateTenant('acme-id', 1, { metadata }, PLATFORM)
+    ).resolves.toMatchObject({
+      metadata: both
+    })
   })
 
   it('refuses a patch whose field is a getter, and writes nothing', async () => {
