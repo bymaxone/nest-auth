@@ -122,8 +122,8 @@ type Projector<View extends AuthEventView> = (
  *
  * A dashboard actor reads only their own tenant and a platform actor reads any; the system caller is refused. Each page of
  * a list and each count is its own read and its own `onAdminAction` pair (`auth.events.read`), so a host with no
- * `onAdminAction` hook gets `503 auth.audit_unavailable` and the store is not asked. The e-mail address is returned in full, so the host's controller
- * must not log what these methods return.
+ * `onAdminAction` hook gets `503 auth.audit_unavailable` and the store is not asked. The e-mail address is returned in
+ * full, so the host's controller must not log what these methods return.
  */
 @Injectable()
 export class AuthEventsAdminService {
