@@ -927,6 +927,22 @@ the upstream `429` or `5xx` as it came, with its `Retry-After` when it sent one,
 did not answer or answered a status above `599`. Only `401` ends the session in the browser; the other answers leave the user signed in so the
 next check can refresh again.
 
+The silent-refresh route keeps the session the same way. When the upstream does not answer, or answers
+`429` or `5xx`, it clears no cookie: a destination that carries the proxy's retry counter (`_r`) is
+redirected to with the counter set to its largest value, which the proxy reads as spent whatever
+`maxRefreshAttempts` is, so a public page renders and a protected one goes to `loginPath?reason=expired`, and the proxy does not
+send the browser back to the route; a destination without the counter goes to
+`loginPath?reason=expired`; every cookie stays in all of these.
+A refusal (any other `4xx`, an opaque redirect, a `2xx` that set no cookie) still clears the three
+cookies. One outage costs one upstream request per navigation. With `serializeTabRefresh` on and a
+document navigation it usually costs two: the page's refresh, then the plain request. It costs one
+when the page's script does not run or the browser has no `navigator.locks`, and a tab that waits
+behind another can add a presentation of its own. If the server rotated the token and then answered
+`5xx`, the cookie that was kept is already consumed, so a refresh made after the grace window is
+reported as token reuse and ends the session. A URL left
+with the counter spent is not refreshed when it is reloaded (a public page renders, a protected one
+goes to the login page); the next navigation to a clean URL tries once.
+
 ```typescript
 // app/api/auth/logout/route.ts
 import { createLogoutHandler } from '@bymax-one/nest-auth/nextjs'
@@ -1019,8 +1035,8 @@ cancels it in every engine alone), so the 60 seconds apply only when the script 
 scripting off or a script blocked by the host's policy the browser reaches the plain redirect, and a
 user in the blocked-script case sees the blank page for 60 seconds. A browser without
 `navigator.locks` goes to the plain handler at once. The plain
-handler refreshes with whichever cookie the browser holds and signs the user out if that fails, so
-a `429` from the refresh limit on the plain handler signs the user out. If `localStorage` is not
+handler refreshes with whichever cookie the browser holds. A refusal signs the user out there; a
+`429`, a `5xx` or no answer keeps the cookies and takes the spent-counter or the login exit. If `localStorage` is not
 available the script still refreshes under the lock and only loses the skip.
 
 **What it does not cover.**
@@ -2854,6 +2870,19 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **A member's `scheduleDeletion` and `restore` answer `409 auth.workspace_status_conflict` when a suspension wins their race** (they answered `404`).
 - **The calls work without `list`.** Only the four directory fields of the answer depend on it. A `list` that exists and fails fails the call after the write: the closing event is `succeeded` and the change may already be stored, so a repeat of `suspendWorkspace` or `reactivateWorkspace` succeeds and a repeat of `restoreWorkspace` answers `409`. An owner's user row that names no tenant fails the same way, and a repeat of `suspendWorkspace` or `reactivateWorkspace` answers `500 auth.internal` too.
 - **Exports.** `AdminWorkspaceChange` is exported from `@bymax-one/nest-auth/admin` next to `AdminWorkspaceSummary`; the admin services are documented in this section and are not in a table of exports.
+
+### Reading the event log: `AuthEventsAdminService`
+
+`AuthEventsAdminService` reads the authentication event log of one tenant for a back office. It is registered with the admin module whatever the host binds; a read answers `501 auth.feature_not_configured` unless `events.enabled` is on and the host bound `BYMAX_AUTH_EVENT_REPOSITORY` with its `list` method. A dashboard actor reads its own tenant and a platform actor reads any tenant; the system caller is refused with `403 auth.forbidden`.
+
+- **`listEvents(params, actor)`** returns one page of `AuthEventView`, newest first. `tenantId`, `from` and `to` are required; `from` is inclusive and `to` exclusive, both ISO-8601 instants with a `Z` offset, and the window is at most `events.maxWindowMs`. `types`, `reasons`, `userId`, `email`, `ip`, `sessionFamily` and `plane` narrow the read; `limit` is at most `events.maxLimit` and defaults to `events.defaultLimit`. Every bound is refused with `400 auth.validation`, never clamped, and so is an own key that is not a parameter, an own symbol key, an own accessor, and a parameter the call only inherits.
+- **A caller paging keeps the same `from` and `to`.** The cursor is sealed to the tenant, the window and every filter, so a `to` that moves restarts the read at the first page; the store's cursor reaches the caller signed but readable, so it must carry nothing the caller may not see (no address, no email); `limit` may change between pages.
+- **Every read is audited, and the audit comes first.** The method records `auth.events.read` through `onAdminAction` before the store is asked, with the tenant, the window and the page size, and never a filter value. A host with no `onAdminAction` hook gets `503 auth.audit_unavailable`, and one whose hook throws gets `503 auth.audit_failed`; the store is not asked in either case.
+- **A view carries a network and a handle, never the address.** `ipMasked` is the address with its host part hidden (`198.51.100.x`) and `ipHandle` is a keyed hash of the address the store holds, so two events of one address share a handle. Under `events.storeIp: 'masked'` the store holds the network, so the handle groups by network, and every row stored without an address shares the handle of `unknown`. The `ip` filter is reduced to the stored form before the store sees it; `ip: 'unknown'` is `400`. A caller who may filter by `ip` can confirm a guessed address: under `storeIp: 'full'` the host part behind `ipMasked` is found by trying candidate addresses, and `storeIp: 'masked'` prevents it. After a host switches `storeIp`, rows written under the other mode do not match an `ip` filter.
+- **`email` is normalized as login does** (trimmed, lowercased). With `events.storeEmail: 'none'` the store holds no address, so the filter matches nothing.
+- **A row the store returns outside the tenant, the window or a filter is left out, counted in the audit record and logged as `AUTH_EVENTS_STORE_OUT_OF_SCOPE`, with no value.** A page can therefore hold fewer rows than `limit`. A store that answers a malformed page, fails, or does not answer within `events.timeoutMs` gives `503 auth.service_unavailable`.
+- **`describeConfig()`** reports, with one bounded probe of the store, whether the store is configured and reachable and every bound the reads enforce (`AuthEventsConfig`). The probe asks for one row and discards the answer unread.
+- **The audit hook sees tenant ids and counts, and the caller sees e-mail addresses in full.** The controller must not log the results.
 
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 

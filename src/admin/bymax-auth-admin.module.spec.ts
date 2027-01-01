@@ -12,6 +12,7 @@ import {
   AuthException,
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
+  BYMAX_AUTH_EVENT_REPOSITORY,
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
@@ -33,6 +34,7 @@ import { AccountSecurityActions } from './account-security-actions'
 import { AccountSessionActions } from './account-session-actions'
 import { AuthAccountAdminService } from './account-admin.service'
 import { AuthAuditExportService } from './audit-export.service'
+import { AuthEventsAdminService } from './auth-events-admin.service'
 import {
   BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
   BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
@@ -328,6 +330,15 @@ const EXPECTED_PROVIDERS = [
   TenantAdminService,
   ...WORKSPACE_PROVIDERS,
   {
+    provide: AuthEventsAdminService,
+    useFactory: expect.any(Function),
+    inject: [
+      BYMAX_AUTH_OPTIONS,
+      { token: BYMAX_AUTH_EVENT_REPOSITORY, optional: true },
+      AdminAuditRunner
+    ]
+  },
+  {
     provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
     inject: [BYMAX_AUTH_OPTIONS],
     useFactory: expect.any(Function)
@@ -371,6 +382,7 @@ describe('BymaxAuthAdminModule', () => {
         AuthAdminService,
         AuthAccountAdminService,
         AuthAuditExportService,
+        AuthEventsAdminService,
         PlatformAdminService,
         TenantAdminService,
         WorkspaceAdminService

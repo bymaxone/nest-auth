@@ -31,7 +31,7 @@
  * Two response modes are supported, expressed as a discriminated
  * union on {@link LogoutHandlerConfig}:
  *
- *   - `mode: 'redirect'`: 302 to `loginPath`. Appropriate when the
+ *   - `mode: 'redirect'`: 307 to `loginPath`. Appropriate when the
  *     handler is invoked from a full-page form POST.
  *   - `mode: 'status'` (default): 200 empty body. Appropriate when
  *     the handler is invoked from client-side JavaScript that
@@ -256,7 +256,7 @@ function failedLogoutResponse(status: number, retryAfter: string | null = null):
 }
 
 /**
- * Build the final response — either a 302 to `loginPath` or a 200
+ * Build the final response — either a 307 to `loginPath` or a 200
  * empty body, depending on the configured `mode`. In both cases the
  * three auth cookies are cleared.
  */
