@@ -19,7 +19,9 @@ export const UNKNOWN_ADDRESS = 'unknown'
 /**
  * Replaces the last group of an address, so a view tells an administrator which network a session came
  * from and never which host: `203.0.113.7` becomes `203.0.113.x` and `2001:db8:85a3::1` becomes
- * `2001:db8:…:x`. An IPv4-mapped IPv6 address is masked as the IPv4 address it carries.
+ * `2001:db8:…:x`. An IPv4-mapped IPv6 address is masked as the IPv4 address it carries. A group written
+ * after `::` is never shown: its written position is not its position in the address. `2001::abcd:1`
+ * becomes `2001::x`.
  *
  * @param address - The address a session recorded.
  * @returns The masked address, or {@link UNKNOWN_ADDRESS} when it is not an address.
@@ -35,5 +37,11 @@ export function maskAddress(address: string): string {
   }
   const groups = address.split(':').filter((group) => group !== '')
   if (address.startsWith('::') || groups.length === 0) return '::x'
-  return groups.length < 3 ? `${groups[0]}::x` : `${groups.slice(0, 2).join(':')}:…:x`
+  const before = address
+    .split('::', 1)
+    .flatMap((head) => head.split(':'))
+    .filter((group) => group !== '')
+  return groups.length < 3 || before.length < 2
+    ? `${groups[0]}::x`
+    : `${groups.slice(0, 2).join(':')}:…:x`
 }
