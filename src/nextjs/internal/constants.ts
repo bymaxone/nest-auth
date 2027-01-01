@@ -19,6 +19,15 @@ export const DEFAULT_MAX_REFRESH_ATTEMPTS = 2
 export const REFRESH_ATTEMPT_PARAM = '_r'
 
 /**
+ * The counter value the silent-refresh handler writes when the upstream could not be reached or
+ * answered with a failure that says nothing about the session. It is the largest integer a
+ * counter can hold exactly, so it is at or above any `maxRefreshAttempts` a deployment can
+ * sensibly configure, and the proxy also reads it as spent whatever that setting is: see
+ * `isRefreshSpent`.
+ */
+export const SPENT_REFRESH_ATTEMPTS = Number.MAX_SAFE_INTEGER
+
+/**
  * Query parameter the silent-refresh handler sets on its final
  * fallback redirect to `loginPath`. Presence of `reason=expired`
  * is the primary signal that breaks the redirect loop on a public

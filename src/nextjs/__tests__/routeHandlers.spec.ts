@@ -216,9 +216,8 @@ describe('createSilentRefreshHandler', () => {
     expect(cookies.filter((c) => /Max-Age=0/i.test(c))).toHaveLength(3)
   })
 
-  // Fetch throws (network error) → same failure-path as 401: clear
-  // cookies and redirect to loginPath?reason=expired.
-  it('handles a fetch throw as upstream failure', async () => {
+  // A failed request decides nothing about the session: login redirect, no cookie written.
+  it('redirects to loginPath?reason=expired and keeps the cookies when fetch throws', async () => {
     fetchSpy.mockRejectedValueOnce(new Error('connection reset'))
 
     const handler = createSilentRefreshHandler({ ...BASE_CONFIG, loginPath: '/auth/login' })
@@ -229,6 +228,7 @@ describe('createSilentRefreshHandler', () => {
     const response = await handler(request as never)
     const location = new URL(response.headers.get('location') ?? '', RELATIVE_BASE)
     expect(location.searchParams.get('reason')).toBe('expired')
+    expect(getSetCookies(response)).toEqual([])
   })
 
   // 2xx with no Set-Cookie → treated as failure. Without this guard
