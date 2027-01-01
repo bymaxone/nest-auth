@@ -19,7 +19,8 @@ export interface TenantsOptions {
   /** Whether and how the registry is consulted. Default: `'off'`. */
   mode?: TenantsMode
   /**
-   * Host labels a tenant may not take, besides the built-in list. Each is a lower-case DNS label.
+   * Host labels a tenant may not take, besides the built-in list and any label that starts with `xn--`.
+   * Each is a lower-case DNS label.
    * Default: none. A built-in label cannot be removed.
    */
   reservedLabels?: readonly string[]

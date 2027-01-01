@@ -117,6 +117,8 @@ describe('TenantAdminActions — input', () => {
     ['an instance of a class as the input', new Holder(NEW_TENANT)],
     ['an instance of a class as the metadata', { ...NEW_TENANT, metadata: new Holder({ k: 'v' }) }],
     ['a reserved label', { ...NEW_TENANT, hostLabel: 'www' }],
+    ['a reserved label in capitals', { ...NEW_TENANT, hostLabel: 'WWW' }],
+    ['a punycode label', { ...NEW_TENANT, hostLabel: 'xn--bcher-kva' }],
     ['a label that is not a string', { ...NEW_TENANT, hostLabel: 7 }],
     ['an unknown field', { ...NEW_TENANT, status: 'suspended' }],
     ['a non-object input', 'acme'],
@@ -336,7 +338,8 @@ describe('TenantAdminActions — input', () => {
     ['a fractional version', 1.5, { displayName: 'N' }],
     ['a version that is a string', '1', { displayName: 'N' }],
     ['a patch that is not an object', 1, 'N'],
-    ['a malformed value', 1, { hostLabel: 'A' }]
+    ['a malformed value', 1, { hostLabel: 'A' }],
+    ['a punycode label', 1, { hostLabel: 'xn--bcher-kva' }]
   ])('updateTenant refuses %s', async (_name, version, patch) => {
     const h = harness()
 

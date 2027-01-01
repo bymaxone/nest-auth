@@ -24,7 +24,11 @@ export const MAX_METADATA_KEY = 64
 /** The longest metadata value, in characters. */
 export const MAX_METADATA_VALUE = 512
 
-/** A host label: lower case ASCII letters, digits and inner hyphens, 3 to 63 characters. */
+/**
+ * A host label: lower case ASCII letters, digits and inner hyphens, 3 to 63 characters, not starting with
+ * `xn--`. The gate reads a label from the first name under the base domain, and a punycode prefix there is
+ * the reserved form of an internationalised name, so no tenant takes it as a label; a custom domain keeps it.
+ */
 const LABEL = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u
 
 /** A host name of at least two lower case ASCII (or punycode) labels, no port and no wildcard. */
@@ -33,7 +37,7 @@ const DOMAIN =
 
 /** What the write checks beyond the shape of a value: the host's own configuration. */
 export interface TenantWriteContext {
-  /** Labels no tenant may take. */
+  /** Labels no tenant may take, besides any label that starts with `xn--`. */
   readonly reservedLabels: readonly string[]
   /** The domain host labels live under, or `null` when no registry resolver is bound. */
   readonly baseDomain: string | null
@@ -102,7 +106,12 @@ function displayNameOf(value: unknown): string {
 
 function hostLabelOf(value: unknown, context: TenantWriteContext): string | null {
   if (value === null) return null
-  if (typeof value !== 'string' || !LABEL.test(value) || context.reservedLabels.includes(value)) {
+  if (
+    typeof value !== 'string' ||
+    !LABEL.test(value) ||
+    value.startsWith('xn--') ||
+    context.reservedLabels.includes(value)
+  ) {
     throw invalid()
   }
   return value
