@@ -21,7 +21,10 @@ export interface InvitationOptions {
   /**
    * Lowest role allowed to create or revoke an invitation, judged by `roles.hierarchy`: a caller
    * holding it, or a role that includes it, passes. Must name a role the hierarchy declares.
-   * Accepting an invitation is public and is not affected.
+   * The route that accepts an invitation stays public, but an invitation is redeemable only while
+   * its inviter still meets this role, read from the account at the moment it is redeemed; a refused
+   * redemption consumes the invitation, so a new one is needed. The service holds `invite()` and
+   * `revokeInvitation()` to the same role, so a direct caller is held to it as well.
    *
    * Unset by default, which leaves both routes open to every signed-in account of the tenant,
    * subject only to the rule that an inviter cannot grant a role above their own. Set it when

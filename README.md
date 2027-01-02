@@ -3586,12 +3586,20 @@ invitations: { enabled: true, requiredRole: 'ADMIN' }
 ```
 
 A caller holding that role, or a role that includes it in `roles.hierarchy`, passes. Anyone else gets
-`403 auth.insufficient_role` on both routes. `POST /invitations/accept` stays public. The value must
-name a role in `roles.hierarchy`; anything else fails at boot. Unset, which is the default, changes
-nothing.
+`403 auth.insufficient_role` on both routes. `POST /invitations/accept` stays public, but an
+invitation is redeemable only while its inviter still meets the role: once the inviter is below it,
+redeeming answers `auth.invalid_invitation_token` and creates no account. A refused redemption
+consumes the invitation, so a new one is needed once the inviter meets the role again. The value must name a role in
+`roles.hierarchy`; anything else fails at boot. Unset, which is the default, changes nothing.
 
-The gate judges the role claim of the access token, for as long as that token lives, the same as `RolesGuard`.
-A role change therefore reaches it when the token is refreshed, not before.
+`InvitationService.invite()` and `revokeInvitation()` hold a direct caller to the same role, judged by
+the role the account holds now.
+
+The route guard judges the role claim of the access token, for as long as that token lives, the same as
+`RolesGuard`; the service then judges the account. A demotion therefore takes effect at once: a caller
+whose token still says the required role passes the guard and is refused by the service with
+`403 auth.insufficient_role`. A promotion still waits for the token to be refreshed, because the guard
+refuses the old token first.
 
 ### Request bodies
 
