@@ -65,7 +65,6 @@ describe('AuthHealthProbe refusals', () => {
       port: (server.address() as AddressInfo).port,
       password: PASSWORD,
       maxRetriesPerRequest: 1,
-      commandTimeout: 1000,
       retryStrategy: () => 50
     })
     client.on('error', () => undefined)
