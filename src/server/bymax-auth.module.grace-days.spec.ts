@@ -20,14 +20,15 @@ const BASE: BymaxAuthModuleOptions = {
 /** Compiles and initialises the module with the deletion route on and the given grace period. */
 async function boot(
   accountDeletion: unknown,
-  repository: Record<string, jest.Mock> = { findById: jest.fn(), delete: jest.fn() }
+  repository: Record<string, jest.Mock> = { findById: jest.fn(), delete: jest.fn() },
+  controllers: { accountDeletion: boolean } = { accountDeletion: true }
 ) {
   const module = await Test.createTestingModule({
     imports: [
       BymaxAuthModule.registerAsync({
         useFactory: () =>
           accountDeletion === undefined ? BASE : Object.assign({}, BASE, { accountDeletion }),
-        controllers: { accountDeletion: true },
+        controllers,
         extraProviders: [
           {
             provide: BYMAX_AUTH_REDIS_CLIENT,
@@ -61,6 +62,19 @@ describe('BymaxAuthModule: accountDeletion.graceDays at boot', () => {
       )
     }
   )
+
+  // Scenario: a grace period above zero, the deletion route off, and a repository that implements
+  // all three scheduling methods, so the repository check has nothing to refuse.
+  // Expected: the boot names controllers.accountDeletion, since no route would ever schedule.
+  it.each([1, 30, 90])('refuses %s days when the deletion route is off', async (graceDays) => {
+    await expect(
+      boot(
+        { graceDays },
+        { findById: jest.fn(), delete: jest.fn(), ...SCHEDULING },
+        { accountDeletion: false }
+      )
+    ).rejects.toThrow(/requires controllers\.accountDeletion: true/)
+  })
 
   it.each([1, 30, 90])('boots with %s days on a repository that schedules', async (graceDays) => {
     await expect(
