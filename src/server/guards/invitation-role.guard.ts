@@ -25,6 +25,9 @@ import { hasRole } from '../utils/roles.util'
  *
  * Passes every caller while the option is unset. Compose after `JwtAuthGuard`.
  *
+ * This judges the token's claim only. `InvitationService` judges the account as it is now, so a
+ * role lowered after the token was issued is refused there.
+ *
  * @layer Guard
  */
 @Injectable()

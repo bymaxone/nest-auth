@@ -60,6 +60,7 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
         hmacKey: 'k',
         tenants: { mode: 'off' },
         roles: { hierarchy: { admin: ['member'], member: [] } },
+        invitations: {},
         sessions: { enabled: false },
         blockedStatuses: ['BANNED']
       }

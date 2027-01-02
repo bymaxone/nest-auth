@@ -96,6 +96,17 @@ function promoteToAdmin(repo: MockUserRepository, email: string): void {
   throw new Error(`No user with email ${email} found in the mock repo`)
 }
 
+/** Lowers a persisted account to MEMBER while any access token it already holds stays valid. */
+function demoteToMember(repo: MockUserRepository, email: string): void {
+  for (const user of repo.users.values()) {
+    if (user.email === email) {
+      repo.users.set(user.id, { ...user, role: 'MEMBER' })
+      return
+    }
+  }
+  throw new Error(`No user with email ${email} found in the mock repo`)
+}
+
 // ---------------------------------------------------------------------------
 // Suite
 // ---------------------------------------------------------------------------
@@ -524,6 +535,7 @@ describe('invitations flow (E2E)', () => {
     let adminAccessToken: string
     let memberAccessToken: string
     let sentEmails: CapturedEmail[]
+    let repo: MockUserRepository
 
     beforeAll(async () => {
       const bootstrap = await bootstrapTestApp(
@@ -539,6 +551,7 @@ describe('invitations flow (E2E)', () => {
         }
       )
       app = bootstrap.app
+      repo = bootstrap.repo
       sentEmails = instrumentInvitationEmails(bootstrap.email)
 
       await registerUser(app, 'gate-admin@example.com', 'AdminSecret123!', 'Gate Admin')
@@ -596,6 +609,51 @@ describe('invitations flow (E2E)', () => {
         .set('Authorization', `Bearer ${adminAccessToken}`)
         .send({ email: 'gate-other@example.com' })
       expect(revoke.status).toBe(204)
+    })
+
+    // Verifies a demotion takes effect at once: the access token still says ADMIN, so the guard
+    // lets the call through, and the service refuses it from the role the account holds now.
+    describe('an account demoted while its access token is still valid', () => {
+      let staleToken: string
+
+      beforeAll(async () => {
+        await registerUser(app, 'gate-demoted@example.com', 'DemotedSecret123!', 'Gate Demoted')
+        promoteToAdmin(repo, 'gate-demoted@example.com')
+        staleToken = await loginAccessToken(app, 'gate-demoted@example.com', 'DemotedSecret123!')
+        demoteToMember(repo, 'gate-demoted@example.com')
+      })
+
+      it('is refused on POST /invitations and sends no email', async () => {
+        const res = await request(app.getHttpServer())
+          .post('/invitations')
+          .set('Authorization', `Bearer ${staleToken}`)
+          .send({ email: 'stale-invitee@example.com', role: 'MEMBER' })
+
+        expect(res.status).toBe(403)
+        expect((res.body as { error: { code: string } }).error.code).toBe('auth.insufficient_role')
+        expect(sentEmails.some((mail) => mail.to === 'stale-invitee@example.com')).toBe(false)
+      })
+
+      it('is refused on POST /invitations/revoke and removes nothing', async () => {
+        const pending = await request(app.getHttpServer())
+          .post('/invitations')
+          .set('Authorization', `Bearer ${adminAccessToken}`)
+          .send({ email: 'stale-other@example.com', role: 'MEMBER' })
+        expect(pending.status).toBe(204)
+        const token = await readInvitationToken(sentEmails, 'stale-other@example.com')
+
+        const res = await request(app.getHttpServer())
+          .post('/invitations/revoke')
+          .set('Authorization', `Bearer ${staleToken}`)
+          .send({ email: 'stale-other@example.com' })
+
+        expect(res.status).toBe(403)
+        expect((res.body as { error: { code: string } }).error.code).toBe('auth.insufficient_role')
+        const accept = await request(app.getHttpServer())
+          .post('/invitations/accept')
+          .send({ token, name: 'Stale Other', password: 'StrongPass123!-xyz' })
+        expect(accept.status).toBe(201)
+      })
     })
   })
 })

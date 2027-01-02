@@ -24,7 +24,6 @@ import { publishInvitation } from '../redis/publish-invitation.script'
 import type { InvitationPublication } from '../redis/publish-invitation.script'
 import { releaseIndex } from '../redis/release-index.script'
 import { withdrawInvitation } from '../redis/withdraw-invitation.script'
-import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { assertTenantUsable } from '../utils/assert-tenant-usable'
 import { AuthHooksRef } from '../utils/auth-hooks-ref'
 import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
@@ -38,6 +37,7 @@ import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { checked, pinned, PinnedAll, started } from '../utils/settle'
 import { AuthEventsRecorder } from './auth-events.recorder'
+import { assertMayInvite, holdsRequiredRole, inGoodStanding } from './invitation-authority'
 import { isStoredInvitation, type StoredInvitation } from './invitation-record'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
@@ -134,8 +134,10 @@ export class InvitationService {
    *
    * Authorization sequence:
    * 1. Validates that `role` exists in `roles.hierarchy`.
-   * 2. Fetches the inviter and verifies that `inviter.role >= role` via `hasRole()`.
-   * 3. Generates a 32-byte (64 hex char) secure token, stores `inv:{sha256(token)}`
+   * 2. Fetches the inviter; they must belong to the tenant, be in good standing, and meet
+   *    `invitations.requiredRole` when it is set, judged by the role the account holds now.
+   * 3. Verifies that `inviter.role >= role` via `hasRole()`.
+   * 4. Generates a 32-byte (64 hex char) secure token, stores `inv:{sha256(token)}`
    *    in Redis with the configured TTL, and emails the raw token to the invitee.
    *    The raw token is passed as `inviteToken` in `InviteData` — the `IEmailProvider`
    *    implementation is responsible for constructing the full accept URL.
@@ -146,8 +148,9 @@ export class InvitationService {
    * @param tenantId - Tenant the invitee will join.
    * @param tenantName - Optional display name for the tenant in the invitation email.
    *   Falls back to `tenantId` when not provided.
-   * @throws `ForbiddenException` with `INSUFFICIENT_ROLE` when the role is unknown
-   *   or the inviter lacks authority to issue the requested role.
+   * @throws `AuthException` with `INSUFFICIENT_ROLE` when the role is unknown, or the inviter is
+   *   outside the tenant, not in good standing, below `invitations.requiredRole`, or lacks
+   *   authority to issue the requested role.
    * @throws `AuthException` with `TOKEN_INVALID` when the inviter user is not found.
    */
   async invite(
@@ -174,20 +177,7 @@ export class InvitationService {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
 
-    // The inviter must belong to the tenant they are inviting into. Without this the only
-    // authorization is the role-hierarchy check below, which says nothing about *where* the
-    // role is held: an ADMIN of tenant A could mint an invitation that provisions an ADMIN
-    // account inside tenant B. The shipped controller sources `tenantId` from the caller's own
-    // claims, which hides it — but this is a library whose service layer consumers call
-    // directly, and the authorization contract belongs here rather than in one caller.
-    if (inviter.tenantId !== tenantId) {
-      throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
-    }
-
-    // The inviter must hold a role >= the role being invited.
-    if (!hasRole(inviter.role, role, hierarchy)) {
-      throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
-    }
+    assertMayInvite(this.options, inviter, role, tenantId)
 
     // Generate a cryptographically secure single-use token (64 hex chars).
     const rawToken = generateSecureToken(32)
@@ -251,25 +241,6 @@ export class InvitationService {
       throw redactedChannelError(err)
     }
     logEvent(this.logger, 'AUTH_INVITATION_CREATED', { tenantId, actorUserId: inviterUserId })
-  }
-
-  /**
-   * Whether an account's status still permits it to act.
-   *
-   * Routed through `assertNotBlocked` rather than an inline status test: one definition of
-   * "blocked", and an inline version would have to re-implement its case-insensitive
-   * comparison — a second implementation is a second thing to drift.
-   *
-   * @param user - The account to judge.
-   * @returns `true` when the status is not one of the configured blocked ones.
-   */
-  private inGoodStanding(user: { status: string; deletionScheduledAt?: Date | null }): boolean {
-    try {
-      assertAccountUsable(user, this.options.blockedStatuses)
-      return true
-    } catch {
-      return false
-    }
   }
 
   /**
@@ -387,8 +358,8 @@ export class InvitationService {
    * expects an administrative path to invalidate a credential that should no longer work.
    *
    * The revoker is held to the same bar as the issuer: they must belong to the tenant, be in
-   * good standing, and out-rank the role the invitation grants. Anything looser would let a
-   * member cancel an admin's invitations.
+   * good standing, meet `invitations.requiredRole` when it is set, and out-rank the role the
+   * invitation grants. Anything looser would let a member cancel an admin's invitations.
    *
    * Idempotent: revoking an invitation that never existed, already expired, or was already
    * accepted is not an error — the end state the caller asked for is the end state they get,
@@ -400,7 +371,8 @@ export class InvitationService {
    * @param tenantId - The tenant the invitation was issued for.
    * @returns `true` when a pending invitation was removed, `false` when none was.
    * @throws {@link AuthException} `TOKEN_INVALID` when the revoker no longer exists,
-   *   `INSUFFICIENT_ROLE` when they are outside the tenant or not in good standing, or
+   *   `INSUFFICIENT_ROLE` when they are outside the tenant, not in good standing or below
+   *   `invitations.requiredRole`, or
    *   `TOO_MANY_REQUESTS` when the invitation changed during each attempt to remove it.
    */
   async revokeInvitation(revokerUserId: string, email: string, tenantId: string): Promise<boolean> {
@@ -413,11 +385,11 @@ export class InvitationService {
     if (revoker.tenantId !== tenantId) {
       throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
     }
-    // Standing is a fact about the CALLER, so refusing out loud describes nobody else — and it
-    // is settled before any lookup, so a suspended account cannot use this door to ask
-    // questions at all. The rank comparison below is the opposite kind of check, and is
-    // answered the opposite way.
-    if (!this.inGoodStanding(revoker)) {
+    // Standing and the required role are facts about the CALLER, so refusing out loud describes
+    // nobody else — and they are settled before any lookup, so a suspended account, or one below
+    // `invitations.requiredRole`, cannot use this door to ask questions at all. The rank
+    // comparison below is the opposite kind of check, and is answered the opposite way.
+    if (!inGoodStanding(this.options, revoker) || !holdsRequiredRole(this.options, revoker.role)) {
       throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
     }
 
@@ -582,8 +554,9 @@ export class InvitationService {
     // other still refusing, and no test could tell either apart from its twin.
     const stillAuthorised =
       inviter !== null &&
-      this.inGoodStanding(inviter) &&
+      inGoodStanding(this.options, inviter) &&
       inviter.tenantId === invitation.tenantId &&
+      holdsRequiredRole(this.options, inviter.role) &&
       hasRole(inviter.role, invitation.role, this.options.roles.hierarchy)
 
     if (!stillAuthorised) {
