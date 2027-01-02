@@ -21,8 +21,8 @@ jobs:
       matrix:
         include:
           - { name: s33-flag-h8192, shard: 33, concurrency: 2, sequencer: 'no', heap: 8192 }
-          - { name: s49-flag-h8192, shard: 49, concurrency: 2, sequencer: 'no', heap: 8192 }
-          - { name: s49-flag-h6144, shard: 49, concurrency: 2, sequencer: 'no', heap: 6144 }
+          - { name: s46-flag-h8192, shard: 46, concurrency: 2, sequencer: 'no', heap: 8192 }
+          - { name: s46-flag-h6144, shard: 46, concurrency: 2, sequencer: 'no', heap: 6144 }
           - { name: s1-flag-h8192, shard: 1, concurrency: 2, sequencer: 'no', heap: 8192 }
     steps:
       - name: Note when the job started
