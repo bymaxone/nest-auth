@@ -141,12 +141,17 @@ Create the file **`stryker.config.json`** at the repo root. Use exactly this con
   // --- Test runner ---
   "testRunner": "jest",
   // Nest 12 ships ES modules only, and Jest loads them only with this Node flag.
-  // The heap limit: with Node's default, the first sharded full run on NestJS 12 restarted its test
-  // runners on out-of-memory, most often on `src/server/utils/builtin-baseline.ts`, whose mutants
-  // are mostly static and run against many tests.
-  "testRunnerNodeArgs": ["--experimental-vm-modules", "--max-old-space-size=6144"],
-  // In that run, the dry run of some shards passed the 5-minute default and timed out.
-  "dryRunTimeoutMinutes": 15,
+  // The heap limit of one test runner. Jest keeps every finished spec's module graph alive for most
+  // of a run, so a runner's live heap grows with the number of specs it executes: the dry run of the
+  // heaviest shard runs about 740 specs in one runner and reaches about 5.8 GiB live, and a mutant
+  // run of `src/server/utils/builtin-baseline.ts` reaches the same size. The limit has to stay
+  // above that with room for the collector; at a lower limit the runner restarts on out-of-memory.
+  // Two runners fit the 16 GB hosted runner only because neither reaches this limit in practice, so
+  // raise it together with a shard or concurrency decision.
+  "testRunnerNodeArgs": ["--experimental-vm-modules", "--max-old-space-size=8192"],
+  // The dry run of the heaviest shard runs about 18,000 tests in one runner and takes about 10
+  // minutes on the hosted runner, twice the 5-minute default. The limit has to leave room for it.
+  "dryRunTimeoutMinutes": 30,
   "coverageAnalysis": "perTest",
   // `jest.stryker.config.ts`, NOT `jest.config.ts`. Stryker loads it through native ESM
   // `import()` in a child process, so its own relative imports must carry an explicit extension

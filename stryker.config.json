@@ -3,8 +3,8 @@
   "packageManager": "pnpm",
   "plugins": ["@stryker-mutator/jest-runner", "@stryker-mutator/typescript-checker"],
   "testRunner": "jest",
-  "testRunnerNodeArgs": ["--experimental-vm-modules", "--max-old-space-size=6144"],
-  "dryRunTimeoutMinutes": 15,
+  "testRunnerNodeArgs": ["--experimental-vm-modules", "--max-old-space-size=8192"],
+  "dryRunTimeoutMinutes": 30,
   "coverageAnalysis": "perTest",
   "jest": {
     "projectType": "custom",
