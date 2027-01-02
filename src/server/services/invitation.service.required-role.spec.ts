@@ -1,3 +1,12 @@
+/**
+ * @fileoverview `InvitationService` holds an invitation to `invitations.requiredRole` by judging the account
+ * as the repository holds it when the call is made. Redeeming refuses an inviter below the role; creating and
+ * revoking refuse a caller below it before they touch the store or send mail. Creating also refuses an inviter
+ * out of good standing, with or without the option; with the option unset no role is judged.
+ *
+ * @layer Test
+ */
+
 import { Test } from '@nestjs/testing'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
