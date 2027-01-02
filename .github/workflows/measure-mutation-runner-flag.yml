@@ -1,0 +1,153 @@
+# TEMPORARY measurement, never merged. It runs five slices of the cold mutation run on hosted
+# runners, with `--no-compilation-cache` added to the test runner's Node flags, to compare against
+# the wall times of run 53232784959. Push-triggered on its own branch only; reads the repository, no secrets.
+name: Measure mutation runner flag
+
+on:
+  push:
+    branches: [measure/mutation-runner-flag]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 359
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: s42-flag-c2, shard: 42, concurrency: 2, sequencer: 'no' }
+          - { name: s42-flag-c3, shard: 42, concurrency: 3, sequencer: 'no' }
+          - { name: s42-flag-seq-c2, shard: 42, concurrency: 2, sequencer: 'yes' }
+          - { name: s2-flag-c2, shard: 2, concurrency: 2, sequencer: 'no' }
+          - { name: s33-flag-c2, shard: 33, concurrency: 2, sequencer: 'no' }
+    steps:
+      - name: Note when the job started
+        run: echo "MUTATION_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      # The commit the plan was made for. The full history carries this branch's commit too, which holds
+      # the plan and the scripts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 075fbfbcaf2f5a3dcc1430103f4dea9d447a450c
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the plan and the scripts from this branch's commit
+        env:
+          BRANCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/measure"
+          for f in plan.json seq.cjs summarize.mjs; do
+            git show "$BRANCH_SHA:.github/measure/$f" > "$RUNNER_TEMP/measure/$f"
+          done
+
+      - name: Fetch the shard tooling from the reusable workflow's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLING_SHA: 569b34aa9bf1de0ae1303fdf9f47588dfc5a5b6b
+        run: |
+          set -euo pipefail
+          tooling="$RUNNER_TEMP/mutation-tooling"
+          archive="$RUNNER_TEMP/mutation-tooling.tar.gz"
+          mkdir -p "$tooling"
+          status=$(curl --silent --show-error --location --output "$archive" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/bymaxone/.github/tarball/$TOOLING_SHA")
+          [ "$status" = 200 ] || { echo "::error::tooling answered HTTP $status"; exit 1; }
+          top=$(tar -tzf "$archive" | sed -n 1p)
+          tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
+          echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
+
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: '26'
+
+      - name: Print the runtime
+        run: echo "runtime node=$(node -v) icu=$(node -p process.versions.icu)"
+
+      - name: Raise the runner's swap
+        run: bash "$MUTATION_TOOLS/swap.sh" || echo "::warning::the swap step failed; the shard runs without it."
+
+      - name: Write the caller config with the flag
+        env:
+          SEQUENCER: ${{ matrix.sequencer }}
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/measure/seq.cjs" seq.cjs
+          node -e '
+            const fs = require("node:fs")
+            const config = JSON.parse(fs.readFileSync("stryker.config.json", "utf8"))
+            config.testRunnerNodeArgs = [...config.testRunnerNodeArgs, "--no-compilation-cache"]
+            if (process.env.SEQUENCER === "yes") {
+              fs.writeFileSync(
+                "jest.stryker.seq.config.ts",
+                "import base from \"./jest.stryker.config.ts\"\nexport default { ...base, testSequencer: \"" + process.cwd() + "/seq.cjs\" }\n"
+              )
+              config.jest.configFile = "jest.stryker.seq.config.ts"
+            }
+            fs.writeFileSync("stryker.measure.json", JSON.stringify(config, null, 2))
+          '
+          echo "testRunnerNodeArgs: $(node -p 'JSON.stringify(require("./stryker.measure.json").testRunnerNodeArgs)')"
+
+      - name: Run this slice cold
+        env:
+          SHARD: ${{ matrix.shard }}
+          CONCURRENCY: ${{ matrix.concurrency }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          tools="$MUTATION_TOOLS"
+          mkdir -p reports/mutation
+          node "$tools/shard-config.mjs" --config stryker.measure.json --plan "$RUNNER_TEMP/measure/plan.json" \
+            --index "$SHARD" --concurrency "$CONCURRENCY" --partial-reporter "$tools/partial-reporter.cjs" --out ".stryker-shard-$SHARD.json"
+
+          sample() {
+            while :; do
+              bash "$tools/sample.sh"
+              sleep 15
+            done
+          }
+          sample > "reports/shard-$SHARD.resources" &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+
+          preload="$RUNNER_TEMP/no-json-stringify-fast-path.cjs"
+          printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
+          export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
+
+          TIMEFORMAT='wall=%R user=%U sys=%S'
+          status=0
+          { time node "$tools/run-shard.mjs" --shard "$SHARD" --started "$MUTATION_JOB_STARTED" --timeout-minutes 359 \
+              --log "reports/shard-$SHARD.log" --partial "reports/shard-$SHARD.partial.ndjson" \
+              --report "reports/stryker-shard-$SHARD.json" --marker "reports/shard-incomplete-$SHARD.json" \
+              -- pnpm exec stryker run ".stryker-shard-$SHARD.json" 2>&1; } 2> "reports/shard-$SHARD.timing" || status=$?
+          cat "reports/shard-$SHARD.timing"
+          exit "$status"
+
+      - name: Summarise
+        if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/measure/summarize.mjs" "$NAME" "$SHARD" reports | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: measure-${{ matrix.name }}
+          path: |
+            reports/mutation/shard-${{ matrix.shard }}.json
+            reports/measure-${{ matrix.name }}.json
+            reports/shard-${{ matrix.shard }}.log
+            reports/shard-${{ matrix.shard }}.timing
+            reports/shard-${{ matrix.shard }}.resources
+            reports/shard-incomplete-${{ matrix.shard }}.json
+          if-no-files-found: warn

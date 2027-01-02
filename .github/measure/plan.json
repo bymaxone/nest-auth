@@ -1,0 +1,1308 @@
+{
+  "source": "duration",
+  "total": 311731673,
+  "files": 672,
+  "splits": {
+    "src/server/config/resolved-options.ts": {
+      "mutants": 615,
+      "lines": 1155,
+      "ranges": [
+        {
+          "start": 1,
+          "end": 579
+        },
+        {
+          "start": 580,
+          "end": 883
+        },
+        {
+          "start": 884,
+          "end": 1155
+        }
+      ]
+    },
+    "src/server/errors/auth-error-codes.ts": {
+      "mutants": 71,
+      "lines": 612,
+      "ranges": [
+        {
+          "start": 1,
+          "end": 527
+        },
+        {
+          "start": 528,
+          "end": 612
+        }
+      ]
+    },
+    "src/server/utils/builtin-baseline.ts": {
+      "mutants": 201,
+      "lines": 569,
+      "ranges": [
+        {
+          "start": 1,
+          "end": 405
+        },
+        {
+          "start": 406,
+          "end": 452
+        },
+        {
+          "start": 453,
+          "end": 489
+        },
+        {
+          "start": 490,
+          "end": 523
+        },
+        {
+          "start": 524,
+          "end": 569
+        }
+      ]
+    },
+    "src/server/utils/object-prototype-guard.ts": {
+      "mutants": 237,
+      "lines": 278,
+      "ranges": [
+        {
+          "start": 1,
+          "end": 89
+        },
+        {
+          "start": 90,
+          "end": 113
+        },
+        {
+          "start": 114,
+          "end": 133
+        },
+        {
+          "start": 134,
+          "end": 164
+        },
+        {
+          "start": 165,
+          "end": 232
+        },
+        {
+          "start": 233,
+          "end": 278
+        }
+      ]
+    },
+    "src/server/utils/settle.ts": {
+      "mutants": 148,
+      "lines": 408,
+      "ranges": [
+        {
+          "start": 1,
+          "end": 154
+        },
+        {
+          "start": 155,
+          "end": 310
+        },
+        {
+          "start": 311,
+          "end": 408
+        }
+      ]
+    }
+  },
+  "shards": [
+    {
+      "index": 1,
+      "weight": 13710113,
+      "files": [],
+      "ranges": [
+        {
+          "file": "src/server/errors/auth-error-codes.ts",
+          "start": 528,
+          "end": 612
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "weight": 6128411,
+      "files": [],
+      "ranges": [
+        {
+          "file": "src/server/utils/object-prototype-guard.ts",
+          "start": 1,
+          "end": 89
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "weight": 5540417,
+      "files": [],
+      "ranges": [
+        {
+          "file": "src/server/utils/builtin-baseline.ts",
+          "start": 524,
+          "end": 569
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "weight": 5313674,
+      "files": [],
+      "ranges": [
+        {
+          "file": "src/server/utils/settle.ts",
+          "start": 1,
+          "end": 154
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "weight": 5237006,
+      "files": [],
+      "ranges": [
+        {
+          "file": "src/server/utils/object-prototype-guard.ts",
+          "start": 165,
+          "end": 232
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "weight": 5162662,
+      "files": [],
+      "ranges": [
+        {
+          "file": "src/server/utils/builtin-baseline.ts",
+          "start": 1,
+          "end": 405
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "weight": 5162662,
+      "files": [],
+      "ranges": [
+        {
+          "file": "src/server/utils/builtin-baseline.ts",
+          "start": 406,
+          "end": 452
+        }
+      ]
+    },
+    {
+      "index": 8,
+      "weight": 5036743,
+      "files": [],
+      "ranges": [
+        {
+          "file": "src/server/utils/builtin-baseline.ts",
+          "start": 490,
+          "end": 523
+        }
+      ]
+    },
+    {
+      "index": 9,
+      "weight": 5007510,
+      "files": [
+        "src/server/capabilities/capability-contract.ts",
+        "src/server/utils/host-read.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 10,
+      "weight": 5009974,
+      "files": [
+        "src/react/usePlatformAuth.ts",
+        "src/react/useWorkspaces.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/utils/settle.ts",
+          "start": 155,
+          "end": 310
+        }
+      ]
+    },
+    {
+      "index": 11,
+      "weight": 5001564,
+      "files": [
+        "src/server/services/code-delivery.service.ts",
+        "src/server/utils/detached-send.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/utils/object-prototype-guard.ts",
+          "start": 114,
+          "end": 133
+        }
+      ]
+    },
+    {
+      "index": 12,
+      "weight": 5010729,
+      "files": [
+        "src/server/config/numeric-options.ts",
+        "src/server/decorators/current-workspace.decorator.ts",
+        "src/server/redis/count-in-window-script.ts",
+        "src/shared/types/auth-error.types.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 13,
+      "weight": 5011409,
+      "files": [
+        "src/nextjs/helpers/isBackgroundRequest.ts",
+        "src/server/config/workspace-options.ts",
+        "src/server/controllers/account-deletion.controller.ts",
+        "src/server/decorators/roles.decorator.ts",
+        "src/server/services/invitation-record.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 14,
+      "weight": 5011198,
+      "files": [
+        "src/server/guards/platform-roles.guard.ts",
+        "src/server/observability/providers.ts",
+        "src/server/redis/stored-namespace.ts",
+        "src/testing/workspace-conformance.types.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/utils/settle.ts",
+          "start": 311,
+          "end": 408
+        }
+      ]
+    },
+    {
+      "index": 15,
+      "weight": 5010556,
+      "files": [
+        "src/server/config/enum-boolean-options.ts",
+        "src/server/guards/optional-auth.guard.ts",
+        "src/server/services/workspace-caller.service.ts",
+        "src/server/utils/resolve-tenant-id.ts",
+        "src/server/utils/roles.util.ts",
+        "src/testing/user-deletion-conformance.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 16,
+      "weight": 5010121,
+      "files": [
+        "src/server/controllers/invitation.controller.ts",
+        "src/server/controllers/platform-mfa.controller.ts",
+        "src/server/guards/mfa-required.guard.ts",
+        "src/shared/types/workspace.types.ts",
+        "src/testing/user-deletion-race-cases.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/utils/builtin-baseline.ts",
+          "start": 453,
+          "end": 489
+        }
+      ]
+    },
+    {
+      "index": 17,
+      "weight": 5005161,
+      "files": [
+        "src/server/constants/email-change-keys.ts",
+        "src/server/decorators/current-api-key.decorator.ts",
+        "src/server/interfaces/openapi-options.interface.ts",
+        "src/server/services/password-set.service.ts",
+        "src/server/utils/login-failure.ts",
+        "src/server/utils/unpaired-surrogate.ts",
+        "src/shared/types/tenant.types.ts",
+        "src/testing/user-deletion-conformance.types.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/utils/object-prototype-guard.ts",
+          "start": 134,
+          "end": 164
+        }
+      ]
+    },
+    {
+      "index": 18,
+      "weight": 5007607,
+      "files": [
+        "src/server/config/feature-providers.ts",
+        "src/server/controllers/platform-auth.controller.ts",
+        "src/server/dto/resend-verification.dto.ts",
+        "src/server/interfaces/tenant-resolver-request.interface.ts",
+        "src/server/utils/allowed-host.ts",
+        "src/server/utils/read-epoch-then-load.ts",
+        "src/server/utils/tenant-scoped.ts",
+        "src/testing/auth-event-count-reason-cases.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/utils/object-prototype-guard.ts",
+          "start": 233,
+          "end": 278
+        }
+      ]
+    },
+    {
+      "index": 19,
+      "weight": 5013433,
+      "files": [
+        "src/react/useAuth.ts",
+        "src/react/useRevalidationRequest.ts",
+        "src/server/dto/rename-workspace.dto.ts",
+        "src/server/interfaces/rate-limit-options.interface.ts",
+        "src/server/services/tenant-registry-cache.ts",
+        "src/shared/utils/fill-route.ts",
+        "src/testing/auth-event-conformance.types.ts",
+        "src/testing/workspace-directory-conformance.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/config/resolved-options.ts",
+          "start": 580,
+          "end": 883
+        }
+      ]
+    },
+    {
+      "index": 20,
+      "weight": 5009071,
+      "files": [
+        "src/admin/tenant-admin-write-input.ts",
+        "src/react/WorkspaceProvider.tsx",
+        "src/server/constants/workspace-invitation-limits.ts",
+        "src/server/decorators/auth-rate-limit.decorator.ts",
+        "src/server/dto/resend-otp.dto.ts",
+        "src/server/interfaces/tenant-registry.interface.ts",
+        "src/server/redis/revocation-scripts.ts",
+        "src/server/services/workspace-denied-events.service.ts",
+        "src/server/utils/session-records.ts",
+        "src/testing/auth-event-count-ip-cases.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/config/resolved-options.ts",
+          "start": 1,
+          "end": 579
+        }
+      ]
+    },
+    {
+      "index": 21,
+      "weight": 5005462,
+      "files": [
+        "src/admin/platform-admin.service.ts",
+        "src/rate-limit/bymax-auth-rate-limit.module.ts",
+        "src/server/config/tenants-options.ts",
+        "src/server/dto/oauth-id-token-nonce.dto.ts",
+        "src/server/interfaces/membership-repository.interface.ts",
+        "src/server/oauth/plugin-deadline.ts",
+        "src/server/observability/auth-metrics-tally.ts",
+        "src/server/openapi/operation-errors.ts",
+        "src/server/openapi/request-schema-dtos.ts",
+        "src/server/services/account-deletion-resolutions.ts",
+        "src/shared/types/code-delivery.types.ts",
+        "src/testing/user-deletion-begin-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 22,
+      "weight": 5008705,
+      "files": [
+        "src/admin/tenant-admin-port.ts",
+        "src/server/constants/pending-deletion.ts",
+        "src/server/decorators/skip-mfa.decorator.ts",
+        "src/server/dto/preview-workspace-invitation.dto.ts",
+        "src/server/interfaces/platform-options.interface.ts",
+        "src/server/oauth/oauth-invitation.ts",
+        "src/server/providers/no-op-email.provider.ts",
+        "src/server/rate-limit/auth-rate-limit-decision.ts",
+        "src/server/services/revoke-all-sessions-params.ts",
+        "src/testing/auth-event-append-cases.ts",
+        "src/testing/user-directory-conformance.types.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/config/resolved-options.ts",
+          "start": 884,
+          "end": 1155
+        }
+      ]
+    },
+    {
+      "index": 23,
+      "weight": 5007947,
+      "files": [
+        "src/admin/tenant-admin-rows.ts",
+        "src/server/config/unset-options.ts",
+        "src/server/constants/reserved-tenant-labels.ts",
+        "src/server/controllers/mfa.controller.ts",
+        "src/server/decorators/workspace-permission.decorator.ts",
+        "src/server/dto/refresh-token-body.dto.ts",
+        "src/server/interfaces/platform-password-preparer.interface.ts",
+        "src/server/openapi/document-security.ts",
+        "src/server/services/email-change-pending.ts",
+        "src/server/services/tenant-deletion-due.ts",
+        "src/server/utils/workspace-name.ts",
+        "src/testing/auth-event-case-kit.ts",
+        "src/testing/user-directory-spelling-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 24,
+      "weight": 5005723,
+      "files": [
+        "src/admin/pending-code-drop.ts",
+        "src/admin/platform-admin-options.ts",
+        "src/server/config/path-only.ts",
+        "src/server/dto/my-workspaces-query.dto.ts",
+        "src/server/guards/self-or-admin.guard.ts",
+        "src/server/interfaces/feature-options.interface.ts",
+        "src/server/oauth/oauth.module.ts",
+        "src/server/redis/redis-readiness.service.ts",
+        "src/server/redis/settle-lockout.script.ts",
+        "src/server/services/brute-force.service.ts",
+        "src/server/utils/code-points.ts",
+        "src/server/utils/host-scope.ts",
+        "src/shared/types/auth-user.types.ts",
+        "src/testing/tenant-registry-state-helpers.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 25,
+      "weight": 5001523,
+      "files": [
+        "src/admin/platform-admin.types.ts",
+        "src/client/createMfaClient.ts",
+        "src/server/constants/http-origin-protocols.ts",
+        "src/server/dto/oauth-id-token.dto.ts",
+        "src/server/filters/ws-auth-exception.filter.ts",
+        "src/server/interfaces/oauth-options.interface.ts",
+        "src/server/providers/default-auth-email.messages.ts",
+        "src/server/services/account-deletion-support.ts",
+        "src/server/services/api-key-last-used.service.ts",
+        "src/server/utils/account-removal.ts",
+        "src/server/utils/workspace-cursor.ts",
+        "src/shared/types/jwt-payload.types.ts",
+        "src/testing/user-deletion-cancel-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 26,
+      "weight": 5010607,
+      "files": [
+        "src/admin/abortable.ts",
+        "src/admin/tenant-admin-write-support.ts",
+        "src/nextjs/internal/constants.ts",
+        "src/server/constants/token-epoch.ts",
+        "src/server/constants/workspace-roles.ts",
+        "src/server/decorators/current-user.decorator.ts",
+        "src/server/dto/reset-password.dto.ts",
+        "src/server/interfaces/tenants-options.interface.ts",
+        "src/server/oauth/oauth-state.ts",
+        "src/server/redis/integer-reply.ts",
+        "src/server/services/api-key.service.ts",
+        "src/server/utils/announce-login.ts",
+        "src/server/utils/announce-logout.ts",
+        "src/testing/auth-event-filter-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 27,
+      "weight": 5008405,
+      "files": [
+        "src/client/refreshLock.ts",
+        "src/react/usePendingEmailChange.ts",
+        "src/server/constants/user-subject.ts",
+        "src/server/controllers/workspace-invitation.controller.ts",
+        "src/server/decorators/service-key.decorator.ts",
+        "src/server/dto/cancel-account-deletion.dto.ts",
+        "src/server/interceptors/platform-cookie-delivery.interceptor.ts",
+        "src/server/interceptors/request-deadline.interceptor.ts",
+        "src/server/oauth/central-callback.guard.ts",
+        "src/server/openapi/derive-request-schemas.ts",
+        "src/server/utils/record-account-event.ts",
+        "src/server/utils/workspace-access-decision.ts",
+        "src/testing/in-memory-workspace-store.ts",
+        "src/testing/platform-user-conformance.types.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 28,
+      "weight": 5008222,
+      "files": [
+        "src/admin/auth-admin.service.ts",
+        "src/admin/tenant-admin-input.ts",
+        "src/server/constants/oauth-state-cookie.ts",
+        "src/server/constants/user-keys.ts",
+        "src/server/decorators/authenticated.decorator.ts",
+        "src/server/dto/platform-login.dto.ts",
+        "src/server/interfaces/password-breach-checker.interface.ts",
+        "src/server/openapi/auth-openapi-fragment.ts",
+        "src/server/providers/hibp-breach-checker.provider.ts",
+        "src/server/services/platform-cookies.ts",
+        "src/server/services/profile.service.ts",
+        "src/server/utils/resend-cooldown.ts",
+        "src/shared/utils/tenant-conflict.ts",
+        "src/testing/user-deletion-schedule-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 29,
+      "weight": 5001493,
+      "files": [
+        "src/admin/platform-user-writes.ts",
+        "src/server/config/invitation-options.ts",
+        "src/server/config/text-options.ts",
+        "src/server/constants/logout-pending.ts",
+        "src/server/constants/mfa-temp-cookie.ts",
+        "src/server/controllers/workspace-audit.controller.ts",
+        "src/server/dto/oauth-initiate-query.dto.ts",
+        "src/server/interfaces/oauth-provider.interface.ts",
+        "src/server/providers/default-auth-email.provider.ts",
+        "src/server/services/api-key-clock.ts",
+        "src/server/services/email-change-record.ts",
+        "src/server/services/workspace-invitation.store.ts",
+        "src/shared/types/pending-email-change.types.ts",
+        "src/testing/user-deletion-case-kit.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 30,
+      "weight": 5001523,
+      "files": [
+        "src/admin/platform-admin-support.ts",
+        "src/server/config/option-values.ts",
+        "src/server/config/tenant-binding-options.ts",
+        "src/server/constants/workspace-invitation-keys.ts",
+        "src/server/dto/oauth-handoff-query.dto.ts",
+        "src/server/interfaces/jwt-payload.interface.ts",
+        "src/server/openapi/request-schema-mounts.ts",
+        "src/server/redis/publish-invitation.script.ts",
+        "src/server/services/account-deletion-cancel.service.ts",
+        "src/server/utils/end-reused-family.ts",
+        "src/server/utils/mask-address.ts",
+        "src/server/utils/reset-context.ts",
+        "src/shared/types/client-views.types.ts",
+        "src/testing/tenant-registry-write-helpers.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 31,
+      "weight": 5008553,
+      "files": [
+        "src/admin/auth-events-admin-masked.ts",
+        "src/admin/protected-role.ts",
+        "src/client/createSessionsClient.ts",
+        "src/client/joinOnBase.ts",
+        "src/server/dto/accept-workspace-invitation.dto.ts",
+        "src/server/interceptors/no-referrer.interceptor.ts",
+        "src/server/interceptors/retry-after.interceptor.ts",
+        "src/server/module-providers.ts",
+        "src/server/oauth/google/google-oauth.plugin.ts",
+        "src/server/providers/common-password-checker.provider.ts",
+        "src/server/services/mfa-management.service.ts",
+        "src/server/utils/mfa-safe-user.ts",
+        "src/server/utils/platform-password-preparer.ts",
+        "src/server/utils/session-access.ts",
+        "src/testing/platform-user-conformance.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 32,
+      "weight": 5010332,
+      "files": [
+        "src/admin/account-session-actions.ts",
+        "src/admin/platform-admin-credentials.ts",
+        "src/client/createAuthClient.ts",
+        "src/client/createAuthFetch.ts",
+        "src/client/platformSkipSuffixes.ts",
+        "src/nextjs/helpers/buildSilentRefreshUrl.ts",
+        "src/server/config/oauth-redirect-options.ts",
+        "src/server/crypto/aes-gcm.ts",
+        "src/server/decorators/allow-pending-workspace.decorator.ts",
+        "src/server/dto/mfa-setup.dto.ts",
+        "src/server/interfaces/controller-flags.interface.ts",
+        "src/server/platform-providers.ts",
+        "src/shared/types/auth-config.types.ts",
+        "src/testing/concurrent-cases.ts",
+        "src/testing/tenant-registry-sequence-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 33,
+      "weight": 5008593,
+      "files": [
+        "src/admin/admin-actor.ts",
+        "src/admin/auth-events-admin.service.ts",
+        "src/nextjs/internal/routeClassifier.ts",
+        "src/observability/auth-metrics.ts",
+        "src/server/bymax-auth.constants.ts",
+        "src/server/constants/tenant-email-subjects.ts",
+        "src/server/dto/invite-to-workspace.dto.ts",
+        "src/server/interfaces/auth-event-repository.interface.ts",
+        "src/server/oauth/oauth.constants.ts",
+        "src/server/utils/classify-reset-proof.ts",
+        "src/server/utils/rate-limit-bucket.ts",
+        "src/server/utils/run-detached.ts",
+        "src/server/utils/workspace-views.ts",
+        "src/testing/tenant-registry-list-helpers.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/utils/object-prototype-guard.ts",
+          "start": 90,
+          "end": 113
+        }
+      ]
+    },
+    {
+      "index": 34,
+      "weight": 5010277,
+      "files": [
+        "src/client/capabilitiesCall.ts",
+        "src/client/dashboardCalls.ts",
+        "src/nextjs/helpers/refreshRefusal.ts",
+        "src/server/constants/session-id.ts",
+        "src/server/dto/confirm-email-change.dto.ts",
+        "src/server/interfaces/acting-member.interface.ts",
+        "src/server/oauth/oauth-error-redirect.ts",
+        "src/server/openapi/success-responses.ts",
+        "src/server/rate-limit/auth-rate-limit-external-limiter.ts",
+        "src/server/utils/identifier-text.ts",
+        "src/server/utils/mask-email.ts",
+        "src/server/utils/refresh-session.ts",
+        "src/server/utils/session-ages.ts",
+        "src/testing/tenant-registry-conformance.ts",
+        "src/testing/workspace-conformance.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 35,
+      "weight": 5010255,
+      "files": [
+        "src/admin/account-actions.ts",
+        "src/admin/bounded-map.ts",
+        "src/client/tokenStore.ts",
+        "src/nextjs/internal/tokenState.ts",
+        "src/observability/auth-health.ts",
+        "src/server/config/account-deletion-options.ts",
+        "src/server/dto/member-route-params.dto.ts",
+        "src/server/interfaces/auth-hooks.interface.ts",
+        "src/server/openapi/auth-openapi-platform.ts",
+        "src/server/redis/session-detail-script.ts",
+        "src/server/services/auth-capabilities.service.ts",
+        "src/server/utils/logout-owner.ts",
+        "src/shared/constants/cookie-defaults.ts",
+        "src/shared/utils/timer-delay.ts",
+        "src/testing/tenant-registry-no-search-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 36,
+      "weight": 5013399,
+      "files": [
+        "src/admin/tenant-admin-status-input.ts",
+        "src/react/useSession.ts",
+        "src/server/constants/request-headers.ts",
+        "src/server/constants/throttle-configs.ts",
+        "src/server/dto/register.dto.ts",
+        "src/server/interfaces/platform-user-repository.interface.ts",
+        "src/server/oauth/oauth-account.ts",
+        "src/server/redis/redis-outage.ts",
+        "src/server/services/tenant-gate.service.ts",
+        "src/server/utils/account-creator.ts",
+        "src/server/utils/request-attachments.ts",
+        "src/server/utils/stamped-epoch.ts",
+        "src/testing/auth-event-conformance.ts",
+        "src/testing/user-directory-conformance.ts",
+        "src/testing/workspace-directory-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 37,
+      "weight": 5001727,
+      "files": [
+        "src/admin/platform-admin-rows.ts",
+        "src/server/config/platform-delivery.ts",
+        "src/server/config/secret-strength.ts",
+        "src/server/dto/oauth-callback-query.dto.ts",
+        "src/server/guards/jwt-auth.guard.ts",
+        "src/server/guards/utils/assert-token-type.ts",
+        "src/server/hooks/no-op-auth.hooks.ts",
+        "src/server/interfaces/invitation-options.interface.ts",
+        "src/server/observability/observe-auth.ts",
+        "src/server/providers/default-auth-email.render.ts",
+        "src/server/redis/tenant-entry.script.ts",
+        "src/server/redis/withdraw-invitation.script.ts",
+        "src/server/utils/evict-sessions.ts",
+        "src/shared/types/capabilities.types.ts",
+        "src/testing/tenant-registry-update-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 38,
+      "weight": 5007611,
+      "files": [
+        "src/admin/account-admin.service.ts",
+        "src/admin/platform-admin-input.ts",
+        "src/server/config/over-defaults.ts",
+        "src/server/dto/mfa-verify.dto.ts",
+        "src/server/guards/trusted-origin.guard.ts",
+        "src/server/guards/user-status.guard.ts",
+        "src/server/interfaces/email-provider.interface.ts",
+        "src/server/redis/refresh-rotation.ts",
+        "src/server/services/auth.service.ts",
+        "src/server/services/otp.service.ts",
+        "src/server/services/reauthentication.service.ts",
+        "src/server/utils/grace-recovery.ts",
+        "src/server/utils/mfa-log-context.ts",
+        "src/server/utils/own-or-class.ts",
+        "src/shared/types/auth-result.types.ts",
+        "src/testing/tenant-registry-state-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 39,
+      "weight": 5010315,
+      "files": [
+        "src/client/tenantProbeCall.ts",
+        "src/nextjs/createClientRefreshHandler.ts",
+        "src/server/dto/change-member-role.dto.ts",
+        "src/server/interfaces/account-deletion-options.interface.ts",
+        "src/server/oauth/oauth-callback-flow.ts",
+        "src/server/redis/release-index.script.ts",
+        "src/server/services/account-status.service.ts",
+        "src/server/services/api-key-scope-audit.service.ts",
+        "src/server/services/mfa-flow-lockout.service.ts",
+        "src/server/services/workspace-audit.service.ts",
+        "src/server/utils/dependency-options.ts",
+        "src/server/utils/mfa-secret-cipher.ts",
+        "src/server/utils/mfa-setup-data.ts",
+        "src/server/utils/registry-tenant-resolver.ts",
+        "src/server/utils/remove-session.ts",
+        "src/testing/platform-user-write-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 40,
+      "weight": 5008645,
+      "files": [
+        "src/admin/account-action-support.ts",
+        "src/admin/account-admin-input.ts",
+        "src/client/refreshOutcome.ts",
+        "src/react/accountKey.ts",
+        "src/server/config/api-key-options.ts",
+        "src/server/controllers/session.controller.ts",
+        "src/server/dto/change-email.dto.ts",
+        "src/server/guards/api-key.guard.ts",
+        "src/server/interfaces/account-deletion-hooks.interface.ts",
+        "src/server/oauth/google/google-redirect-credentials.ts",
+        "src/server/observability/log-event.ts",
+        "src/server/utils/assert-tenant-binding.ts",
+        "src/server/utils/record-sign-in.ts",
+        "src/server/utils/ws-ticket-snapshot.ts",
+        "src/testing/platform-user-read-cases.ts"
+      ],
+      "ranges": [
+        {
+          "file": "src/server/errors/auth-error-codes.ts",
+          "start": 1,
+          "end": 527
+        }
+      ]
+    },
+    {
+      "index": 41,
+      "weight": 5006855,
+      "files": [
+        "src/admin/audit-export-input.ts",
+        "src/admin/tenant-status.actions.ts",
+        "src/client/createPlatformAuthClient.ts",
+        "src/client/storePlane.ts",
+        "src/nextjs/helpers/jwt.ts",
+        "src/nextjs/internal/proxyHandlers.ts",
+        "src/server/bymax-auth.module.ts",
+        "src/server/config/oauth-id-token-options.ts",
+        "src/server/controllers/profile.controller.ts",
+        "src/server/crypto/secure-token.ts",
+        "src/server/decorators/workspace-roles.decorator.ts",
+        "src/server/dto/set-password.dto.ts",
+        "src/server/interfaces/verified-otp.interface.ts",
+        "src/server/utils/has-password.ts",
+        "src/server/utils/retry-after-header.ts",
+        "src/testing/auth-event-scope-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 42,
+      "weight": 5011177,
+      "files": [
+        "src/client/clientTypes.ts",
+        "src/nextjs/createAuthProxy.ts",
+        "src/nextjs/createSilentRefreshHandler.ts",
+        "src/react/useMfa.ts",
+        "src/server/decorators/public.decorator.ts",
+        "src/server/dto/accept-workspace-invitation-signup.dto.ts",
+        "src/server/guards/platform-origin.guard.ts",
+        "src/server/interfaces/ws-ticket.interface.ts",
+        "src/server/oauth/id-token/jwks-client.ts",
+        "src/server/services/account-deletion.service.ts",
+        "src/server/utils/client-address.ts",
+        "src/server/utils/mfa-notify.ts",
+        "src/server/utils/platform-mfa-policy.ts",
+        "src/server/utils/session-revocation.ts",
+        "src/testing/membership-cases.ts",
+        "src/testing/platform-user-case-kit.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 43,
+      "weight": 5010757,
+      "files": [
+        "src/admin/auth-events-admin-counts.ts",
+        "src/admin/workspace-admin-rows.ts",
+        "src/server/account-deletion-wiring.ts",
+        "src/server/crypto/api-key.ts",
+        "src/server/decorators/current-ws-workspace.decorator.ts",
+        "src/server/decorators/platform-cookie-delivery.decorator.ts",
+        "src/server/decorators/throttle.decorator.ts",
+        "src/server/dto/verify-otp.dto.ts",
+        "src/server/guards/ws-workspace.guard.ts",
+        "src/server/interfaces/workspace-invitation.interface.ts",
+        "src/server/services/auth-token-verifier.service.ts",
+        "src/server/services/token-manager.service.ts",
+        "src/server/services/workspace.service.ts",
+        "src/server/utils/log-binding-outage.ts",
+        "src/server/utils/pending-logout.ts",
+        "src/testing/in-memory-platform-user-store.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 44,
+      "weight": 5001517,
+      "files": [
+        "src/admin/audit-export.service.ts",
+        "src/admin/verification-send.ts",
+        "src/server/config/platform-options.ts",
+        "src/server/controllers/tenant-probe.controller.ts",
+        "src/server/dto/transfer-ownership.dto.ts",
+        "src/server/interfaces/workspace-audit-repository.interface.ts",
+        "src/server/oauth/id-token-nonce.ts",
+        "src/server/services/auth-events.recorder.ts",
+        "src/server/services/session-listing.ts",
+        "src/server/utils/is-date-set.ts",
+        "src/server/utils/redact-secrets.ts",
+        "src/server/utils/request-deadline.ts",
+        "src/server/utils/verify-with-rotation.ts",
+        "src/testing/auth-event-window-cases.ts",
+        "src/testing/case-kit.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 45,
+      "weight": 5004461,
+      "files": [
+        "src/admin/account-admin.types.ts",
+        "src/admin/account-removal.ts",
+        "src/admin/admin-audit-runner.ts",
+        "src/admin/tenant-admin.actions.ts",
+        "src/client/createBearerAuthFetch.ts",
+        "src/nextjs/createLogoutHandler.ts",
+        "src/server/controllers/capabilities.controller.ts",
+        "src/server/dto/revoke-invitation.dto.ts",
+        "src/server/guards/invitation-role.guard.ts",
+        "src/server/interfaces/user-directory-repository.interface.ts",
+        "src/server/services/token-delivery.service.ts",
+        "src/server/utils/assert-tenant-usable.ts",
+        "src/server/utils/handshake-request.ts",
+        "src/server/utils/settle-writes.ts",
+        "src/server/utils/workspace-scoped.ts",
+        "src/testing/auth-event-page-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 46,
+      "weight": 5007557,
+      "files": [
+        "src/admin/account-admin-rows.ts",
+        "src/admin/platform-actor-reach.ts",
+        "src/client/createAccountClient.ts",
+        "src/server/config/feature-groups.ts",
+        "src/server/constants/workspace-access-scripts.ts",
+        "src/server/dto/mfa-disable.dto.ts",
+        "src/server/errors/auth-exception.ts",
+        "src/server/interceptors/no-store.interceptor.ts",
+        "src/server/interfaces/auth-result.interface.ts",
+        "src/server/openapi/operation-descriptions.ts",
+        "src/server/redis/create-session-script.ts",
+        "src/server/services/api-key-verifier.service.ts",
+        "src/server/services/membership.service.ts",
+        "src/server/utils/session-detail.ts",
+        "src/shared/constants/tenant-statuses.ts",
+        "src/testing/tenant-registry-read-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 47,
+      "weight": 5010257,
+      "files": [
+        "src/admin/account-security-actions.ts",
+        "src/admin/named-parameter.ts",
+        "src/server/config/default-options.ts",
+        "src/server/dto/mfa-challenge.dto.ts",
+        "src/server/interfaces/auth-module-options.interface.ts",
+        "src/server/observability/observed-outcome.ts",
+        "src/server/openapi/auth-openapi.contributor.ts",
+        "src/server/redis/auth-redis.service.ts",
+        "src/server/services/mfa-challenge.service.ts",
+        "src/server/utils/bounded-all.ts",
+        "src/server/utils/email-locale.ts",
+        "src/server/utils/normalize-email.ts",
+        "src/server/utils/serialize-session.ts",
+        "src/shared/constants/error-codes.ts",
+        "src/testing/api-key-conformance.ts",
+        "src/testing/tenant-registry-race-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 48,
+      "weight": 5010831,
+      "files": [
+        "src/admin/attempt-in-order.ts",
+        "src/admin/tenant-admin.service.ts",
+        "src/server/config/provider-shape.ts",
+        "src/server/constants/reproof-counter.ts",
+        "src/server/constants/workspace-keys.ts",
+        "src/server/controllers/email-change-pending.controller.ts",
+        "src/server/dto/schedule-workspace-deletion.dto.ts",
+        "src/server/dto/workspace-audit-query.dto.ts",
+        "src/server/guards/auth-rate-limit.guard.ts",
+        "src/server/interfaces/user-repository.interface.ts",
+        "src/server/services/workspace-access.service.ts",
+        "src/server/utils/auth-hooks-ref.ts",
+        "src/server/utils/held-credential.ts",
+        "src/server/utils/resolve-request-workspace.ts",
+        "src/testing/auth-event-purge-cases.ts",
+        "src/testing/user-directory-read-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 49,
+      "weight": 5007539,
+      "files": [
+        "src/admin/auth-events-admin-count-rows.ts",
+        "src/admin/workspace-admin-providers.ts",
+        "src/server/constants/recent-auth.ts",
+        "src/server/decorators/allow-mfa-enrollment.decorator.ts",
+        "src/server/dto/no-control-characters.ts",
+        "src/server/dto/verify-email.dto.ts",
+        "src/server/interfaces/workspace-directory.interface.ts",
+        "src/server/observability/auth-health-probe.ts",
+        "src/server/pipes/auth-validation.pipe.ts",
+        "src/server/redis/email-change.script.ts",
+        "src/server/utils/describe-error.ts",
+        "src/server/utils/lockout-verdict.ts",
+        "src/server/utils/log-safe.ts",
+        "src/server/utils/mfa-recovery-codes.ts",
+        "src/shared/constants/routes.ts",
+        "src/testing/in-memory-paging.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 50,
+      "weight": 5007527,
+      "files": [
+        "src/admin/auth-events-admin-cursor.ts",
+        "src/admin/workspace-admin-tokens.ts",
+        "src/nextjs/helpers/routeHandlerUtils.ts",
+        "src/server/config/duration.ts",
+        "src/server/controllers/password-reset.controller.ts",
+        "src/server/decorators/api-key-scopes.decorator.ts",
+        "src/server/decorators/platform-roles.decorator.ts",
+        "src/server/dto/workspace-invitation-email.dto.ts",
+        "src/server/guards/roles.guard.ts",
+        "src/server/interfaces/workspace-job-context.interface.ts",
+        "src/server/oauth/oauth.service.ts",
+        "src/server/openapi/declared-structure.ts",
+        "src/server/services/auth-revocation.service.ts",
+        "src/server/utils/login-gate.ts",
+        "src/testing/in-memory-tenant-registry.ts",
+        "src/testing/user-directory-write-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 51,
+      "weight": 5013064,
+      "files": [
+        "src/admin/account-deletion-actions.ts",
+        "src/admin/platform-admin-actions.ts",
+        "src/client/createInvitationClient.ts",
+        "src/nextjs/helpers/buildRefreshUrl.ts",
+        "src/react/usePlatformSession.ts",
+        "src/react/useSessions.ts",
+        "src/server/config/oauth-central-callback-options.ts",
+        "src/server/controllers/auth.controller.ts",
+        "src/server/dto/mfa-regenerate-recovery-codes.dto.ts",
+        "src/server/interfaces/authenticated-request.interface.ts",
+        "src/server/openapi/operation-error-responses.ts",
+        "src/server/services/password-reset.service.ts",
+        "src/shared/types/account-deletion.types.ts",
+        "src/testing/in-memory-user-directory-store.ts",
+        "src/testing/tenant-registry-search-cases.ts",
+        "src/testing/user-directory-case-kit.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 52,
+      "weight": 5010969,
+      "files": [
+        "src/admin/auth-events-admin-export.ts",
+        "src/admin/workspace-admin.service.ts",
+        "src/client/createWorkspaceClient.ts",
+        "src/nextjs/internal/workspaceHint.ts",
+        "src/server/decorators/request-encoding.decorator.ts",
+        "src/server/dto/workspace-page-query.dto.ts",
+        "src/server/interfaces/workspace-options.interface.ts",
+        "src/server/oauth/oauth-state-store.ts",
+        "src/server/redis/recover-grace-script.ts",
+        "src/server/redis/session-records.ts",
+        "src/server/services/invitation.service.ts",
+        "src/server/services/password.service.ts",
+        "src/server/utils/answer-reset-request.ts",
+        "src/server/utils/normalise-host.ts",
+        "src/server/utils/request-hook-context.ts",
+        "src/testing/in-memory-user-deletion-store.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 53,
+      "weight": 5006793,
+      "files": [
+        "src/admin/admin-options.ts",
+        "src/admin/auth-events-admin-input.ts",
+        "src/admin/bymax-auth-admin.module.ts",
+        "src/admin/mask-address.ts",
+        "src/admin/workspace-admin.types.ts",
+        "src/server/crypto/totp.ts",
+        "src/server/dto/accept-invitation.dto.ts",
+        "src/server/errors/workspace-access-refusal.ts",
+        "src/server/interfaces/workspace-repository.interface.ts",
+        "src/server/oauth/oauth.controller.ts",
+        "src/server/redis/rotate-script.ts",
+        "src/server/services/workspace-events.service.ts",
+        "src/server/utils/password-effects.ts",
+        "src/testing/in-memory-workspace-directory.ts",
+        "src/testing/owner-cases.ts",
+        "src/testing/user-directory-delete-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 54,
+      "weight": 5010232,
+      "files": [
+        "src/admin/actor-reach.ts",
+        "src/admin/auth-events-admin-purge.ts",
+        "src/react/context.ts",
+        "src/react/useAuthStatus.ts",
+        "src/server/capabilities/auth-capability.contributor.ts",
+        "src/server/config/events-options.ts",
+        "src/server/dto/create-workspace.dto.ts",
+        "src/server/filters/auth-exception.filter.ts",
+        "src/server/interfaces/api-key-hooks.interface.ts",
+        "src/server/oauth/id-token/id-token-jwt.ts",
+        "src/server/oauth/oauth-handoff-store.ts",
+        "src/server/profile-wiring.ts",
+        "src/server/utils/verification-events.ts",
+        "src/server/workspace-providers.ts",
+        "src/shared/utils/error-body.ts",
+        "src/testing/tenant-registry-create-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 55,
+      "weight": 5010272,
+      "files": [
+        "src/admin/auth-events-admin-store-read.ts",
+        "src/react/workspaceContext.ts",
+        "src/react/workspaceState.ts",
+        "src/server/config/no-inherited-keys.ts",
+        "src/server/constants/workspace-audit.ts",
+        "src/server/dto/forgot-password.dto.ts",
+        "src/server/guards/workspace.guard.ts",
+        "src/server/interfaces/api-key-repository.interface.ts",
+        "src/server/oauth/id-token/id-token-verifier.ts",
+        "src/server/oauth/oauth-sign-in.ts",
+        "src/server/services/mfa.service.ts",
+        "src/server/services/workspace-member-identity.service.ts",
+        "src/server/utils/verification-resend.ts",
+        "src/server/utils/workspace-job.ts",
+        "src/shared/utils/trim-slashes.ts",
+        "src/testing/tenant-registry-list-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 56,
+      "weight": 5013502,
+      "files": [
+        "src/admin/auth-events-admin-providers.ts",
+        "src/nextjs/helpers/dedupeSetCookieHeaders.ts",
+        "src/nextjs/internal/redirectToPath.ts",
+        "src/nextjs/internal/refreshLockPage.ts",
+        "src/react/PlatformAuthProvider.tsx",
+        "src/server/dto/create-invitation.dto.ts",
+        "src/server/flow-services.ts",
+        "src/server/guards/ws-jwt.guard.ts",
+        "src/server/interfaces/admin-audit.interface.ts",
+        "src/server/oauth/oauth-handoff-record.ts",
+        "src/server/services/workspace-invitation-accept.service.ts",
+        "src/server/utils/assert-not-blocked.ts",
+        "src/server/utils/mint-jti.ts",
+        "src/server/utils/verification-code-sender.ts",
+        "src/server/utils/workspace-invitation-page.ts",
+        "src/testing/tenant-registry-conformance.types.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 57,
+      "weight": 5007544,
+      "files": [
+        "src/admin/auth-events-admin-count-input.ts",
+        "src/admin/workspace-admin-input.ts",
+        "src/client/createIdTokenClient.ts",
+        "src/react/AuthProvider.tsx",
+        "src/server/config/describe-received.ts",
+        "src/server/crypto/captured-crypto.ts",
+        "src/server/dto/update-profile.dto.ts",
+        "src/server/guards/request-encoding.guard.ts",
+        "src/server/interfaces/workspace-audit.interface.ts",
+        "src/server/rate-limit/auth-rate-limit-marker.service.ts",
+        "src/server/services/platform-auth.service.ts",
+        "src/server/services/session.service.ts",
+        "src/server/utils/admin-capabilities.ts",
+        "src/server/utils/declared-workspace-roles.ts",
+        "src/server/utils/is-registry-unavailable.ts",
+        "src/testing/in-memory-auth-event-store.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 58,
+      "weight": 5007694,
+      "files": [
+        "src/client/transientRefresh.ts",
+        "src/nextjs/helpers/workspaceAccess.ts",
+        "src/nextjs/internal/configValidation.ts",
+        "src/nextjs/internal/proxyUtils.ts",
+        "src/server/config/shape-checks.ts",
+        "src/server/controllers/email-change.controller.ts",
+        "src/server/dto/change-password.dto.ts",
+        "src/server/interfaces/account-provisioner.interface.ts",
+        "src/server/oauth/oauth-central.ts",
+        "src/server/rate-limit/auth-rate-limit-identity.ts",
+        "src/server/utils/api-key-owner.ts",
+        "src/server/utils/repository-contracts.ts",
+        "src/server/utils/sanitize-headers.ts",
+        "src/server/utils/workspace-accounts.ts",
+        "src/server/utils/ws-message-workspace.ts",
+        "src/testing/tenant-registry-case-kit.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 59,
+      "weight": 5010372,
+      "files": [
+        "src/admin/auth-events-admin-rows.ts",
+        "src/admin/bounded-race.ts",
+        "src/rate-limit/auth-rate-limit-description.service.ts",
+        "src/react/platformContext.ts",
+        "src/server/constants/auth-events.ts",
+        "src/server/dto/delete-account.dto.ts",
+        "src/server/guards/jwt-platform.guard.ts",
+        "src/server/interfaces/api-key-options.interface.ts",
+        "src/server/oauth/oauth-origin.ts",
+        "src/server/observability/auth-tracing.ts",
+        "src/server/rate-limit/auth-rate-limit-marker.ts",
+        "src/server/services/email-change.service.ts",
+        "src/server/utils/captured-builtins.ts",
+        "src/server/utils/sleep.ts",
+        "src/server/utils/verification-send.ts",
+        "src/testing/tenant-registry-limits-cases.ts"
+      ],
+      "ranges": []
+    },
+    {
+      "index": 60,
+      "weight": 5013415,
+      "files": [
+        "src/admin/auth-events-admin.types.ts",
+        "src/client/createBearerAuthClient.ts",
+        "src/server/capabilities/capability-names.ts",
+        "src/server/controllers/workspace.controller.ts",
+        "src/server/dto/login.dto.ts",
+        "src/server/interfaces/auth-events-options.interface.ts",
+        "src/server/observability/log-events.ts",
+        "src/server/services/mfa-record.service.ts",
+        "src/server/services/workspace-actions.service.ts",
+        "src/server/services/workspace-invitation.service.ts",
+        "src/server/services/ws-ticket.service.ts",
+        "src/server/utils/mfa-plane-tenant.ts",
+        "src/server/utils/pending-code-drop.ts",
+        "src/shared/constants/code-delivery.ts",
+        "src/testing/tenant-registry-near-miss-cases.ts",
+        "src/testing/workspace-cases.ts"
+      ],
+      "ranges": []
+    }
+  ]
+}
