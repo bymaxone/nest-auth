@@ -1,6 +1,7 @@
-# TEMPORARY measurement, never merged. It runs five slices of the cold mutation run on hosted
-# runners, with `--no-compilation-cache` added to the test runner's Node flags, to compare against
-# the wall times of run 53232784959. Push-triggered on its own branch only; reads the repository, no secrets.
+# TEMPORARY measurement, never merged. It runs slices of the cold mutation run on hosted runners
+# with `--no-compilation-cache` added to the test runner's Node flags and the old-space cap set per
+# job, to compare heap caps against the wall times and memory of run 53232784959.
+# Push-triggered on its own branch only; reads the repository, no secrets.
 name: Measure mutation runner flag
 
 on:
@@ -19,20 +20,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: s42-flag-c2, shard: 42, concurrency: 2, sequencer: 'no' }
-          - { name: s42-flag-c3, shard: 42, concurrency: 3, sequencer: 'no' }
-          - { name: s42-flag-seq-c2, shard: 42, concurrency: 2, sequencer: 'yes' }
-          - { name: s2-flag-c2, shard: 2, concurrency: 2, sequencer: 'no' }
-          - { name: s33-flag-c2, shard: 33, concurrency: 2, sequencer: 'no' }
+          - { name: s33-flag-h8192, shard: 33, concurrency: 2, sequencer: 'no', heap: 8192 }
+          - { name: s49-flag-h8192, shard: 49, concurrency: 2, sequencer: 'no', heap: 8192 }
+          - { name: s49-flag-h6144, shard: 49, concurrency: 2, sequencer: 'no', heap: 6144 }
+          - { name: s1-flag-h8192, shard: 1, concurrency: 2, sequencer: 'no', heap: 8192 }
     steps:
       - name: Note when the job started
         run: echo "MUTATION_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
 
-      # The commit the plan was made for. The full history carries this branch's commit too, which holds
-      # the plan and the scripts.
+      # The source under measurement: main at the commit this branch is based on. The plan was made for
+      # an earlier commit and none of the files its slices name here changed since. The full history
+      # carries this branch's commit too, which holds the plan and the scripts.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 075fbfbcaf2f5a3dcc1430103f4dea9d447a450c
+          ref: 2b955b53fb1d222d15c66a519b478cd5029c66d7
           fetch-depth: 0
           persist-credentials: false
 
@@ -77,13 +78,19 @@ jobs:
       - name: Write the caller config with the flag
         env:
           SEQUENCER: ${{ matrix.sequencer }}
+          HEAP: ${{ matrix.heap }}
         run: |
           set -euo pipefail
           cp "$RUNNER_TEMP/measure/seq.cjs" seq.cjs
           node -e '
             const fs = require("node:fs")
             const config = JSON.parse(fs.readFileSync("stryker.config.json", "utf8"))
-            config.testRunnerNodeArgs = [...config.testRunnerNodeArgs, "--no-compilation-cache"]
+            const cap = "--max-old-space-size=" + process.env.HEAP
+            config.testRunnerNodeArgs = [
+              ...config.testRunnerNodeArgs.filter((arg) => !arg.startsWith("--max-old-space-size=")),
+              cap,
+              "--no-compilation-cache",
+            ]
             if (process.env.SEQUENCER === "yes") {
               fs.writeFileSync(
                 "jest.stryker.seq.config.ts",
