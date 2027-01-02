@@ -212,6 +212,16 @@ export async function codeOf(
 export const WS = { tenantId: 't1', workspaceId: 'w1', actor: MEMBER }
 
 describe('the audit export rig', () => {
+  // The rows are dated from `NOW`, so the export window has to be measured against the same
+  // instant and not against the wall clock.
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW })
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
   it('should page its rows newest first by keyset', async () => {
     const { service } = rig({ rows: [row(1), row(2), row(3)] })
 

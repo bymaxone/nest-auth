@@ -38,8 +38,8 @@ jobs:
       # not follow its planned weight, which prices a mutant by its measured test duration and a
       # fixed overhead, so a slice has to be small enough that one it underestimates still fits the
       # ceiling below. Each shard pays its own dry run, so a count above what the ceiling needs
-      # only adds that cost. The processes of one shard peaked at about 15 GiB on the 16 GB hosted
-      # runner, so the concurrency stays at two.
+      # only adds that cost. The two test runners of one shard each grow to about 7 GiB resident on
+      # the 16 GB hosted runner, so the concurrency stays at two.
       # The count and the concurrency are passed here and not written into stryker.config.json,
       # which local runs share.
       node-version: '26'
